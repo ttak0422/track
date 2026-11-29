@@ -281,7 +281,7 @@ func TestReadPolicyCanonicalSentinelRefreshPaths(t *testing.T) {
 					peer = v
 					return true
 				})
-				sentinelPeerReadReady(t, s, peer)
+				sentinelViewReady(t, peer)
 			} else {
 				peer, err = s.viewByName("work")
 				if err != nil {
@@ -421,7 +421,7 @@ func TestReadPolicyCanonicalSentinelBootstrapRetryAndPromotion(t *testing.T) {
 		peer = v
 		return true
 	})
-	sentinelPeerReadReady(t, verified, peer)
+	sentinelViewReady(t, peer)
 	sentinelCachedMtime(t, peer, f.peer)
 	for _, target := range []string{"/api/notes", "/api/notes?vault=work", "/api/note?id=100", "/api/note?id=100&vault=work"} {
 		response := bootRequest(b, "GET", target, "")
@@ -437,18 +437,6 @@ func TestReadPolicyCanonicalSentinelBootstrapRetryAndPromotion(t *testing.T) {
 	assertCanonicalInventory(t, before, f.canonical()...)
 }
 
-func sentinelPeerReadReady(t *testing.T, s *Server, v *vaultView) {
-	t.Helper()
-	// Strict promotion exposes the replacement while holding its mutation gate.
-	// Drive the read-time refresh path rather than assuming its initial TryLock won.
-	sentinelWait(t, func() bool {
-		s.refresh(v)
-		p := &v.progress
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		return p.verified && !p.running && !p.state.Partial
-	})
-}
 func TestReadPolicyCanonicalSentinelRejectsOrdinaryStore(t *testing.T) {
 	if sentinelChild(t) {
 		return
@@ -604,7 +592,7 @@ func TestReadPolicyCanonicalSentinelEarlyPeerAndCancelledOpen(t *testing.T) {
 		peer = v
 		return true
 	})
-	sentinelPeerReadReady(t, early, peer)
+	sentinelViewReady(t, peer)
 	b.mu.Lock()
 	installed := b.server != nil
 	b.mu.Unlock()
