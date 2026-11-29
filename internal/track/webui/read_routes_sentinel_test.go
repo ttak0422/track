@@ -80,7 +80,7 @@ func TestInternalReadAllowedComputeAndEphemeralCanonicalSentinels(t *testing.T) 
 		peer = v
 		return true
 	})
-	sentinelPeerReadReady(t, s, peer)
+	sentinelViewReady(t, peer)
 	assertCanonicalInventory(t, before, f.canonical()...)
 	// Make both active and peer eligible for normal activity writes; subsequent
 	// compute and Follow must refresh only private derived caches.

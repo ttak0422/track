@@ -54,11 +54,16 @@ func (s *Server) refreshAsync(v *vaultView) {
 	if closed {
 		return
 	}
-	if !v.mutationGate().TryLock() {
+	p := &v.progress
+	// A routine reader must not take the mutation gate while the active
+	// refresh is trying to publish. Recheck after obtaining it for startup.
+	p.mu.Lock()
+	running := p.running
+	p.mu.Unlock()
+	if running || !v.mutationGate().TryLock() {
 		return
 	}
 	defer v.mutationGate().Unlock()
-	p := &v.progress
 	p.mu.Lock()
 	interval := asyncRefreshInterval
 	if p.state.Partial {

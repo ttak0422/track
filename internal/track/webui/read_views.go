@@ -79,16 +79,22 @@ func (s *Server) kickView(name string) {
 			if _, err := s.readPolicy.withConfig(verified).cacheConfig(verified); err != nil {
 				return
 			}
-			v.mutationGate().Lock()
-			defer v.mutationGate().Unlock()
-			replacement := &vaultView{name: name, label: name, cfg: verified, store: st, async: true, sharedGate: v.mutationGate()}
+			gate := v.mutationGate()
+			gate.Lock()
+			replacement := &vaultView{name: name, label: name, cfg: verified, store: st, async: true, sharedGate: gate}
 			v.invalidateRead()
 			s.viewsMu.Lock()
-			if !s.closed {
+			installed := !s.closed
+			if installed {
 				s.views[name] = replacement
 			}
 			s.viewsMu.Unlock()
-			s.refreshAsync(replacement)
+			gate.Unlock()
+			// refreshAsync acquires the same gate. Start the verified view's
+			// first pass here, rather than waiting for an unrelated read.
+			if installed {
+				s.refreshAsync(replacement)
+			}
 		}
 	}()
 }
