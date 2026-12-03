@@ -142,26 +142,29 @@ it("keeps the visible passage at the same viewport pixel when refresh notices ap
   const { client } = mount();
   const heading = await screen.findByRole("heading", { name: "Formatted a" });
   const reader = heading.closest<HTMLElement>(".reader")!;
-  // jsdom has no layout. Model a real outer reading viewport and the in-flow
-  // recovery notice's height; production query/React snapshot lifecycles run unchanged.
-  const noticeHeight = () => reader.textContent?.includes("Could not refresh the preview") ? 80 : 0;
+  // jsdom has no layout. Model the unchanged scroll geometry of the overlay;
+  // ensure the live recovery controls are outside the content pane below.
   let scroll = 800;
   Object.defineProperties(reader, {
     clientHeight: { configurable: true, get: () => 500 },
-    scrollHeight: { configurable: true, get: () => 1800 + noticeHeight() },
-    scrollTop: { configurable: true, get: () => scroll, set: (value: number) => { scroll = Math.max(0, Math.min(value, 1300 + noticeHeight())); } },
+    scrollHeight: { configurable: true, get: () => 1800 },
+    scrollTop: { configurable: true, get: () => scroll, set: (value: number) => { scroll = Math.max(0, Math.min(value, 1300)); } },
   });
   vi.spyOn(reader, "getBoundingClientRect").mockImplementation(() => ({ top: 0, bottom: 500, height: 500 } as DOMRect));
   vi.spyOn(heading, "getBoundingClientRect").mockImplementation(() => {
-    const top = 900 + noticeHeight() - reader.scrollTop;
+    const top = 900 - reader.scrollTop;
     return { top, bottom: top + 60, height: 60 } as DOMRect;
   });
   expect(heading.getBoundingClientRect().top).toBe(100);
   vi.mocked(renderMarkdown).mockRejectedValue(new Error("temporary render failure"));
   await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.render(sourceA) }); });
-  await screen.findByRole("button", { name: "Retry preview" });
+  const retry = await screen.findByRole("button", { name: "Retry preview" });
+  const anchor = retry.closest(".retained-recovery-anchor");
+  expect(anchor).toBeInTheDocument();
+  expect(anchor?.parentElement).toBe(heading.closest(".note-main"));
+  expect(heading.closest(".note-preview")).not.toContainElement(retry);
   expect.soft(heading.getBoundingClientRect().top).toBe(100);
-  expect.soft(reader.scrollTop).toBe(880);
+  expect.soft(reader.scrollTop).toBe(800);
   vi.mocked(renderMarkdown).mockImplementation(async (body) => rendered(body));
   fireEvent.click(screen.getByRole("button", { name: "Retry preview" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Retry preview" })).toBeNull());
