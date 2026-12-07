@@ -1753,12 +1753,18 @@ dialog.calendar-event-dialog {
 }
 
 .note-main {
+  --note-main-gap: 18px;
   display: flex;
   min-width: 0;
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--note-main-gap);
+}
+
+.note-main > .retained-recovery-anchor {
+  /* The anchor contributes neither height nor an extra row gap. */
+  margin-block-end: calc(-1 * var(--note-main-gap));
 }
 
 /* Split view shows the editor and preview side by side, so allow up to roughly double the width
@@ -5348,6 +5354,41 @@ textarea.modal-input:focus-visible {
 
 .error {
   color: var(--danger);
+}
+
+/* Floating layer (variant 3): background refresh errors should not displace usable content.
+   A zero-height sticky anchor keeps retry reachable in both the reader and a floating preview. */
+.retained-recovery-anchor {
+  position: sticky;
+  inset-block-start: 8px;
+  z-index: 3;
+  flex: 0 0 0;
+  block-size: 0;
+}
+
+.retained-recovery-notices {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: min(100%, 25rem);
+  max-block-size: min(30vh, 14rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+.retained-recovery-notices p {
+  margin: 0;
+}
+
+.retained-recovery-notices > * + * {
+  margin-block-start: 8px;
 }
 
 /* Text controls (design variant 1): recovery stays on the note surface, not in a modal. */

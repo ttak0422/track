@@ -1,4 +1,4 @@
-import { RenderFailure } from "../RenderFailure";
+import { RenderFailure, RetainedRecoveryNotices } from "../RenderFailure";
 import { useNavigate } from "@tanstack/react-router";
 import type { NoteID } from "../../types";
 import { useNoteQuery, useRenderQuery } from "../../queries";
@@ -38,8 +38,15 @@ export function NoteWindow({ noteID, ...controls }: NoteWindowProps) {
       onJump={() => navigate({ to: "/notes/$noteId", params: { noteId: String(noteID) } })}
     >
       {note.isPending || awaitingRender ? <LoadingIndicator label="Loading note" /> : null}
-      {note.isError ? <p className="error">{note.error.message}</p> : null}
-      {rendered.isError && retainPreview ? <RenderFailure retained source={body} retry={() => { void rendered.refetch(); }} retrying={rendered.isFetching} /> : null}
+      {note.isError && !note.data ? <p role="alert" className="error">{note.error.message}</p> : null}
+      {(note.isError && note.data) || (rendered.isError && retainPreview) ? (
+        <RetainedRecoveryNotices>
+          {note.isError && note.data ? <p role="alert" className="error">{note.error.message}</p> : null}
+          {rendered.isError && retainPreview ? (
+            <RenderFailure retained source={body} retry={() => { void rendered.refetch(); }} retrying={rendered.isFetching} />
+          ) : null}
+        </RetainedRecoveryNotices>
+      ) : null}
       {rendered.isError && !retainPreview ? <RenderFailure source={body} retry={() => { void rendered.refetch(); }} retrying={rendered.isFetching} /> : note.data && !awaitingRender ? (
         // The source path goes in, so selecting prose in a window offers the same copy actions as the
         // reader does. No portal: the popover is position: fixed and the window sets no transform, so
