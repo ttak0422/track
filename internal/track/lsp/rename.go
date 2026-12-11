@@ -1,66 +1,95 @@
 package lsp
 
 import (
-	"github.com/ttak0422/track/internal/track/config"
+	"fmt"
 	"os"
 	"strings"
 
+	"github.com/ttak0422/track/internal/track/config"
 	"github.com/ttak0422/track/internal/track/index"
 	"github.com/ttak0422/track/internal/track/link"
 	"github.com/ttak0422/track/internal/track/note"
+	trackrename "github.com/ttak0422/track/internal/track/rename"
 )
 
 // rename renames the metadata title of the note targeted at pos and returns a workspace edit for
 // backlinks that spell the old title. It returns nil when pos does not target a renamable note
 // (e.g. an unresolved link).
 func (s *Server) rename(uri string, pos position, newName string) (*workspaceEdit, error) {
+	result, err := s.renameChecked(uri, pos, newName, 0, "")
+	return result.Edit, err
+}
 
+type renameResult struct {
+	Edit    *workspaceEdit `json:"edit,omitempty"`
+	Updated int            `json:"updated"`
+}
+
+func (s *Server) renameChecked(uri string, pos position, newName string, expectedID int64, expectedTitle string) (result renameResult, err error) {
 	if !s.inVault(uri) {
-		return nil, nil
+		if expectedID != 0 {
+			return result, fmt.Errorf("rename source is outside the vault")
+		}
+		return result, nil
 	}
 	for opened := range s.docs {
 		if _, err := s.documentOwner(opened); err != nil {
-			return nil, err
+			return result, err
 		}
 	}
 	newName = strings.TrimSpace(newName)
 	if err := config.ValidateLinkTitle(s.cfg.LinkFormat, newName); err != nil {
-		return nil, err
+		return result, err
 	}
 	if newName == "" {
-		return nil, nil
+		return result, nil
+	}
+	// An unresolved standard LSP rename is a no-op, even in a partial vault.
+	if expectedID == 0 {
+		id, title, ok, err := s.renameTarget(uri, pos)
+		if err != nil || !ok || title == newName {
+			return result, err
+		}
+		expectedID, expectedTitle = id, title
+	}
+	if _, err := index.New(s.cfg, s.store).FullStrict(); err != nil {
+		return result, err
 	}
 	targetID, oldTitle, ok, err := s.renameTarget(uri, pos)
 	if err != nil {
-		return nil, err
+		return result, err
 	}
-	if !ok || oldTitle == "" || oldTitle == newName {
-		return nil, nil
+	if !ok || expectedID != targetID || expectedTitle != oldTitle {
+		return result, fmt.Errorf("rename target changed; start the rename again")
 	}
-	if _, err := index.New(s.cfg, s.store).FullStrict(); err != nil {
-		return nil, err
+	if oldTitle == newName {
+		return result, nil
 	}
-	if ref, found, err := s.store.ResolveTerm(newName); err != nil {
-		return nil, err
-	} else if found && ref.NoteID != targetID {
-		return nil, nil
+	if err := trackrename.ValidateTarget(s.cfg, s.store, targetID, newName); err != nil {
+		return result, err
 	}
-
+	meta, found, err := note.ReadMetadata(s.cfg.MetadataPath(targetID))
+	if err != nil {
+		return result, err
+	}
+	if !found || meta.Title != oldTitle {
+		return result, fmt.Errorf("title changed during rename")
+	}
 	changes := map[documentURI][]textEdit{}
 
 	backlinks, err := s.backlinkSources(targetID)
 	if err != nil {
-		return nil, err
+		return result, err
 	}
 	for _, src := range backlinks {
 		srcURI := uriFromPath(s.notePath(src.FileKind, src.NoteID))
 		text, err := s.documentText(srcURI)
 		if err != nil {
-			continue
+			return result, err
 		}
 		owner, err := s.documentOwner(srcURI)
 		if err != nil {
-			return nil, err
+			return result, err
 		}
 		if owner != "" {
 			srcURI = owner
@@ -74,6 +103,7 @@ func (s *Server) rename(uri string, pos position, newName string) (*workspaceEdi
 				if !ok {
 					continue
 				}
+				result.Updated++
 				changes[documentURI(srcURI)] = append(changes[documentURI(srcURI)], textEdit{Range: rng, NewText: newName})
 			}
 			continue
@@ -87,29 +117,27 @@ func (s *Server) rename(uri string, pos position, newName string) (*workspaceEdi
 		}
 		path, err := s.canonicalDocumentPath(srcURI)
 		if err != nil {
-			continue
+			return result, err
 		}
+		result.Updated += n
 		if err := os.WriteFile(path, []byte(rewritten), 0o644); err != nil {
-			return nil, err
+			return result, err
 		}
 	}
 
-	meta, _, err := note.ReadMetadata(s.cfg.MetadataPath(targetID))
-	if err != nil {
-		return nil, err
-	}
 	meta.Title = newName
 	if err := note.WriteMetadata(s.cfg.MetadataPath(targetID), meta); err != nil {
-		return nil, err
+		return result, err
 	}
 	if _, err := index.New(s.cfg, s.store).FullStrict(); err != nil {
-		return nil, err
+		return result, err
 	}
 
 	if len(changes) == 0 {
-		return nil, nil
+		return result, nil
 	}
-	return &workspaceEdit{Changes: changes}, nil
+	result.Edit = &workspaceEdit{Changes: changes}
+	return result, nil
 }
 
 // renameTarget resolves pos to the note a rename acts on: the note a [[link]] under the cursor points

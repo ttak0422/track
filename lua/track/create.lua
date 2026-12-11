@@ -44,6 +44,44 @@ function M.prompt(default)
    end)
 end
 
+-- Keep the chosen vault and the attempted title while the user resolves a collision.
+function M.distinct(initial)
+   local vault = require("track.util").vault_of(0)
+   if not vault then
+      local current, err = require("track.vault").current()
+      if not current then vim.notify(tostring(err), vim.log.levels.ERROR); return end
+      vault = current.path
+   end
+   local create
+   local function ask(label, previous)
+      vim.ui.input({ prompt = label, default = previous }, function(input)
+         if input and vim.trim(input) ~= "" then create(vim.trim(input)) end
+      end)
+   end
+   create = function(title)
+      local match = require("track.goda").lookup(vault, title)
+      if not match then return end
+      if match.found then
+         ask(("Already used by note %s. New title: "):format(match.id), title)
+         return
+      end
+      local result, err = client.run_json({ "new", "--title", title }, nil, { TRACK_VAULT = vault })
+      if not result then
+         if tostring(err):find("note already exists for title", 1, true) then
+            local owner = require("track.goda").lookup(vault, title)
+            if owner and owner.found then
+               ask(("Already used by note %s. New title: "):format(owner.id), title)
+               return
+            end
+         end
+         vim.notify("track: " .. tostring(err), vim.log.levels.ERROR)
+         return
+      end
+      require("track.editor_view").open(result.path)
+   end
+   if initial == "" then ask("New note title: ", "") else create(initial) end
+end
+
 -- from_visual creates a note titled with the last visual selection.
 function M.from_visual()
    local s = vim.fn.getpos("'<")

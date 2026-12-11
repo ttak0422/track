@@ -18,6 +18,7 @@ import (
 	"github.com/ttak0422/track/internal/track/editorview"
 	"github.com/ttak0422/track/internal/track/index"
 	"github.com/ttak0422/track/internal/track/note"
+	trackrename "github.com/ttak0422/track/internal/track/rename"
 	"github.com/ttak0422/track/internal/track/store"
 	"github.com/ttak0422/track/internal/track/vaultref"
 	protocol "typefox.dev/lsp"
@@ -332,6 +333,25 @@ func (s *Server) handleRequest(msg rpcMessage) rpcMessage {
 			return resp
 		}
 		resp.Result = actions
+	case "track/renameNote":
+		var p struct {
+			renameParams
+			ExpectedID    int64  `json:"expectedID"`
+			ExpectedTitle string `json:"expectedTitle"`
+		}
+		if err := json.Unmarshal(msg.Params, &p); err != nil || p.ExpectedID <= 0 || p.ExpectedTitle == "" {
+			resp.Error = &rpcError{Code: -32602, Message: "missing or invalid rename target"}
+			return resp
+		}
+		result, err := s.renameChecked(rawTextDocumentURI(msg.Params, string(p.TextDocument.URI)), p.Position, p.NewName, p.ExpectedID, p.ExpectedTitle)
+		var conflict *trackrename.TitleConflict
+		if errors.As(err, &conflict) {
+			resp.Result = map[string]any{"conflict": conflict.OwnerID}
+		} else if err != nil {
+			resp.Error = &rpcError{Code: -32000, Message: err.Error()}
+		} else {
+			resp.Result = result
+		}
 	case "textDocument/rename":
 		var p renameParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {

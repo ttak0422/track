@@ -1280,6 +1280,23 @@ func TestRenameUpdatesMetadataAndBacklinks(t *testing.T) {
 	}
 }
 
+func TestCheckedRenameRefusesChangedTarget(t *testing.T) {
+	srv, vault := setupServer(t)
+	_, srcURI := renameFixture(t, srv, vault)
+	// The prompt targeted Go, but the link under the original cursor now points to Source.
+	srv.docs[srcURI] = "see [[Source]] here"
+	result, err := srv.renameChecked(srcURI, position{Character: 6}, "Unexpected", 100, "Go")
+	if err == nil || !strings.Contains(err.Error(), "target changed") || result.Edit != nil {
+		t.Fatalf("stale rename returned %+v, %v", result, err)
+	}
+	for id, title := range map[int64]string{100: "Go", 200: "Source"} {
+		meta, found, err := note.ReadMetadata(srv.cfg.MetadataPath(id))
+		if err != nil || !found || meta.Title != title {
+			t.Fatalf("note %d changed after a stale rename: %+v, %v", id, meta, err)
+		}
+	}
+}
+
 func TestRenameRewritesClosedBacklinkOnDisk(t *testing.T) {
 	srv, vault := setupServer(t)
 	_, srcURI := renameFixture(t, srv, vault)

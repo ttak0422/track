@@ -16,9 +16,7 @@ import (
 
 const createNoteCommand = "track.createNote"
 
-// renameNoteCommand is handled entirely on the client: it prompts for a new title, then issues a
-// textDocument/rename at the carried position. The server never receives it as a workspace/executeCommand,
-// so it is intentionally absent from ExecuteCommandProvider.
+// The editor uses this code action to prompt before submitting a guarded rename.
 const renameNoteCommand = "track.renameNote"
 
 func createNoteLSPCommand(title, uri string, replacement ...rangeValue) *command {
@@ -50,8 +48,9 @@ func createNoteCompletionCommand(title, uri string, replacement rangeValue) *com
 
 // renameNoteLSPCommand carries the rename target so the client can prompt (prefilled with title) and
 // rename at pos, mirroring how the editor's own rename keybinding would.
-func renameNoteLSPCommand(uri string, pos position, title string) *command {
+func renameNoteLSPCommand(uri string, pos position, title string, id int64) *command {
 	arg, _ := json.Marshal(map[string]any{
+		"note_id":  id,
 		"uri":      uri,
 		"position": pos,
 		"title":    title,
