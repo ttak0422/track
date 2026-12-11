@@ -63,7 +63,7 @@ Intel macOS (`x86_64-darwin`) is no longer supported.
 ## Development
 
 ```sh
-nix develop              # Go, Node.js, and Python 3 on PATH
+nix develop              # Go on PATH
 go test ./...            # run the engine + CLI tests
 go build ./cmd/track ./cmd/track-lsp  # build the Go binaries
 
@@ -73,9 +73,6 @@ nix run .#test-nvim      # launch Neovim; the vault defaults to $HOME/track (TRA
 
 make site                # build the static help site from docs/help
 ```
-
-On macOS, run `nix develop --command make desktop-app` to use the flake's build tools, including
-Python 3. The native build still requires the Apple toolchain.
 
 The Nix-built Neovim plugin embeds the store paths of the matching `track` and `track-lsp` binaries, so Nix users do not need to add them to `$PATH` manually.
 
