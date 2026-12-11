@@ -1,4 +1,3 @@
-import { IconTimeline } from "@tabler/icons-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   useEffect,
@@ -228,12 +227,6 @@ export function MobileDock() {
         setOpen(false);
         void navigate({ to: "/markdown", search: {} });
       },
-    });
-    actions.push({
-      key: "timeline",
-      label: "Agent timeline",
-      icon: <RailIcon Icon={IconTimeline} />,
-      run: () => { setOpen(false); void navigate({ to: "/timeline" }); },
     });
     actions.push({
       key: "tasks",
