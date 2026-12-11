@@ -9,7 +9,6 @@ import (
 )
 
 // Internal owned-child transport, before any CLI configuration/selector rewrite.
-// GPUI's ordinary-workspace admission remains a separate, closed boundary.
 func cmdNativeRead(args []string) int {
 	fs := flag.NewFlagSet("__native-read", flag.ContinueOnError)
 	addr := fs.String("addr", "", "owned IPv4 loopback listener (serve only)")
