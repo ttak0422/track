@@ -50,15 +50,6 @@ func cmdNew(args []string) int {
 	}
 	defer s.Close()
 
-	// Titles are link keywords, so a second note with the same title would make the keyword
-	// ambiguous. new is the strict create: it refuses an existing title rather than minting a
-	// duplicate. Use open to create-or-open idempotently.
-	if _, found, err := s.ResolveTerm(t); err != nil {
-		return fail("resolve: %v", err)
-	} else if found {
-		return fail("note already exists for title %q", t)
-	}
-
 	noteID := *id
 	if noteID == 0 {
 		noteID, err = note.NewID(cfg, time.Now())
@@ -165,6 +156,11 @@ func createTitledNote(cfg *config.Config, s *store.Store, noteID int64, title st
 	}
 	if err := config.ValidateLinkTitle(cfg.LinkFormat, title); err != nil {
 		return nil, err
+	}
+	if _, found, err := s.ResolveTerm(title); err != nil {
+		return nil, fmt.Errorf("resolve: %w", err)
+	} else if found {
+		return nil, fmt.Errorf("note already exists for title %q", title)
 	}
 	path := cfg.NotePath(noteID)
 	if _, err := os.Stat(path); err == nil {

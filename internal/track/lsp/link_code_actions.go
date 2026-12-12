@@ -60,18 +60,16 @@ func (s *Server) codeActions(uri string, rng rangeValue) ([]codeAction, error) {
 }
 
 // renameNoteAction offers renaming the note the action range targets: the note a resolved [[link]]
-// under the range points to, or the current note when the range is not on a link. The work itself runs
-// through textDocument/rename; this only surfaces it in the code-action menu, since rename otherwise
-// requires a separate keybinding that is easy to forget.
+// under the range points to, or the current note when the range is not on a link. The client uses the target ID to bind the prompt to this note.
 func (s *Server) renameNoteAction(uri string, rng rangeValue) (codeAction, bool) {
-	_, oldTitle, ok, err := s.renameTarget(uri, rng.Start)
+	id, oldTitle, ok, err := s.renameTarget(uri, rng.Start)
 	if err != nil || !ok || oldTitle == "" {
 		return codeAction{}, false
 	}
 	return codeAction{
 		Title:   fmt.Sprintf("Rename note %q", oldTitle),
 		Kind:    protocol.Refactor,
-		Command: renameNoteLSPCommand(uri, rng.Start, oldTitle),
+		Command: renameNoteLSPCommand(uri, rng.Start, oldTitle, id),
 	}, true
 }
 

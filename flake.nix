@@ -67,6 +67,8 @@
             '';
           };
 
+          goVendorHash = "sha256-NSlraAgGo+eZ2ekzD9WNZIgsBCYmrZX1gCSZKF6jPSA=";
+
           track-cli = pkgs.buildGoModule {
             pname = "track";
             version = "0.1.0";
@@ -74,10 +76,11 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
+            vendorHash = goVendorHash;
             subPackages = [
               "cmd/track"
               "cmd/track-lsp"
+              "cmd/track-goda"
             ];
             # Replace the committed placeholder dist with the real frontend build before the embed runs.
             preBuild = ''
@@ -96,7 +99,7 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
+            vendorHash = goVendorHash;
             subPackages = [ "cmd/track-fetch-rss" ];
           };
 
@@ -107,7 +110,7 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
+            vendorHash = goVendorHash;
             subPackages = [ "cmd/track-fetch-web" ];
           };
 
@@ -118,7 +121,7 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = "sha256-bdlVtenoN7ZKX5dO5gZ2x9XlD6YGWgNHwMwdgtn87+c=";
+            vendorHash = goVendorHash;
             subPackages = [ "cmd/track-fetch-elem" ];
           };
 
@@ -129,7 +132,7 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
+            vendorHash = goVendorHash;
             subPackages = [ "cmd/track-fetch-jquants" ];
           };
 
@@ -140,13 +143,24 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
+            vendorHash = goVendorHash;
             subPackages = [ "cmd/track-fetch-kindle" ];
           };
 
+          goda-vim = pkgs.vimUtils.buildVimPlugin {
+            pname = "goda.vim";
+            version = "0.12.0";
+            src = pkgs.fetchFromGitHub {
+              owner = "Shougo";
+              repo = "goda.vim";
+              rev = "dbaf180e128608146ab0e4176860b5f7ed15a90e";
+              hash = "sha256-O/DGGOWdCVQSFoZ2KH0WYALdYpQ3AUvuwv+UoRkx4Zw=";
+            };
+          };
           track = pkgs.vimUtils.buildVimPlugin {
             pname = "track";
             version = "0.1.0";
+            dependencies = [ goda-vim ];
             src = fileset.toSource {
               root = ./.;
               fileset = ./lua;
@@ -156,6 +170,10 @@
                 --replace-fail \
                   'local bundled_binary_path = nil' \
                   'local bundled_binary_path = "${track-cli}/bin/track"'
+              substituteInPlace lua/track/goda.lua \
+                --replace-fail \
+                  'local bundled_binary_path = nil' \
+                  'local bundled_binary_path = "${track-cli}/bin/track-goda"'
               substituteInPlace lua/track/lsp.lua \
                 --replace-fail \
                   'local bundled_lsp_binary_path = nil' \

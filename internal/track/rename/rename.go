@@ -40,16 +40,8 @@ func Do(cfg *config.Config, s *store.Store, noteID int64, to string) (Result, er
 	if oldTitle == to {
 		return res, nil
 	}
-	// A journal's title is its date, derived mechanically — that constraint is the point of
-	// journals, so the shared rename path refuses them for CLI and web alike. (The web meta form
-	// already disables the field; this is the enforcement behind it.)
-	if _, err := os.Stat(cfg.PathForKind(config.KindJournal, noteID)); err == nil {
-		return Result{}, fmt.Errorf("note %d is a journal; its title is its date and cannot be renamed", noteID)
-	}
-	if ref, ok, err := s.ResolveTerm(to); err != nil {
-		return Result{}, fmt.Errorf("resolve: %w", err)
-	} else if ok && ref.NoteID != noteID {
-		return Result{}, fmt.Errorf("title %q already in use by note %d", to, ref.NoteID)
+	if err := ValidateTarget(cfg, s, noteID, to); err != nil {
+		return Result{}, err
 	}
 
 	backlinks, err := s.Backlinks(noteID)
@@ -84,4 +76,29 @@ func Do(cfg *config.Config, s *store.Store, noteID int64, to string) (Result, er
 		return Result{}, fmt.Errorf("reindex: %w", err)
 	}
 	return res, nil
+}
+
+type TitleConflict struct {
+	Title   string
+	OwnerID int64
+}
+
+func (c *TitleConflict) Error() string {
+	return fmt.Sprintf("title %q already in use by note %d", c.Title, c.OwnerID)
+}
+
+// ValidateTarget checks a proposed rename against the current vault index.
+func ValidateTarget(cfg *config.Config, s *store.Store, noteID int64, to string) error {
+	// A journal's title is its date, derived mechanically — that constraint is the point of
+	// journals, so the shared rename path refuses them for CLI and web alike. (The web meta form
+	// already disables the field; this is the enforcement behind it.)
+	if _, err := os.Stat(cfg.PathForKind(config.KindJournal, noteID)); err == nil {
+		return fmt.Errorf("note %d is a journal; its title is its date and cannot be renamed", noteID)
+	}
+	if ref, ok, err := s.ResolveTerm(to); err != nil {
+		return fmt.Errorf("resolve: %w", err)
+	} else if ok && ref.NoteID != noteID {
+		return &TitleConflict{Title: to, OwnerID: ref.NoteID}
+	}
+	return nil
 }

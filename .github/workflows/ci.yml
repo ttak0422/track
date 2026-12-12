@@ -117,6 +117,10 @@ jobs:
         timeout-minutes: 2
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -l scripts/e2e/nvim_editor_view_guard.lua
 
+      - name: Neovim goda title and rename E2E
+        timeout-minutes: 3
+        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_goda_rename.lua
+
       - name: Neovim action-link E2E
         run: |
           export TRACK_VAULT="$(mktemp -d)"

@@ -121,6 +121,14 @@ function M.setup()
       end
    end, { nargs = "*", range = true, desc = "Open or create a track note by title (selection, args, or prompt); existing titles are reused" })
 
+   register("rename", function()
+      require("track.rename").at_cursor()
+   end, { desc = "Rename this note or the local note linked under the cursor" })
+
+   register("new", function(opts)
+      require("track.create").distinct(table.concat(opts.fargs, " "))
+   end, { nargs = "*", desc = "Create a distinct note, choosing another title when one is taken" })
+
    register("template", function(opts)
       require("track.template").open(table.concat(opts.fargs, " "))
    end, { nargs = "*", complete = function(arg_lead)

@@ -75,6 +75,7 @@ M.defaults = {
    bin = "track",
    -- LSP binary name used when falling back to $PATH lookup.
    lsp_bin = "track-lsp",
+   goda_bin = "track-goda",
    -- Vault directory; link highlighting only attaches to files here.
    vault_dir = default_vault(),
    -- Address used by `:Track web` and `:Track webStop` without an active launcher job.
