@@ -14,7 +14,7 @@ Track v1 aims to let a reader edit formatted text in place and comment on a sele
 
 Retire the Agent Timeline feature described in [ADR 0084](0084-explicit-agent-timeline-records.md) and [ADR 0085](0085-normal-session-timeline-adapter.md). This covers `timeline-project`, `timeline-session`, their hook and API integrations, and the project views in Neovim and Web. Preserve existing `.track/timelines/*.json` files when migrating a vault. The [history of checkbox tasks](../spec/task-timeline.md) has its own data and commands. Research findings and work logs can be recorded as linked documents.
 
-Retire the [Rust GPUI experiment](../../experiments/gpui/README.md) and its dedicated packaging, tests and CI. Check for other consumers before removing shared Go functionality. The shipping [macOS app](../../desktop/README.md) uses AppKit and WKWebView. Its future belongs to the Web design discussion.
+Retire the [Rust GPUI experiment](https://github.com/ttak0422/track/tree/99d8e6fb/experiments/gpui) and its dedicated packaging, tests and CI. Check for other consumers before removing shared Go functionality. The shipping [macOS app](../../desktop/README.md) uses AppKit and WKWebView. Its future belongs to the Web design discussion.
 
 ### Keep note titles unique and make rename easy to use
 

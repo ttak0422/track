@@ -48,8 +48,7 @@ capability remains available independently of verified storage.
 python3 tests/canonical_read_only/admission.py --binary /tmp/track-readonly-test
 ```
 
-This additional engine-only matrix does **not** open GPUI's ordinary-vault gate.
-It uses the same explicit canonical flag pair and temporary fixture harness:
+This engine-only matrix uses the same explicit canonical flag pair and temporary fixture harness:
 
 - Machine `default_vault` and registered active/foreign paths, plus vault-local
   link format, property schema and saved query configuration.
@@ -69,13 +68,6 @@ resolved is not permission to skip its protection: the missing-peer case expects
 no stores or leases, including for the otherwise valid active vault.
 
 ### Remaining admission decisions and gaps
-
-These engine-only cases use disposable fixture inputs; they do not exercise
-the GPUI review dialog. Experimental ordinary GPUI reads require a separate
-explicit `--read-only` review, manifest-bound v2 admission and verified
-capability before reads. Unreviewed ordinary launches and ordinary mutations
-remain blocked. See [the isolated native acceptance procedure](../../experiments/gpui/qa/ORDINARY-READ-APPKIT.md)
-for the foreground AppKit checks that this suite does not cover.
 
 This matrix does not validate newly discovered peer/config replacements during an
 in-flight generation, unreadable/network-mounted roots, permissions under a
@@ -149,5 +141,4 @@ individual issues and retention of a subsequently corrupted indexed note. The
 HTTP checks also verify that bounded per-file diagnostics survive partial reads.
 A corrupt private database instead reports unavailable storage. These checks
 do not establish a complete native partial/unavailable-peer UX or arbitrary
-hostile filesystem safety. This matrix does not drive GPUI admission;
-unreviewed ordinary launches remain blocked.
+hostile filesystem safety.
