@@ -51,10 +51,10 @@ end
 
 -- Capture the JSON contract separately from diagnostics. Waiting here preserves
 -- existing synchronous callers; no automatic retry can repeat a committed write.
-local function execute(args, input)
+local function execute(args, input, env)
    local cmd = { find_binary() }
    for _, item in ipairs(args) do table.insert(cmd, item) end
-   return vim.system(cmd, { text = true, stdin = input }):wait()
+   return vim.system(cmd, { text = true, stdin = input, env = env }):wait()
 end
 
 -- run returns stdout for raw-output callers such as Markdown export.
@@ -70,8 +70,8 @@ end
 
 -- Successful warnings remain diagnostics, without a repeated intrusive popup.
 -- Partial data is represented in the decoded payload's read_state.
-function M.run_json(args, input)
-   local launched, result = pcall(execute, args, input)
+function M.run_json(args, input, env)
+   local launched, result = pcall(execute, args, input, env)
    if not launched then return nil, "track: could not run CLI: " .. tostring(result):sub(1, 512) end
    local ok, decoded = pcall(vim.json.decode, result.stdout or "")
    if ok and type(decoded) == "table" and decoded.error then return nil, decoded.error end

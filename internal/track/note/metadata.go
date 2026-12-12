@@ -181,8 +181,7 @@ func SplitLegacyFootmatter(raw string) (string, string, bool) {
 
 func ParseLegacyMetadata(raw string) (Metadata, error) { return notedata.ParseLegacyMetadata(raw) }
 
-// WriteMetadataAtomic protects the existing sidecar during optional background
-// activity updates, including process shutdown before the replacement is ready.
+// WriteMetadataAtomic protects the existing sidecar by checking its expected state before replacement.
 func WriteMetadataAtomic(path string, expected, meta Metadata) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".activity-*.yaml.tmp")
 	if err != nil {
@@ -201,7 +200,7 @@ func WriteMetadataAtomic(path string, expected, meta Metadata) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New("activity metadata must be a regular sidecar")
+		return errors.New("metadata must be a regular sidecar")
 	}
 	if err := os.Chmod(tmp, info.Mode().Perm()); err != nil {
 		return err
@@ -211,7 +210,7 @@ func WriteMetadataAtomic(path string, expected, meta Metadata) error {
 		return err
 	}
 	if !found || !reflect.DeepEqual(current, expected) {
-		return errors.New("metadata changed before activity update")
+		return errors.New("metadata changed before update")
 	}
 	return os.Rename(tmp, path)
 }
