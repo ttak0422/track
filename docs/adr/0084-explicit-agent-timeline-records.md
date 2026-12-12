@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed.
+Retired in v1 by [ADR 0086](0086-v1-editor-and-feature-decisions.md).
 
 ## Context
 

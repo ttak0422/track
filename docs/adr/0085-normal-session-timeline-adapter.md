@@ -51,4 +51,4 @@ is not a guarantee of anonymity; explicit summaries are not automatically
 redacted. The adapter must not use incoming hook cwd/transcript fields to select
 or discover resources.
 
-See [integration and official references](../../examples/session-timeline/README.md).
+See [integration and official references](https://github.com/ttak0422/track/blob/99d8e6fb/examples/session-timeline/README.md).

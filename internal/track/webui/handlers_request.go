@@ -50,3 +50,7 @@ func (s *Server) handleRequest(v *vaultView, w http.ResponseWriter, r *http.Requ
 func retiredAgentRequests(w http.ResponseWriter, r *http.Request) {
 	writeError(w, errors.New("agent requests have been retired"), http.StatusGone)
 }
+
+func retiredAgentTimeline(w http.ResponseWriter, r *http.Request) {
+	writeError(w, errors.New("agent timeline has been retired"), http.StatusGone)
+}
