@@ -21,8 +21,9 @@ func (s *Server) rename(uri string, pos position, newName string) (*workspaceEdi
 }
 
 type renameResult struct {
-	Edit    *workspaceEdit `json:"edit,omitempty"`
-	Updated int            `json:"updated"`
+	TargetURI string         `json:"targetUri,omitempty"`
+	Edit      *workspaceEdit `json:"edit,omitempty"`
+	Updated   int            `json:"updated"`
 }
 
 func (s *Server) renameChecked(uri string, pos position, newName string, expectedID int64, expectedTitle string) (result renameResult, err error) {
@@ -75,6 +76,12 @@ func (s *Server) renameChecked(uri string, pos position, newName string, expecte
 	if !found || meta.Title != oldTitle {
 		return result, fmt.Errorf("title changed during rename")
 	}
+	for opened := range s.docs {
+		if id, ok := s.noteIDFromURI(opened); ok && id == targetID {
+			result.TargetURI = opened
+			break
+		}
+	}
 	changes := map[documentURI][]textEdit{}
 
 	backlinks, err := s.backlinkSources(targetID)
@@ -125,9 +132,10 @@ func (s *Server) renameChecked(uri string, pos position, newName string, expecte
 		}
 	}
 
-	meta.Title = newName
-	if err := note.WriteMetadata(s.cfg.MetadataPath(targetID), meta); err != nil {
-		return result, err
+	updated := meta
+	updated.Title = newName
+	if err := note.WriteMetadataAtomic(s.cfg.MetadataPath(targetID), meta, updated); err != nil {
+		return result, fmt.Errorf("could not rename note: %w; check closed files for links already rewritten", err)
 	}
 	if _, err := index.New(s.cfg, s.store).FullStrict(); err != nil {
 		return result, err

@@ -21,9 +21,10 @@ local function prompt(client, buf, target, previous)
       local versions = {}
       for open_buf in pairs(client.attached_buffers) do
          if vim.api.nvim_buf_is_loaded(open_buf) then
-            versions[vim.uri_from_bufnr(open_buf)] = vim.api.nvim_buf_get_changedtick(open_buf)
+            versions[vim.uri_from_bufnr(open_buf)] = { buf = open_buf, tick = vim.api.nvim_buf_get_changedtick(open_buf) }
          end
       end
+      -- Omit bufnr so Neovim flushes pending didChange for every attached document.
       client:request("track/renameNote", {
          textDocument = { uri = target.uri }, position = target.position,
          expectedID = target.note_id, expectedTitle = target.title, newName = input,
@@ -33,18 +34,31 @@ local function prompt(client, buf, target, previous)
             return
          end
          if result.conflict then retry(result.conflict); return end
-         if result.edit then
-            for uri in pairs(result.edit.changes or {}) do
-               local edited = vim.uri_to_bufnr(uri)
-               if not vim.api.nvim_buf_is_loaded(edited) or versions[uri] ~= vim.api.nvim_buf_get_changedtick(edited) then
-                  vim.notify("track: title changed, but a reference buffer changed during rename. Review its links before saving.", vim.log.levels.ERROR)
-                  return
-               end
+         local function still_open(snapshot, uri)
+            return snapshot and client.attached_buffers[snapshot.buf]
+               and vim.api.nvim_buf_is_loaded(snapshot.buf) and vim.uri_from_bufnr(snapshot.buf) == uri
+         end
+         local skipped = {}
+         for uri, edits in pairs(result.edit and result.edit.changes or {}) do
+            local snapshot = versions[uri]
+            if still_open(snapshot, uri) and snapshot.tick == vim.api.nvim_buf_get_changedtick(snapshot.buf) then
+               vim.lsp.util.apply_text_edits(edits, snapshot.buf, client.offset_encoding or "utf-8")
+            else
+               table.insert(skipped, vim.uri_to_fname(uri))
             end
-            vim.lsp.util.apply_workspace_edit(result.edit, client.offset_encoding or "utf-8")
+         end
+         local renamed = versions[result.targetUri]
+         if still_open(renamed, result.targetUri) then
+            require("track.title").attach(renamed.buf)
+         end
+         if #skipped > 0 then
+            table.sort(skipped)
+            vim.notify(("track: renamed to %s. Review links in changed or closed buffers skipped during rename:\n%s")
+               :format(input, table.concat(skipped, "\n")), vim.log.levels.WARN)
+            return
          end
          vim.notify(("track: renamed to %s (%d references updated)"):format(input, result.updated))
-      end, buf)
+      end)
    end)
 end
 

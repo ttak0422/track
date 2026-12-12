@@ -327,7 +327,7 @@ func (s *Server) handleRequest(msg rpcMessage) rpcMessage {
 			resp.Error = &rpcError{Code: -32602, Message: err.Error()}
 			return resp
 		}
-		actions, err := s.codeActions(string(p.TextDocument.URI), p.Range)
+		actions, err := s.codeActions(rawTextDocumentURI(msg.Params, string(p.TextDocument.URI)), p.Range)
 		if err != nil {
 			resp.Error = &rpcError{Code: -32000, Message: err.Error()}
 			return resp
