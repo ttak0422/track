@@ -499,6 +499,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/resolve", s.withVault(s.handleResolve))
 	s.mux.HandleFunc("/api/note", s.withVault(s.handleNote))
 	s.mux.HandleFunc("/api/note/meta", s.withVault(s.handleNoteMeta))
+	s.mux.HandleFunc("/api/note/comments", s.withVault(s.handleComments))
 	s.mux.HandleFunc("/api/note/read", s.withVault(s.handleNoteRead))
 	s.mux.HandleFunc("/api/timeline/projects", retiredAgentTimeline)
 	s.mux.HandleFunc("/api/timeline/project", retiredAgentTimeline)

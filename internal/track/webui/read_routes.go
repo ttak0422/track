@@ -17,6 +17,7 @@ var internalReadRoutes = map[string][]string{
 	"/api/resolve":                 {http.MethodGet},
 	"/api/note":                    {http.MethodGet},
 	"/api/note/meta":               {http.MethodGet},
+	"/api/note/comments":           nil,
 	"/api/note/read":               nil, // Writes seen/read sidecar timestamps.
 	"/api/tasks":                   {http.MethodGet},
 	"/api/task":                    nil,
