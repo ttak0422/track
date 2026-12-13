@@ -26,6 +26,9 @@ func cmdInit(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	if _, err := os.Lstat(cfg.NoteDir()); os.IsNotExist(err) {
+		cfg.SplitDocuments = true
+	}
 	created, err := cfg.EnsureVaultSkeleton()
 	if err != nil {
 		return fail("%v", err)

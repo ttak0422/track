@@ -62,6 +62,9 @@ func (ix *Indexer) full(prune bool, activity map[int64]int64) (Report, error) {
 	var rep Report
 	// An invalid content root is a vault-wide failure, not one unreadable item.
 	roots := []string{ix.cfg.VaultDir, ix.cfg.NoteDir()}
+	if ix.cfg.SplitDocuments {
+		roots = append(roots, ix.cfg.RecordDir())
+	}
 	if !ix.cfg.JournalOff {
 		roots = append(roots, ix.cfg.JournalDir())
 	}
@@ -105,6 +108,9 @@ func (ix *Indexer) full(prune bool, activity map[int64]int64) (Report, error) {
 	for _, path := range paths {
 		id, idErr := note.IDFromPath(path)
 		if idErr == nil {
+			if ix.cfg.SplitDocuments && seen[id] {
+				return rep, fmt.Errorf("duplicate document ID %d at %s", id, path)
+			}
 			seen[id] = true
 		}
 		_, cached := existing[id]
@@ -317,7 +323,7 @@ func (ix *Indexer) RefreshIfStale() (bool, error) {
 func (ix *Indexer) scanReadableFiles(expected map[string]bool) ([]string, []store.ReadIssue) {
 	var paths []string
 	var issues []store.ReadIssue
-	for _, root := range []string{ix.cfg.NoteDir(), ix.cfg.JournalDir()} {
+	for _, root := range ix.cfg.ContentDirs() {
 		entries, err := ix.readDir(root)
 		if err != nil {
 			if !os.IsNotExist(err) || expected[root] {
@@ -606,7 +612,7 @@ func (ix *Indexer) resolveLinks(body string, dict map[string]int64) ([]int64, []
 
 func (ix *Indexer) scanFiles() ([]string, error) {
 	var out []string
-	for _, root := range []string{ix.cfg.NoteDir(), ix.cfg.JournalDir()} {
+	for _, root := range ix.cfg.ContentDirs() {
 		entries, err := vaultfile.ReadDir(root)
 		if err != nil {
 			if os.IsNotExist(err) {

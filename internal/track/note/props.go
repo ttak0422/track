@@ -172,9 +172,9 @@ var (
 	codeSpanRe = regexp.MustCompile("`[^`]*`")
 )
 
-// scanProse calls fn for every body line outside a fenced code block, with its 1-based line number.
+// ScanProse calls fn for every body line outside a fenced code block, with its 1-based line number.
 // Fields only ever come from prose, so this fence walk is the one gate every field scan passes.
-func scanProse(body string, fn func(line string, num int)) {
+func ScanProse(body string, fn func(line string, num int)) {
 	fence := ""
 	for i, line := range strings.Split(body, "\n") {
 		if m := fenceRe.FindStringSubmatch(line); m != nil {
@@ -197,7 +197,7 @@ func scanProse(body string, fn func(line string, num int)) {
 // blocks are skipped, and a comma-separated value becomes one Prop per item.
 func InlineFields(body string) []Prop {
 	var out []Prop
-	scanProse(body, func(line string, num int) {
+	ScanProse(body, func(line string, num int) {
 		if m := inlineLineRe.FindStringSubmatch(line); m != nil {
 			out = append(out, fieldProps(m[1], m[2], num)...)
 			return

@@ -142,7 +142,7 @@ func (s *Server) startWatch() {
 	}
 
 	watched := 0
-	for _, dir := range []string{s.cfg.VaultDir, s.cfg.NoteDir(), s.cfg.JournalDir(), s.cfg.DataDir(), s.cfg.TrackDir(), s.cfg.MetadataDir()} {
+	for _, dir := range append(s.cfg.ContentDirs(), s.cfg.VaultDir, s.cfg.DataDir(), s.cfg.TrackDir(), s.cfg.MetadataDir()) {
 		// A read-only startup never creates vault directories. A later mutation
 		// creates its own parents; periodic refresh covers initially absent watches.
 		if info, err := vaultfile.Stat(dir); err != nil || !info.IsDir() {
@@ -236,7 +236,7 @@ func (s *Server) watchLoop(watcher *fsnotify.Watcher) {
 			// scaffolding the vault. Reconcile immediately because the first file
 			// can be written before the new directory watch is attached.
 			if filepath.Dir(ev.Name) == s.cfg.VaultDir || filepath.Dir(ev.Name) == trackDir {
-				known := ev.Name == s.cfg.NoteDir() || ev.Name == s.cfg.JournalDir() || ev.Name == dataDir || ev.Name == trackDir || ev.Name == metadataDir
+				known := (s.cfg.SplitDocuments && ev.Name == s.cfg.RecordDir()) || ev.Name == s.cfg.NoteDir() || ev.Name == s.cfg.JournalDir() || ev.Name == dataDir || ev.Name == trackDir || ev.Name == metadataDir
 				if !known {
 					continue
 				}

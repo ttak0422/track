@@ -83,6 +83,12 @@ func Move(srcCfg, dstCfg *config.Config, srcStore *store.Store, srcPath, dstName
 		return res, fmt.Errorf("destination vault %q has journal notes disabled", dstName)
 	}
 	res.DestinationPath = dstCfg.PathForKind(kind, noteID)
+	if filepath.Dir(srcPath) == srcCfg.RecordDir() {
+		if !dstCfg.SplitDocuments {
+			return res, fmt.Errorf("migrate the destination vault before moving a record")
+		}
+		res.DestinationPath = dstCfg.RecordPath(noteID)
+	}
 	dstTitles, dstIDs, err := vaultNotes(dstCfg)
 	if err != nil {
 		return res, fmt.Errorf("scan destination titles: %w", err)
@@ -259,7 +265,7 @@ func Move(srcCfg, dstCfg *config.Config, srcStore *store.Store, srcPath, dstName
 func vaultNotes(cfg *config.Config) (map[string]int64, map[int64]bool, error) {
 	titles := map[string]int64{}
 	ids := map[int64]bool{}
-	for _, dir := range []string{cfg.NoteDir(), cfg.JournalDir()} {
+	for _, dir := range cfg.ContentDirs() {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			if os.IsNotExist(err) {

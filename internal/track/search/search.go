@@ -300,7 +300,7 @@ func cmpDesc[T ~int64](a, b T) int {
 
 func scanSearchFiles(cfg *config.Config, s *store.Store) ([]string, error) {
 	var out []string
-	for _, root := range []string{cfg.NoteDir(), cfg.JournalDir()} {
+	for _, root := range cfg.ContentDirs() {
 		entries, err := vaultfile.ReadDir(root)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {

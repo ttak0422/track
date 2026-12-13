@@ -31,7 +31,8 @@ const IndexSchemaVersion = 11
 func indexDBName() string { return fmt.Sprintf("index-v%d.db", IndexSchemaVersion) }
 
 type Config struct {
-	Provisional bool
+	SplitDocuments bool // page/ and record/ share the note ID and title namespace
+	Provisional    bool
 
 	// LinkFormat opts this source vault into explicit ID body links. Empty/title is legacy.
 	LinkFormat        string
@@ -202,9 +203,11 @@ type iconsFileConfig struct {
 }
 
 const (
-	KindNote     = "note"
-	KindJournal  = "journal"
-	KindTemplate = "template"
+	KindNote      = "note"
+	PageDirName   = "page"
+	RecordDirName = "record"
+	KindJournal   = "journal"
+	KindTemplate  = "template"
 )
 
 // AssetsDirName is the single top-level vault directory that holds media/attachments for every note
@@ -347,10 +350,17 @@ func loadPolicy(fixedVault string, audit bool) (*Config, error) {
 	if !audit && activeName == "" {
 		activeName = namesByPath[displayVault]
 	}
+	split := HasDocumentLayout(vault)
+	if split {
+		if _, err := vaultfile.Stat(filepath.Join(vault, KindNote)); err == nil {
+			return nil, fmt.Errorf("mixed note/ and page/ or record/ layout in %s", vault)
+		}
+	}
 	return &Config{
 		Provisional:       !audit,
 		LinkFormat:        vc.LinkFormat,
 		VaultDir:          vault,
+		SplitDocuments:    split,
 		DBPath:            db,
 		Extensions:        extensions,
 		DateFormat:        dateFormat,
@@ -830,11 +840,42 @@ func (c *Config) PrimaryExt() string {
 
 // NotePath returns the absolute path for a note with the given id.
 func (c *Config) NotePath(id int64) string {
+	if c.SplitDocuments {
+		record := c.RecordPath(id)
+		if _, err := vaultfile.Stat(record); !os.IsNotExist(err) {
+			return record
+		}
+	}
 	return filepath.Join(c.NoteDir(), strconv.FormatInt(id, 10)+c.PrimaryExt())
+}
+
+func HasDocumentLayout(root string) bool {
+	for _, dir := range []string{PageDirName, RecordDirName} {
+		if info, err := vaultfile.Stat(filepath.Join(root, dir)); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Config) RecordDir() string { return filepath.Join(c.VaultDir, RecordDirName) }
+func (c *Config) RecordPath(id int64) string {
+	return filepath.Join(c.RecordDir(), strconv.FormatInt(id, 10)+c.PrimaryExt())
+}
+
+func (c *Config) ContentDirs() []string {
+	dirs := []string{c.NoteDir(), c.JournalDir()}
+	if c.SplitDocuments {
+		dirs = append(dirs, c.RecordDir())
+	}
+	return dirs
 }
 
 // NoteDir returns the directory used for regular notes.
 func (c *Config) NoteDir() string {
+	if c.SplitDocuments {
+		return filepath.Join(c.VaultDir, PageDirName)
+	}
 	return filepath.Join(c.VaultDir, KindNote)
 }
 
@@ -868,14 +909,7 @@ func (c *Config) AssetsDir() string {
 // the shared assets directory, the template directory, the canonical-data directory, and the sidecar
 // metadata directory.
 func (c *Config) VaultSkeleton() []string {
-	return []string{
-		c.NoteDir(),
-		c.JournalDir(),
-		c.AssetsDir(),
-		c.TemplateDir(),
-		c.DataDir(),
-		c.MetadataDir(),
-	}
+	return append(c.ContentDirs(), c.AssetsDir(), c.TemplateDir(), c.DataDir(), c.MetadataDir())
 }
 
 // EnsureVaultSkeleton creates any missing directories of the vault layout and returns the ones it
@@ -947,7 +981,10 @@ func (c *Config) KindFromPath(path string) (string, bool) {
 	}
 	name := parts[1]
 	switch parts[0] {
-	case KindNote:
+	case KindNote, PageDirName, RecordDirName:
+		if (parts[0] != KindNote) != c.SplitDocuments {
+			return "", false
+		}
 		stem := strings.TrimSuffix(name, c.PrimaryExt())
 		if filepath.Ext(name) == c.PrimaryExt() && isNumericID(stem) {
 			return KindNote, true

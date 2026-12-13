@@ -14,12 +14,13 @@ The default location is `~/.config/track/config.yml` on XDG-style systems, `~/Li
 
 With a `vaults:` registry, the active vault is named rather than pathed: `default_vault: <name>` picks one of the registered vaults, and `vault_dir` is refused — the path is written once, under `vaults:`. Without a registry there are no names, so `vault_dir` gives the path directly and must be absolute (or start with `~/`). When neither sets a vault, track defaults to `$HOME/track` (ADR 0015). Precedence is `TRACK_VAULT` > `default_vault`/`vault_dir` > `$HOME/track`. The fixed, conventional default is low-risk; tests must still set `TRACK_VAULT` (or `HOME`) to a temp path so they never write to a real `$HOME/track`.
 
-Only `track init` creates the vault skeleton. The normal vault-opening path, including `track web`, refuses a missing directory and refuses a populated directory that is not a vault (ADR 0063), so a typo or an unmounted path is not scaffolded implicitly. `track init` creates `note/`, `journal/`, `assets/`, `template/`, `data/`, and `.track/notes/`; it is idempotent. Other kind directories are created lazily inside an existing vault as notes are written.
+Only `track init` creates the vault skeleton. The normal vault-opening path, including `track web`, refuses a missing directory and refuses a populated directory that is not a vault (ADR 0063), so a typo or an unmounted path is not scaffolded implicitly. `track init` creates `page/`, `record/`, `journal/`, `assets/`, `template/`, `data/`, and `.track/notes/`; it is idempotent. Other kind directories are created lazily inside an existing vault as notes are written.
 
 Notes are markdown files under managed vault directories and are named by note id:
 
 ```text
-<vault>/note/<id>.md
+<vault>/page/<id>.md
+<vault>/record/<id>.md
 ```
 
 The first supported extension is `.md`; newly created notes use that extension.
@@ -38,7 +39,7 @@ Template files live under `template/` and use a template-specific extension:
 <vault>/template/<id>.template.md
 ```
 
-A file path is derived from its kind and id, so paths are not stored in the SQLite cache. The current file kinds are `note`, `journal`, and `template`; the note index currently scans `note/` and `journal/` only.
+A file path is derived from its kind and id, so paths are not stored in the SQLite cache. Pages and records share the logical file kind `note`. Their directories distinguish them. Legacy vaults continue to use `note/` until migrated with `track migrate-v1`. Mixing layouts is invalid. See [ADR 0087](../adr/0087-v1-documents-and-workspace.md).
 
 Media for every note kind lives in a single top-level `assets/` directory, and a note references it with the relative path `assets/<file>`:
 
@@ -46,7 +47,7 @@ Media for every note kind lives in a single top-level `assets/` directory, and a
 <vault>/assets/<file>
 ```
 
-Assets are part of the authoritative vault (back them up like note bodies), but they are not notes: the note scanner walks only `note/` and `journal/`, so the sibling `assets/` directory is never indexed or flagged by `track doctor`. `track asset import`/`track asset dir` and the `internal/track/asset` engine package manage this storage; see ADR 0016.
+Assets are part of the authoritative vault (back them up like note bodies), but they are not notes: the note scanner walks only the document directories and `journal/`, so the sibling `assets/` directory is never indexed or flagged by `track doctor`. `track asset import`/`track asset dir` and the `internal/track/asset` engine package manage this storage; see ADR 0016.
 
 Templates are not notes and must not appear in note search or link resolution. When template expansion gains executable substitutions, track will validate the template content and require a first-use trust step keyed by the template content hash, similar to `mise trust`.
 
@@ -146,7 +147,7 @@ identity. See [links.md](links.md) for the namespace and compatibility contract.
 Metadata is separate from the markdown note body. Paths are derived from file kind and id rather than stored in the SQLite cache. A regular note, a journal, and a template use these forms:
 
 ```text
-<vault>/note/1000.md
+<vault>/page/1000.md
 <vault>/journal/20260811.md
 <vault>/template/1000.template.md
 ```
@@ -192,7 +193,7 @@ A rename rewrites every `[[old title]]` in the vault as part of the operation, s
 
 The SQLite index is derived state.
 It can be rebuilt from markdown note files and sidecar metadata.
-The indexer scans the top-level `note/` and `journal/` directories only, matching the file-kind rules above.
+The indexer scans the top-level document directories and `journal/` directories only, matching the file-kind rules above.
 Bulk indexing skips invalid note filenames (including sync conflict copies), malformed sidecar or
 legacy metadata, and unsupported metadata versions while continuing with valid files. Each skipped
 file emits a warning to stderr with its path and reason; `track reindex` also includes a `skipped`
@@ -200,7 +201,7 @@ count when nonzero. Conflict copies are never imported automatically. A present 
 parse keeps any previously indexed row and links until it can be read again; a fresh index omits it.
 Skipped files are not rewritten. `track doctor` provides read-only diagnosis of stray files and
 unreadable sidecars. Filesystem access, directory, database, and metadata write failures remain fatal;
-the lazy absence of `note/` or `journal/` is still allowed. The CLI and web workspace share this policy
+the lazy absence of a document directory or `journal/` is still allowed. The CLI and web workspace share this policy
 through `Full` and `RefreshIfStale`; an explicit single-note read or update still returns parse errors.
 SQLite `PRAGMA user_version` stores the database schema version and is independent from sidecar metadata versions.
 

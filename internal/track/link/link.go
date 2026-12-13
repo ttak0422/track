@@ -72,7 +72,7 @@ func Refs(text string) []Ref {
 	var out []Ref
 	for _, line := range scannableLines(text) {
 		for _, m := range wikiLinkMatches(line.Text) {
-			if inlineCodeSpanAt(line.Text, m[0]) {
+			if InlineCodeSpanAt(line.Text, m[0]) {
 				continue
 			}
 			inner := line.Text[m[2]:m[3]]
@@ -388,12 +388,12 @@ func isFence(line string) bool {
 	return strings.HasPrefix(strings.TrimSpace(line), "```")
 }
 
-// inlineCodeSpanAt reports whether byte offset pos in line sits inside an inline code span.
+// InlineCodeSpanAt reports whether byte offset pos in line sits inside an inline code span.
 // Spans follow the CommonMark rule: a run of N backticks opens a span that a later run of exactly N
 // backticks closes, runs of other lengths inside are literal content, and an unterminated opening run
 // is literal text too (so "`[[foo]]" still contains a link). A run's own backticks are not "inside";
 // only the content between the opening and closing runs is.
-func inlineCodeSpanAt(line string, pos int) bool {
+func InlineCodeSpanAt(line string, pos int) bool {
 	i := 0
 	for i < len(line) {
 		if line[i] != '`' {
