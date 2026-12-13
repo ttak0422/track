@@ -236,7 +236,7 @@ func canonicalEntry(cfg *config.Config, kind string, id int64, title string) (En
 	if err != nil {
 		return Entry{}, err
 	}
-	path := filepath.Join(vault, kind, strconv.FormatInt(id, 10)+cfg.PrimaryExt())
+	path := filepath.Join(vault, filepath.Base(filepath.Dir(cfg.PathForKind(kind, id))), strconv.FormatInt(id, 10)+cfg.PrimaryExt())
 	// Reject symlinked canonical kind directories and masters, including dangling links.
 	d, err := os.Lstat(filepath.Dir(path))
 	if err != nil {

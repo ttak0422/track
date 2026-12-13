@@ -259,7 +259,7 @@ func TestDefaultsToHomeTrackVault(t *testing.T) {
 		t.Fatalf("output is not JSON: %q", out)
 	}
 	path, _ := decoded["path"].(string)
-	if !strings.HasSuffix(path, filepath.Join("track", "note", "100.md")) {
+	if !strings.HasSuffix(path, filepath.Join("track", "page", "100.md")) {
 		t.Fatalf("note should be created under the default $HOME/track vault, got %q", path)
 	}
 }
@@ -1907,7 +1907,7 @@ func TestInitScaffoldsVault(t *testing.T) {
 		t.Fatalf("init failed: %v", res)
 	}
 	for _, rel := range []string{
-		"note", "journal", "assets",
+		"page", "record", "journal", "assets",
 		"template", filepath.Join(".track", "notes"),
 	} {
 		if info, err := os.Stat(filepath.Join(vault, rel)); err != nil || !info.IsDir() {

@@ -39,7 +39,7 @@ local function track_path(path)
    end
    local canonical = M.canonical_path(path)
    local root, kind = canonical:match("^(.*)/([^/]+)/%d+%.md$")
-   if not root or (kind ~= "note" and kind ~= "journal") then
+   if not root or (kind ~= "note" and kind ~= "page" and kind ~= "record" and kind ~= "journal") then
       return false
    end
    local stat = uv.fs_stat(root .. "/.track")

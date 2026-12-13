@@ -90,7 +90,7 @@ func scan(cfg *config.Config) (scanResult, error) {
 		unreadablePath: map[int64]string{},
 	}
 
-	for _, root := range []string{cfg.NoteDir(), cfg.JournalDir()} {
+	for _, root := range cfg.ContentDirs() {
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			if os.IsNotExist(err) {

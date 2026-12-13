@@ -310,7 +310,7 @@ func vaultRootOf(path string) (string, bool) {
 	}
 	parent := filepath.Dir(abs)
 	switch filepath.Base(parent) {
-	case config.KindNote, config.KindJournal:
+	case config.KindNote, config.PageDirName, config.RecordDirName, config.KindJournal:
 	default:
 		return "", false
 	}

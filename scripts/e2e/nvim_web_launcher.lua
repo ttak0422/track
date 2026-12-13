@@ -23,7 +23,7 @@ local created, cerr = client.run_json({ "open", "--title", "Web launcher target"
 assert_true(created ~= nil, "create note failed: " .. tostring(cerr))
 
 vim.cmd.edit(vim.fn.fnameescape(created.path))
-local note_id = tonumber(created.path:match("note/(%d+)%.md$")) or tonumber(created.path:match("journal/(%d+)%.md$"))
+local note_id = tonumber(created.path:match("/(%d+)%.md$"))
 assert_true(note_id ~= nil, "cannot read the note id from the created path: " .. tostring(created.path))
 
 -- Capture the URL the launcher hands to the browser; headless runs have no opener to show it to.

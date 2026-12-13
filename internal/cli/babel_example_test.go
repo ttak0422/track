@@ -23,15 +23,15 @@ func TestLiterateDotfilesExample(t *testing.T) {
 	if out, code := runInWithStdin(t, vault, string(body), "new", "--title", "Literate dotfiles", "--id", "100"); code != 0 {
 		t.Fatalf("new: %v", out)
 	}
-	generated := filepath.Join(vault, "note", "generated")
-	plan, code := runIn(t, vault, "babel", "tangle", "--id", "100", "--out-dir", filepath.Join(vault, "note"), "--dry-run")
+	generated := filepath.Join(vault, "page", "generated")
+	plan, code := runIn(t, vault, "babel", "tangle", "--id", "100", "--out-dir", filepath.Join(vault, "page"), "--dry-run")
 	if code != 0 || plan["dry_run"] != true || len(plan["targets"].([]any)) != 2 {
 		t.Fatalf("dry-run: %v", plan)
 	}
 	if _, err := os.Stat(generated); !os.IsNotExist(err) {
 		t.Fatalf("dry-run created output directory: %v", err)
 	}
-	if out, code := runIn(t, vault, "babel", "tangle", "--id", "100", "--out-dir", filepath.Join(vault, "note")); code != 0 {
+	if out, code := runIn(t, vault, "babel", "tangle", "--id", "100", "--out-dir", filepath.Join(vault, "page")); code != 0 {
 		t.Fatalf("tangle: %v", out)
 	}
 	for path, want := range map[string]string{
@@ -71,7 +71,7 @@ func TestLiterateDotfilesExample(t *testing.T) {
 			t.Fatalf("published source missing %q: %q", source, published.Note.Body)
 		}
 	}
-	unchanged, err := os.ReadFile(filepath.Join(vault, "note", "100.md"))
+	unchanged, err := os.ReadFile(filepath.Join(vault, "page", "100.md"))
 	if err != nil || string(unchanged) != string(body) {
 		t.Fatalf("tangle/export changed the original note: %q (%v)", unchanged, err)
 	}

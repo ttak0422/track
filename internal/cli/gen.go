@@ -169,6 +169,9 @@ func peekRelPath(cfg *config.Config, s *store.Store, genNum int, id int64, title
 			return "", err
 		}
 		abs = cfg.PathForKind(kind, noteID)
+		if filepath.Base(filepath.Dir(path)) == config.RecordDirName {
+			abs = cfg.RecordPath(noteID)
+		}
 	case title != "":
 		ref, found, err := s.ResolveTerm(title)
 		if err != nil {
@@ -188,6 +191,12 @@ func peekRelPath(cfg *config.Config, s *store.Store, genNum int, id int64, title
 		}
 		if _, peekErr := gen.New(cfg).Peek(genNum, filepath.ToSlash(relNote)); peekErr == nil {
 			return filepath.ToSlash(relNote), nil
+		}
+		if cfg.SplitDocuments {
+			record := filepath.Join(config.RecordDirName, filepath.Base(notePath))
+			if _, err := gen.New(cfg).Peek(genNum, record); err == nil {
+				return record, nil
+			}
 		}
 		abs = cfg.JournalPath(fmt.Sprintf("%d", id))
 	default:

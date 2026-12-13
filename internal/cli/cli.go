@@ -52,6 +52,8 @@ func Run(args []string) int {
 	case "dump":
 		fmt.Printf("{\n  \"version\": %q,\n  \"entries\": []\n}\n", Version)
 		return 0
+	case "migrate-v1":
+		return cmdMigrateV1(rest)
 	case "init":
 		return cmdInit(rest)
 	case "reindex":
@@ -82,6 +84,8 @@ func Run(args []string) int {
 		return cmdArchive(rest)
 	case "update":
 		return cmdUpdate(rest)
+	case "comment":
+		return cmdComment(rest)
 	case "meta":
 		return cmdMeta(rest)
 	case "toggle":
@@ -180,7 +184,8 @@ Usage:
   track vault list                      list registered vaults, marking the active one (JSON)
   track vault current                   print the active vault's name (empty when unregistered) and path (JSON)
   track vault which <name>              resolve a registered vault name to its path (JSON)
-  track new --title <t> [--id <id>] [--template <s>] [--body <s>] [--tag <s>] [--parent-path P]
+  track migrate-v1 [--records ID,ID] [--out NEW_DIRECTORY]   verify a copy or preview migration without writing
+  track new --title <t> [--kind page|record] [--id <id>] [--template <s>] [--body <s>] [--tag <s>] [--parent-path P]
                                         create a note (fails if the title exists); --body is saved
                                         verbatim, and --parent-path fills a template's {{ parent }}
                                         with that note's title
@@ -201,6 +206,7 @@ Usage:
                                         stamping a [[link]] back to the source and the date (JSON)
   track update (--id N | --title S | --path P) [--body <s>] [--tag <s>] [--clear-tags]
                                         replace body text and/or update tags on an existing note
+  track comment list|add|reply|resolve|reopen|reattach (--id N | --path P) [--expect N] [--thread ID] [--body TEXT] [--start N --end N] [--operation ID]
   track meta (--id N | --title S | --path P) [--description S] [--image assets/F] [--icon S]
              [--set key=value ...] [--unset key ...] [--edit (FILE|-)]
                                         print a note's metadata (incl. its editable YAML document

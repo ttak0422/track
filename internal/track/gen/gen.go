@@ -46,7 +46,10 @@ func (m *Manager) enabled() error {
 }
 
 // snapshotDirs are the vault-relative directories captured in every generation.
-func snapshotDirs() []string {
+func snapshotDirs(root string) []string {
+	if config.HasDocumentLayout(root) {
+		return []string{config.PageDirName, config.RecordDirName, config.KindJournal, filepath.Join(".track", "notes")}
+	}
 	return []string{config.KindNote, config.KindJournal, filepath.Join(".track", "notes")}
 }
 
@@ -330,7 +333,7 @@ func (m *Manager) List() (ListResult, error) {
 				info.Label = meta.Label
 			}
 		}
-		for _, d := range []string{config.KindNote, config.KindJournal} {
+		for _, d := range []string{config.KindNote, config.PageDirName, config.RecordDirName, config.KindJournal} {
 			entries, err := os.ReadDir(filepath.Join(m.genDir(g), d))
 			if err != nil {
 				continue
@@ -446,7 +449,7 @@ func (m *Manager) Peek(n int, rel string) (string, error) {
 // recorded in the generation metadata (empty for auto-saves and unlabeled increments).
 func (m *Manager) snapshot(n int, label string) error {
 	dst := m.genDir(n)
-	for _, d := range snapshotDirs() {
+	for _, d := range snapshotDirs(m.cfg.VaultDir) {
 		if err := copyTree(filepath.Join(m.cfg.VaultDir, d), filepath.Join(dst, d)); err != nil {
 			return err
 		}
@@ -463,7 +466,10 @@ func (m *Manager) snapshot(n int, label string) error {
 // here; callers rebuild it (or RefreshIfStale self-heals on the next read).
 func (m *Manager) restore(n int) error {
 	src := m.genDir(n)
-	for _, d := range snapshotDirs() {
+	if config.HasDocumentLayout(src) != m.cfg.SplitDocuments {
+		return fmt.Errorf("generation %d has a different document layout", n)
+	}
+	for _, d := range snapshotDirs(m.cfg.VaultDir) {
 		vaultDir := filepath.Join(m.cfg.VaultDir, d)
 		if err := os.RemoveAll(vaultDir); err != nil {
 			return err
@@ -500,7 +506,7 @@ func (m *Manager) dirty(n int) (bool, error) {
 // directory). Missing roots simply contribute nothing, so an empty vault and an empty snapshot compare equal.
 func treeSums(base string) (map[string]string, error) {
 	out := map[string]string{}
-	for _, d := range snapshotDirs() {
+	for _, d := range snapshotDirs(base) {
 		root := filepath.Join(base, d)
 		err := filepath.WalkDir(root, func(p string, entry fs.DirEntry, err error) error {
 			if err != nil {

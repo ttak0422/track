@@ -67,7 +67,7 @@ func (ix *Indexer) Stage(ctx context.Context, progress func(*note.Note)) (*Snaps
 	}
 	var paths []string
 	seen := map[int64]bool{}
-	for _, root := range []string{ix.cfg.NoteDir(), ix.cfg.JournalDir()} {
+	for _, root := range ix.cfg.ContentDirs() {
 		if info, err := vaultfile.StatContext(ctx, root); err == nil && !info.IsDir() {
 			return nil, fmt.Errorf("vault content root is not a directory: %s", root)
 		}
@@ -83,6 +83,9 @@ func (ix *Indexer) Stage(ctx context.Context, progress func(*note.Note)) (*Snaps
 				path := filepath.Join(root, entry.Name())
 				paths = append(paths, path)
 				if id, err := note.IDFromPath(path); err == nil {
+					if ix.cfg.SplitDocuments && seen[id] {
+						return nil, fmt.Errorf("duplicate document ID %d at %s", id, path)
+					}
 					seen[id] = true
 				}
 			}

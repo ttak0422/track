@@ -206,6 +206,17 @@ function M.setup()
       require("track.graph").show()
    end, { desc = "Show a local note graph around the current note" })
 
+   register("comment", function(opts)
+      local passages = require("track.passages")
+      local buf = vim.api.nvim_get_current_buf()
+      if opts.args == "retry" then passages.retry(buf)
+      elseif opts.args == "reattach" then passages.list(buf, true)
+      elseif opts.range > 0 then passages.add(buf)
+      else passages.list(buf) end
+   end, { range = true, nargs = "?", desc = "Comment on selected text or open threads" })
+   register("render", function() require("track.passages").render() end,
+      { desc = "Toggle inline Markdown decoration" })
+
    register("web", function(opts)
       require("track.web").open(opts.fargs)
    end, { nargs = "*", desc = "Start the local web workspace and open it in a browser" })

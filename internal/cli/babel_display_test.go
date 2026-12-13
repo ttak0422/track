@@ -10,7 +10,7 @@ func TestBabelRestoreUnsavedAndSuppressedDisplay(t *testing.T) {
 	vault := t.TempDir()
 	t.Setenv("TRACK_BABEL_SH", "sh")
 	runIn(t, vault, "init")
-	path := filepath.Join(vault, "note", "500.md")
+	path := filepath.Join(vault, "page", "500.md")
 	body := "```sh :name sample\nprintf hello\n```\n"
 	if err := os.WriteFile(path, []byte(body), 0644); err != nil {
 		t.Fatal(err)

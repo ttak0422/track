@@ -143,7 +143,11 @@ func WriteAt(vaults []Vault, destination *os.Root, stage string, protectedFiles 
 			return nil, err
 		}
 		sources = append(sources, source{root: root})
-		for _, required := range []string{"note", "journal", "template", "assets", "data", ".track", ".track/notes"} {
+		documents := []string{"note"}
+		if _, err := root.Lstat("page"); err == nil {
+			documents = []string{"page", "record"}
+		}
+		for _, required := range append(documents, "journal", "template", "assets", "data", ".track", ".track/notes") {
 			info, err := root.Lstat(required)
 			if err != nil {
 				return nil, fmt.Errorf("vault incomplete: %s: %w", required, err)
@@ -255,7 +259,7 @@ func within(root, target string) bool {
 // of accidentally archiving a personal directory or silently omitting future state.
 func inventory(root *os.Root, protected ...fs.FileInfo) (map[string]fs.FileInfo, error) {
 	files := map[string]fs.FileInfo{}
-	allowed := map[string]bool{"note": true, "journal": true, "template": true, "assets": true, "data": true, "calendar": true, "apps": true, ".track": true}
+	allowed := map[string]bool{"page": true, "record": true, "note": true, "journal": true, "template": true, "assets": true, "data": true, "calendar": true, "apps": true, ".track": true}
 	err := fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
