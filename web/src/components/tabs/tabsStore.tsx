@@ -22,6 +22,8 @@ export interface NoteTab {
 }
 
 interface TabsApi {
+  // Ephemeral geometry belongs to an open tab, never to the persisted vault.
+  deskPositions: Map<NoteID, {left:number; top:number}>;
   tabs: NoteTab[];
   // Notes visited this browser, most recent first. Like the open strip it outlives a server restart —
   // "recently opened" is a property of the person, not of the session. It reaches further back than
@@ -262,9 +264,16 @@ export function TabsProvider({ children }: { children: ReactNode }) {
     [tabs, activeID, dirtyID, navigate],
   );
 
+  const [deskPositions] = useState(() => new Map<NoteID, {left:number; top:number}>());
+  useEffect(() => {
+    for (const id of deskPositions.keys()) {
+      if (!tabs.some(tab => tab.id === id)) deskPositions.delete(id);
+    }
+  }, [tabs, deskPositions]);
+
   const api = useMemo<TabsApi>(
-    () => ({ tabs, recent, activeID, dirtyID, setTitle, setDirty, close }),
-    [tabs, recent, activeID, dirtyID, setTitle, setDirty, close],
+    () => ({ tabs, recent, activeID, dirtyID, setTitle, setDirty, close, deskPositions }),
+    [tabs, recent, activeID, dirtyID, setTitle, setDirty, close, deskPositions],
   );
 
   return <TabsContext.Provider value={api}>{children}</TabsContext.Provider>;
