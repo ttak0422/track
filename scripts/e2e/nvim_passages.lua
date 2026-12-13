@@ -1,5 +1,5 @@
--- Run with nvim --headless -u NONE -i NONE -l scripts/e2e/nvim_passages.lua
-vim.opt.rtp:prepend(vim.fn.getcwd())
+-- Run with nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_passages.lua
+-- Keep the packaged plugin first so its client resolves the matching Nix CLI.
 local root = vim.fn.tempname()
 vim.env.TRACK_VAULT = root
 vim.env.TRACK_CONFIG = root .. ".yaml"
