@@ -23,6 +23,7 @@ export interface NoteTab {
 
 interface TabsApi {
   // Ephemeral geometry belongs to an open tab, never to the persisted vault.
+  openInDesk: (tab:NoteTab)=>void;
   deskPositions: Map<NoteID, {left:number; top:number}>;
   tabs: NoteTab[];
   // Notes visited this browser, most recent first. Like the open strip it outlives a server restart —
@@ -271,9 +272,12 @@ export function TabsProvider({ children }: { children: ReactNode }) {
     }
   }, [tabs, deskPositions]);
 
+  const openInDesk=useCallback((tab:NoteTab)=>{
+    setTabs(current=>current.some(t=>t.id===tab.id)?current:[...current,tab]);
+  },[]);
   const api = useMemo<TabsApi>(
-    () => ({ tabs, recent, activeID, dirtyID, setTitle, setDirty, close, deskPositions }),
-    [tabs, recent, activeID, dirtyID, setTitle, setDirty, close, deskPositions],
+    () => ({ tabs, recent, activeID, dirtyID, setTitle, setDirty, close, deskPositions, openInDesk }),
+    [tabs, recent, activeID, dirtyID, setTitle, setDirty, close, deskPositions, openInDesk],
   );
 
   return <TabsContext.Provider value={api}>{children}</TabsContext.Provider>;

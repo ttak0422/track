@@ -46,3 +46,15 @@ it("assigns native hints per page, including the last partial group", () => {
   fireEvent.keyDown(dialog, { key: "a" });
   expect(navigate).toHaveBeenCalledWith({ id: "5" });
 });
+
+it("filters non-adjacent title characters and handles an empty result", () => {
+  render(<NoteDesk native id="1" initial="list" close={() => {}} />);
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "absent" } });
+  expect(screen.getByRole("status").textContent).toMatch(/No matching/);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(navigate).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "Ｐg5" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(navigate).toHaveBeenCalledWith({ id: "5" });
+});

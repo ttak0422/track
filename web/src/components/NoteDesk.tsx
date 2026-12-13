@@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { isViewTab, tabRoute, useTabs, type NoteTab } from "./tabs/tabsStore";
 import { useNoteQuery, useRenderQuery } from "../queries";
 import { vaultOf } from "../vaultId";
+import { readDesk, saveDesk, fuzzyScore } from "./deskState";
+import { NoteWorkspace, type CommentControl } from "./NoteWorkspace";
 import { MarkdownView } from "./MarkdownView";
 
 const keys = "asdg";
@@ -16,21 +18,48 @@ const places = [
 type Point = { left: number; top: number };
 
 function Preview({ id }: { id: string }) {
+  const article = useRef<HTMLDivElement>(null);
+  const control = useRef<CommentControl>(null);
   const note = useNoteQuery(id);
   const body = note.data?.note.body ?? "";
   const vault = vaultOf(id);
   const render = useRenderQuery(body, vault);
+  useEffect(() => {
+    const parent = article.current;
+    if (parent && render.data) parent.scrollTop = readDesk(id).scroll ?? 0;
+  }, [id, !!render.data]);
   if (note.isError || render.isError) return <p role="alert">Preview unavailable</p>;
   if (!note.data || (body && !render.data)) return <p>Loading…</p>;
+  const writable = !note.data.note.read_only && render.data?.sourceBody === body;
   return (
-    <MarkdownView
-      markdown={render.data?.markdown ?? ""}
-      vault={vault}
-      kind={note.data.note.file_kind}
-      includes={render.data?.includes}
-      showTitle={false}
-      title={note.data.note.title}
-    />
+    <>
+      <div
+        ref={article}
+        className="work-body"
+        onScroll={(e) => saveDesk(id, { scroll: e.currentTarget.scrollTop })}
+      >
+        <NoteWorkspace
+          id={id}
+          embedded
+          body={body}
+          article={article}
+          control={control}
+          etag={note.data.note.etag}
+          writable={writable}
+        />
+        <MarkdownView
+          copyPath={note.data.note.copy_path}
+          onComment={writable ? (r) => control.current?.start(r) : undefined}
+          onEditText={writable ? (r) => control.current?.edit(r) : undefined}
+          markdown={render.data?.markdown ?? ""}
+          vault={vault}
+          kind={note.data.note.file_kind}
+          includes={render.data?.includes}
+          showTitle={false}
+          title={note.data.note.title}
+        />
+      </div>
+    </>
   );
 }
 
@@ -41,12 +70,21 @@ interface Props {
   close: () => void;
 }
 export function NoteDesk({ id, initial, native, close }: Props) {
-  const { tabs, deskPositions } = useTabs();
-  const notes = tabs.filter((t) => !isViewTab(t.id));
-  if (!notes.length) notes.push({ id, title: id });
+  const { tabs, deskPositions, openInDesk } = useTabs();
+  const all = tabs.filter((t) => !isViewTab(t.id));
+  if (!all.length) all.push({ id, title: id });
   const navigate = useNavigate();
   const [desk, setDesk] = useState(initial === "desk");
   const [list, setList] = useState(initial === "list");
+  const [query, filter] = useState("");
+  const notes =
+    list && query
+      ? all
+          .map((t) => ({ t, score: fuzzyScore(t.title || t.id, query) }))
+          .filter((x) => isFinite(x.score))
+          .sort((a, b) => a.score - b.score)
+          .map((x) => x.t)
+      : all;
   const [active, setActive] = useState(id);
   const picked = useRef(id);
   const [page, setPage] = useState(
@@ -70,6 +108,7 @@ export function NoteDesk({ id, initial, native, close }: Props) {
     return () => el.close();
   }, []);
   useEffect(() => {
+    if (query && document.activeElement === dialog.current?.querySelector("input")) return;
     dialog.current
       ?.querySelector<HTMLElement>(list ? ".work-choice" : ".front .work-handle")
       ?.focus({ preventScroll: true });
@@ -89,6 +128,8 @@ export function NoteDesk({ id, initial, native, close }: Props) {
       focus(t);
       return;
     }
+    setPage(Math.floor(all.indexOf(t) / size));
+    filter("");
     setActive(t.id);
     setList(false);
   }
@@ -97,12 +138,30 @@ export function NoteDesk({ id, initial, native, close }: Props) {
       left: Math.max(0, Math.min(left, innerWidth - 140)),
       top: Math.max(0, Math.min(top, innerHeight - 104)),
     };
+    saveDesk(t.id, point);
     deskPositions.set(t.id, point);
     setPoints((old) => ({ ...old, [t.id]: point }));
   }
   function key(e: KeyboardEvent) {
     if (e.nativeEvent.isComposing || e.keyCode === 229 || e.ctrlKey || e.altKey || e.metaKey) return;
     const k = e.key.toLowerCase();
+    if ((e.target as HTMLElement).closest("textarea,input,[contenteditable]")) {
+      if (list && k === "enter" && batch.length) {
+        e.preventDefault();
+        choose(batch[0]);
+      }
+      if (list && k === "arrowdown") {
+        e.preventDefault();
+        dialog.current?.querySelector<HTMLElement>(".work-choice")?.focus();
+      }
+      return;
+    }
+    if (list && k === "/") {
+      e.preventDefault();
+      dialog.current?.querySelector("input")?.focus();
+      return;
+    }
+    if (!notes.length) return;
     if (
       !list &&
       (e.target as HTMLElement).closest(
@@ -150,12 +209,13 @@ export function NoteDesk({ id, initial, native, close }: Props) {
       onCancel={(e) => {
         e.preventDefault();
         if (list && desk) {
+          filter("");
           setActive(picked.current);
           setPage(
             Math.floor(
               Math.max(
                 0,
-                notes.findIndex((t) => t.id === picked.current),
+                all.findIndex((t) => t.id === picked.current),
               ) / size,
             ),
           );
@@ -169,9 +229,25 @@ export function NoteDesk({ id, initial, native, close }: Props) {
         turn(Math.sign(e.deltaY));
       }}
     >
+      {list && (
+        <input
+          className="desk-filter"
+          type="search"
+          placeholder="Filter open notes…"
+          aria-label="Filter open notes"
+          value={query}
+          onChange={(e) => {
+            filter(e.target.value);
+            setPage(0);
+          }}
+        />
+      )}
+      {!notes.length && <p role="status">No matching notes</p>}
       <div className={list ? "work-grid" : "work-desktop"}>
         {batch.map((t, i) => {
           const [x, y] = places[i];
+          const saved = readDesk(t.id);
+          const point = points[t.id] ?? saved;
           return (
             <section
               key={t.id}
@@ -180,15 +256,37 @@ export function NoteDesk({ id, initial, native, close }: Props) {
                 list
                   ? undefined
                   : {
-                      left: points[t.id] ? "min(" + points[t.id].left + "px, 100% - 140px)" : x + "%",
-                      top: points[t.id] ? "min(" + points[t.id].top + "px, 100% - 44px)" : y + "%",
+                      width: saved.width ? "min(" + saved.width + "px, 100%)" : undefined,
+                      height: saved.height ? "min(" + saved.height + "px, 100%)" : undefined,
+                      left: point.left !== undefined ? "min(" + point.left + "px, 100% - 140px)" : x + "%",
+                      top: point.top !== undefined ? "min(" + point.top + "px, 100% - 44px)" : y + "%",
                     }
               }
+              onPointerUp={(e) => {
+                if (list) return;
+                const box = e.currentTarget.getBoundingClientRect();
+                saveDesk(t.id, { width: box.width, height: box.height });
+              }}
+              onClickCapture={(e) => {
+                if (list || e.metaKey || e.ctrlKey) return;
+                const a = (e.target as Element).closest<HTMLAnchorElement>("a.wiki-link");
+                if (!a) return;
+                const target = new URL(a.href).pathname.match(/\/notes\/([^/]+)$/)?.[1];
+                if (!target) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const dest = decodeURIComponent(target);
+                const index = all.findIndex((t) => t.id === dest);
+                openInDesk({ id: dest, title: a.textContent || dest });
+                setPage(Math.floor((index < 0 ? all.length : index) / size));
+                setActive(dest);
+              }}
               onPointerDown={() => {
                 if (!list) setActive(t.id);
               }}
               onDoubleClick={(e) => {
-                if (!list && !(e.target as Element).closest("a,button")) focus(t);
+                if (!list && !(e.target as Element).closest("a,button,textarea,input,.work-comments"))
+                  focus(t);
               }}
             >
               {list ? (
@@ -226,9 +324,7 @@ export function NoteDesk({ id, initial, native, close }: Props) {
                   >
                     {t.title || t.id}
                   </button>
-                  <div className="work-body">
-                    <Preview id={t.id} />
-                  </div>
+                  <Preview id={t.id} />
                 </>
               )}
             </section>
@@ -250,7 +346,7 @@ export function NoteDesk({ id, initial, native, close }: Props) {
           {list && native ? "K · " : ""}Previous
         </button>
         <span aria-live="polite">
-          {start + 1}–{start + batch.length} / {notes.length}
+          {notes.length ? start + 1 : 0}–{start + batch.length} / {notes.length}
         </span>
         <button disabled={last} onClick={() => turn(1)}>
           {list && native ? "J · " : ""}Next
@@ -258,6 +354,11 @@ export function NoteDesk({ id, initial, native, close }: Props) {
         {list ? (
           <button
             onClick={() => {
+              if (query && batch[0]) {
+                setActive(batch[0].id);
+                setPage(Math.floor(all.indexOf(batch[0]) / size));
+              }
+              filter("");
               setDesk(true);
               setList(false);
             }}
