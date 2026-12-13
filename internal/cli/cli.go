@@ -88,10 +88,6 @@ func Run(args []string) int {
 		return cmdToggle(rest)
 	case "task":
 		return cmdTask(rest)
-	case "timeline-session":
-		return cmdTimelineSession(rest)
-	case "timeline-project":
-		return cmdTimelineProject(rest)
 	case "timeline":
 		return cmdTimeline(rest)
 	case "tasks":
@@ -233,11 +229,6 @@ Usage:
   track task date (--id N | --title S | --path P) --line N [--sched YYYY-MM-DD] [--due YYYY-MM-DD]
                                         write a task's scheduled and/or due token; an empty value clears
                                         that token, and passing neither flag is an error (JSON)
-  track timeline-session init|start|show|task|report|hook [flags]
-  track timeline-project list|get|apply [--id ID]
-                                        manage explicit agent work records; apply reads JSON stdin
-  track timeline-project intervals --id ID [--limit N] [--until RFC3339]
-                                        summarize recorded task transitions in completed UTC windows (JSON)
   track timeline (--id N | --title S | --path P)
                                         read task tree, progress and recorded history (JSON)
   track tasks [--id N | --title S | --path P] [--state A,B] [--due YYYY-MM-DD] [--overdue]

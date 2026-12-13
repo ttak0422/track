@@ -74,7 +74,7 @@ nix run .#test-nvim      # launch Neovim; the vault defaults to $HOME/track (TRA
 make site                # build the static help site from docs/help
 ```
 
-The Nix-built Neovim plugin embeds the store paths of the matching `track` and `track-lsp` binaries, so Nix users do not need to add them to `$PATH` manually.
+The Nix-built Neovim plugin embeds goda.vim and the store paths of the matching `track`, `track-lsp` and `track-goda` binaries, so Nix users do not need to add them to `$PATH` manually.
 
 Design decisions live in [docs/adr/](docs/adr/), specifications in [docs/spec/](docs/spec/).
 
