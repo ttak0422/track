@@ -330,7 +330,7 @@ end
 
 -- apply_conceal_options enables concealment in every window currently showing buf.
 local function apply_conceal_options(buf)
-   if not config.options.conceal then
+   if not config.options.conceal or vim.b[buf].track_render then
       return
    end
    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
