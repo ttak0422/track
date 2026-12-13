@@ -99,6 +99,7 @@ interface MarkdownViewProps {
   // Published bundles leave this empty because their source path is not meaningful on the reader's
   // machine; the live note response supplies the path agents can open.
   copyPath?: string;
+  onComment?: (range: Range) => void;
 }
 
 // The markdown is parsed by react-markdown (CommonMark + GFM tables/strikethrough/task lists, plus
@@ -130,6 +131,7 @@ function VaultMarkdownView({
   vault = "",
   includes,
   copyPath = "",
+  onComment,
 }: MarkdownViewProps) {
   const parentIdentity = useContext(NoteIdentityContext);
   const documentIdentity = JSON.stringify([parentIdentity, vault, noteId ?? copyPath]);
@@ -300,6 +302,7 @@ function VaultMarkdownView({
                 range={copyRange}
                 markdown={markdown}
                 style={{ left: copyPopupPosition.left, top: copyPopupPosition.top }}
+                onComment={onComment}
                 onDone={() => setCopyRange(null)}
               />
             ) : null}
@@ -325,7 +328,9 @@ function SelectionCopyPopover({
   markdown,
   style,
   onDone,
+  onComment,
 }: {
+  onComment?: (range: Range) => void;
   path: string;
   range: CopyLineRange;
   markdown: string;
@@ -401,6 +406,13 @@ function SelectionCopyPopover({
       <button {...actionProps("confluence", copyConfluence, "Copy for Confluence")}>
         {copied === "confluence" ? "Copied" : "Copy for Confluence"}
       </button>
+      {onComment && <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => {
+        const selection = window.getSelection();
+        if (!selection?.rangeCount || selection.isCollapsed) return;
+        onComment(selection.getRangeAt(0).cloneRange());
+        selection.removeAllRanges();
+        onDone();
+      }}>Add comment</button>}
     </div>
   );
 }

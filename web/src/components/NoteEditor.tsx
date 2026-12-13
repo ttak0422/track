@@ -1,3 +1,4 @@
+import { NoteWorkspace, type CommentControl } from "./NoteWorkspace";
 import { TaskTimelinePanel } from "./TaskTimelinePanel";
 import { ReadingPositionBoundary } from "./ReadingPositionBoundary";
 import { RenderFailure, RetainedRecoveryNotices } from "./RenderFailure";
@@ -107,6 +108,7 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
   const noteIDRef = useRef(noteID);
   const editorModeRef = useRef(editorMode);
   const pendingFollowRef = useRef<FollowState | null>(null);
+  const comments = useRef<CommentControl>(null);
   const articleRef = useRef<HTMLElement>(null);
   const previewRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -419,6 +421,10 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
       className={`note-reader${editorMode === "split" ? " note-reader-split" : ""}`}
     >
 
+      {editorMode === "preview" && note.copy_path && (
+        <NoteWorkspace key={noteID} control={comments} article={articleRef} id={noteID}
+          etag={note.etag} writable={currentRender && !readOnly && !dirty && !changedOnDisk} />
+      )}
       {diagram && diagram.noteID === noteID ? (
         <DrawioEditorDialog key={diagram.id} xml={diagram.fence.xml}
           onClose={() => {
@@ -576,6 +582,8 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
                           vault={noteVault}
                           includes={renderQuery.data?.includes}
                           copyPath={note.copy_path}
+                          onComment={editorMode === "preview" && currentRender && !readOnly && !dirty && !changedOnDisk
+                            ? range => comments.current?.start(range) : undefined}
                           drawioEditing={currentRender && !readOnly && !saveNote.isPending ? {
                             fences: renderQuery.data?.drawio_fences ?? [],
                             open: (fence) => setDiagram({ id: crypto.randomUUID(), noteID, source: body, fence }),
