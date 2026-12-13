@@ -27,3 +27,27 @@ describe("passage anchors", () => {
     expect(prose(root).locate(p, "v")?.toString()).toBe("形式を確認👀");
   });
 });
+
+it("maps a UTF-8 selection in a formatted paragraph without counting delimiters in the display", () => {
+  const root = document.createElement("div");
+  const source = "先頭\n\n**保存形式** を試す。";
+  root.innerHTML =
+    '<p data-copy-line-start="3" data-copy-line-end="3"><strong>保存形式</strong> を試す。</p>';
+  const p = {
+    quote: "保存形式",
+    before: "**",
+    after: "** を試す。",
+    start: 10,
+    end: 22,
+    offset: -1,
+    etag: "same",
+  };
+  expect(prose(root, source).locate(p, "same")?.toString()).toBe("保存形式");
+  root.querySelector("p")!.dataset.copyLineStart = "5";
+  root.querySelector("p")!.dataset.copyLineEnd = "5";
+  expect(
+    prose(root, "追加\n\n" + source)
+      .locate(p, "other")
+      ?.toString(),
+  ).toBe("保存形式");
+});

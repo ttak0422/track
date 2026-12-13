@@ -100,6 +100,7 @@ interface MarkdownViewProps {
   // machine; the live note response supplies the path agents can open.
   copyPath?: string;
   onComment?: (range: Range) => void;
+  onEditText?: (range: Range) => void;
 }
 
 // The markdown is parsed by react-markdown (CommonMark + GFM tables/strikethrough/task lists, plus
@@ -132,6 +133,7 @@ function VaultMarkdownView({
   includes,
   copyPath = "",
   onComment,
+  onEditText,
 }: MarkdownViewProps) {
   const parentIdentity = useContext(NoteIdentityContext);
   const documentIdentity = JSON.stringify([parentIdentity, vault, noteId ?? copyPath]);
@@ -302,6 +304,7 @@ function VaultMarkdownView({
                 range={copyRange}
                 markdown={markdown}
                 style={{ left: copyPopupPosition.left, top: copyPopupPosition.top }}
+                onEditText={onEditText}
                 onComment={onComment}
                 onDone={() => setCopyRange(null)}
               />
@@ -329,8 +332,10 @@ function SelectionCopyPopover({
   style,
   onDone,
   onComment,
+  onEditText,
 }: {
   onComment?: (range: Range) => void;
+  onEditText?: (range: Range) => void;
   path: string;
   range: CopyLineRange;
   markdown: string;
@@ -406,7 +411,13 @@ function SelectionCopyPopover({
       <button {...actionProps("confluence", copyConfluence, "Copy for Confluence")}>
         {copied === "confluence" ? "Copied" : "Copy for Confluence"}
       </button>
-      {onComment && <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => {
+      {onEditText && <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>{
+        const selection=window.getSelection();
+        if(!selection?.rangeCount || selection.isCollapsed)return;
+        onEditText(selection.getRangeAt(0).cloneRange());
+        selection.removeAllRanges();onDone();
+      }}>Edit text</button>}
+      {onComment && <button data-comment-action type="button" onMouseDown={e => e.preventDefault()} onClick={() => {
         const selection = window.getSelection();
         if (!selection?.rangeCount || selection.isCollapsed) return;
         onComment(selection.getRangeAt(0).cloneRange());

@@ -421,9 +421,9 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
       className={`note-reader${editorMode === "split" ? " note-reader-split" : ""}`}
     >
 
-      {editorMode === "preview" && note.copy_path && (
+      {editorMode !== "edit" && note.copy_path && (
         <NoteWorkspace key={noteID} control={comments} article={articleRef} id={noteID}
-          etag={note.etag} writable={currentRender && !readOnly && !dirty && !changedOnDisk} />
+          body={body} etag={note.etag} dirty={dirty} writable={currentRender && !readOnly && !dirty && !changedOnDisk} />
       )}
       {diagram && diagram.noteID === noteID ? (
         <DrawioEditorDialog key={diagram.id} xml={diagram.fence.xml}
@@ -582,7 +582,8 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
                           vault={noteVault}
                           includes={renderQuery.data?.includes}
                           copyPath={note.copy_path}
-                          onComment={editorMode === "preview" && currentRender && !readOnly && !dirty && !changedOnDisk
+                          onEditText={currentRender && !readOnly && !dirty && !changedOnDisk ? range=>comments.current?.edit(range):undefined}
+                          onComment={currentRender && !readOnly && !changedOnDisk
                             ? range => comments.current?.start(range) : undefined}
                           drawioEditing={currentRender && !readOnly && !saveNote.isPending ? {
                             fences: renderQuery.data?.drawio_fences ?? [],
