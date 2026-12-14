@@ -214,9 +214,6 @@ function M.setup()
       elseif opts.range > 0 then passages.add(buf)
       else passages.list(buf) end
    end, { range = true, nargs = "?", desc = "Comment on selected text or open threads" })
-   register("render", function() require("track.passages").render() end,
-      { desc = "Toggle inline Markdown decoration" })
-
    register("web", function(opts)
       require("track.web").open(opts.fargs)
    end, { nargs = "*", desc = "Start the local web workspace and open it in a browser" })

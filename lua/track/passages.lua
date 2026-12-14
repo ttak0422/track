@@ -1,7 +1,6 @@
 -- Use the real Markdown buffer so input methods, undo and file writes stay native.
 local client = require("track.client")
 local M = {}
-local ns = vim.api.nvim_create_namespace("track.passages")
 
 local function call(buf, action, args)
    local cmd = { "comment", action, "--path", vim.api.nvim_buf_get_name(buf) }
@@ -96,78 +95,4 @@ function M.list(buf, reattach)
    end)
 end
 
-function M.render()
-   local buf = vim.api.nvim_get_current_buf()
-   local previous = vim.b[buf].track_render
-   if previous then
-      vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-      vim.api.nvim_del_augroup_by_name("TrackRender" .. buf)
-      for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-         local saved = previous[tostring(win)] or previous.initial
-         vim.wo[win][0].conceallevel = saved.level
-         vim.wo[win][0].concealcursor = saved.cursor
-      end
-      vim.b[buf].track_render = nil
-      return
-   end
-
-   local group = vim.api.nvim_create_augroup("TrackRender" .. buf, { clear = true })
-   local saved = { initial = { level = vim.wo.conceallevel, cursor = vim.wo.concealcursor } }
-   local function reveal_cursor_line()
-      for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-         local opts = vim.wo[win][0]
-         local key = tostring(win)
-         if not saved[key] then
-            -- New splits inherit the source window's active render options.
-            saved[key] = vim.b[buf].track_render and opts.conceallevel == 2 and opts.concealcursor == "" and saved.initial
-               or { level = opts.conceallevel, cursor = opts.concealcursor }
-         end
-         -- Neovim reveals the source on the cursor line in every mode.
-         opts.conceallevel, opts.concealcursor = 2, ""
-      end
-      vim.b[buf].track_render = saved
-   end
-   reveal_cursor_line()
-   vim.api.nvim_create_autocmd({ "BufWinEnter", "WinEnter" }, {
-      group = group, buffer = buf, callback = reveal_cursor_line,
-   })
-   vim.api.nvim_set_hl(0, "TrackStrike", { default = true, strikethrough = true })
-   local function paint()
-      vim.api.nvim_buf_clear_namespace(buf,ns,0,-1)
-      local fence
-      for i, line in ipairs(vim.api.nvim_buf_get_lines(buf,0,-1,false)) do
-         local function mark(a,b,hl)
-            if b <= a then return end
-            local opts={end_col=b,hl_group=hl}
-            if not hl then opts.conceal="" end
-            vim.api.nvim_buf_set_extmark(buf,ns,i-1,a,opts)
-         end
-         local delimiter=line:match("^%s*([~`][~`][~`]+)")
-         if delimiter then
-            if not fence then fence=delimiter elseif delimiter==fence then fence=nil end
-         elseif not fence then
-            local heading=line:match("^#+%s+")
-            if heading then mark(0,#heading); mark(#heading,#line,"Title") end
-            for a, text, b in line:gmatch("()%*%*([^*]+)%*%*()") do
-               mark(a-1,a+1); mark(a+1,a+1+#text,"Bold"); mark(b-3,b-1)
-            end
-            for a, delimiter, text, b in line:gmatch("()(~~?)([^~]+)%2()") do
-               local width = #delimiter
-               if line:sub(a - 1, a - 1) ~= "~" and line:sub(b, b) ~= "~"
-                  and not text:match("^%s") and not text:match("%s$") then
-                  mark(a - 1, a - 1 + width)
-                  mark(a - 1 + width, b - 1 - width, "TrackStrike")
-                  mark(b - 1 - width, b - 1)
-               end
-            end
-            for a, text, b in line:gmatch("()%[%[([^%]]+)%]%]()") do
-               local from=a+1+(text:find("|",1,true) or 0)
-               mark(a-1,from); mark(from,b-3,"Underlined"); mark(b-3,b-1)
-            end
-         end
-      end
-   end
-   vim.api.nvim_create_autocmd({"TextChanged","TextChangedI"},{group=group,buffer=buf,callback=paint})
-   paint()
-end
 return M
