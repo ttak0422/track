@@ -11,7 +11,7 @@
   const wait = async (predicate, message) => {
     const deadline = Date.now() + 12000;
     while (Date.now() < deadline) {
-      if (predicate()) return;
+      if (await predicate()) return;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     throw new Error(message + '; UI=' + document.body.innerText.slice(0, 1500));
@@ -32,6 +32,15 @@
     // Native setter bypasses React's DOM value tracker; input exercises its real onChange handler.
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor(), value);
     editor().dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  // On restart the old document can still show an enabled Save button while
+  // the new process is serving confirmed notes from a read-only snapshot.
+  const writable = async () => {
+    const response = await fetch('/api/storage', { cache: 'no-store' });
+    assert(response.ok, `storage GET ${response.status}`);
+    const status = await response.json();
+    return status.phase === 'ready' && status.read_only === false &&
+      editor() && !editor().readOnly && save() && !save().disabled;
   };
   const bodyOnServer = async () => {
     const response = await fetch('/api/note?id=100', { cache: 'no-store' });
@@ -96,12 +105,12 @@
       checkDraft();
     },
     async recovered() {
-      await wait(() => editor() && !editor().readOnly && save() && !save().disabled,
+      await wait(writable,
         'storage did not verify the retained draft for saving');
       checkDraft();
       assert(await bodyOnServer() === original, 'offline save unexpectedly persisted');
       type(finalBody);
-      await wait(() => editor()?.value === finalBody && !save().disabled, 'post-retry edit not accepted');
+      await wait(async () => await writable() && editor().value === finalBody, 'post-retry edit not accepted');
       save().click();
       await wait(() => save()?.disabled && !document.querySelector('.tab.active.dirty') &&
         document.querySelector('.editor-actions')?.textContent.includes('Saved.'), 'save did not finish cleanly');
