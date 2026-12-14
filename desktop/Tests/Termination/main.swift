@@ -202,19 +202,24 @@ final class TerminationHarness: NSObject, NSApplicationDelegate {
             try await waitFor("!!document.querySelector('[aria-label=\"Display mode\"]')")
             _ = try await evaluate("Array.from(document.querySelectorAll('[role=menuitemradio]')).find(b => b.textContent.trim() === 'Edit').click(); true")
             phase = "waiting for writable fixture"
-            try await waitFor("!!document.querySelector('form.note-editor textarea:not([readonly])')")
+            try await waitFor("!!document.querySelector('form.note-editor .cm-content[contenteditable=true]')")
             phase = "typing fixture"
             if scenario != "ime-cancel" && scenario != "clean-edit-quit" {
             _ = try await evaluate("""
-            (() => { const t = document.querySelector('form.note-editor textarea');
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'Fixture unsaved 日本語');
-            t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()
+            (() => { const t = document.querySelector('form.note-editor .cm-content');
+            t.focus();
+            const range = document.createRange();
+            range.selectNodeContents(t);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            document.execCommand('insertText', false, 'Fixture unsaved 日本語'); return true; })()
             """)
             try await waitFor("window.__trackNativeEditorState() === true && !!document.querySelector('.tab.dirty')")
             }
         }
         if scenario == "ime-cancel" {
-            _ = try await evaluate("document.querySelector('form.note-editor textarea').dispatchEvent(new CompositionEvent('compositionstart', {bubbles:true})); true")
+            _ = try await evaluate("document.querySelector('form.note-editor .cm-content').dispatchEvent(new CompositionEvent('compositionstart', {bubbles:true})); true")
         }
         if scenario == "pending-cancel" {
             try require(kill(childPID!, SIGSTOP) == 0, "could not suspend owned child")
@@ -239,7 +244,7 @@ final class TerminationHarness: NSObject, NSApplicationDelegate {
                     try await Task.sleep(for: .milliseconds(25))
                 }
                 try require(prompts == 1, "Cmd-W did not confirm the dirty tab")
-                try require((try await evaluate("location.pathname === '/notes/100' && !!document.querySelector('.tab.dirty') && document.querySelector('form.note-editor textarea').value === 'Fixture unsaved 日本語'")) as? Bool == true,
+                try require((try await evaluate("location.pathname === '/notes/100' && !!document.querySelector('.tab.dirty') && document.querySelector('form.note-editor .cm-content').textContent === 'Fixture unsaved 日本語'")) as? Bool == true,
                             "Cancel must retain the tab, dirty indicator and draft")
                 try require(replies.isEmpty, "Cmd-W reached application termination")
                 try await save()
@@ -268,7 +273,7 @@ final class TerminationHarness: NSObject, NSApplicationDelegate {
                 try await waitFor("!document.querySelector('dialog[open]') && window.__trackNativeWorkspaceState?.() === false")
             } else if scenario == "ime-cancel" {
                 try require((try await evaluate("window.__trackNativeEditorState()")) as? Bool == true, "composition was not protected")
-                _ = try await evaluate("document.querySelector('form.note-editor textarea').dispatchEvent(new CompositionEvent('compositionend', {bubbles:true})); true")
+                _ = try await evaluate("document.querySelector('form.note-editor .cm-content').dispatchEvent(new CompositionEvent('compositionend', {bubbles:true})); true")
             } else if scenario == "pending-cancel" {
                 try require((try await evaluate("window.__trackNativeEditorState()")) as? Bool == true, "pending save was not protected")
                 try require(kill(childPID!, SIGCONT) == 0, "could not resume owned child")

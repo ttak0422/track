@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -10,6 +11,11 @@ import { StorageNotice } from "../storage";
 import { NoteRailControls } from "./NoteRailControls";
 import { NoteEditor } from "./NoteEditor";
 import { TabsProvider, useTabs } from "./tabs/tabsStore";
+
+function changeBody(node: HTMLElement, insert: string) {
+  const view = EditorView.findFromDOM(node)!;
+  act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert } }));
+}
 
 vi.mock("../api", async (original) => ({
   ...(await original<typeof import("../api")>()),
@@ -113,29 +119,29 @@ describe("note load recovery", () => {
     await screen.findByText("Saved a");
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const editor = screen.getByRole("textbox", { name: "Note body" });
-    fireEvent.change(editor, { target: { value: "Unsaved draft" } });
+    changeBody(editor, "Unsaved draft");
     await failRefresh(client);
     expect(screen.getByRole("textbox", { name: "Note body" })).toBe(editor);
-    expect(editor).toHaveValue("Unsaved draft");
+    expect(editor).toHaveTextContent("Unsaved draft");
     expect(window.__trackNativeEditorState?.()).toBe(true);
 
     vi.mocked(window.confirm).mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Close active tab" }));
     expect(router.state.location.pathname).toBe("/notes/a");
-    expect(editor).toHaveValue("Unsaved draft");
+    expect(editor).toHaveTextContent("Unsaved draft");
     expect(JSON.parse(localStorage.getItem("track.tabs")!)).toEqual([expect.objectContaining({ id: "a" })]);
 
     vi.mocked(getNote).mockResolvedValue(note("a", "Changed on disk", "external"));
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await screen.findByText("This note changed on disk while you were editing.");
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(editor).toHaveValue("Unsaved draft");
+    expect(editor).toHaveTextContent("Unsaved draft");
     expect(saveNote).not.toHaveBeenCalled();
     vi.mocked(saveNote).mockRejectedValue(new APIError(409, "Save conflict"));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("Save conflict");
     expect(saveNote).toHaveBeenCalledExactlyOnceWith("a", { body: "Unsaved draft", etag: "original" });
-    expect(editor).toHaveValue("Unsaved draft");
+    expect(editor).toHaveTextContent("Unsaved draft");
     expect(screen.queryByText("Saved.")).toBeNull();
     expect(window.__trackNativeEditorState?.()).toBe(true);
   });
@@ -222,7 +228,7 @@ it("allows read-only layout controls while retaining save protection", async () 
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Display mode: Preview" }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Edit" }));
-  expect(await screen.findByRole("textbox", { name: "Note body" })).toHaveAttribute("readonly");
+  expect(await screen.findByRole("textbox", { name: "Note body" })).toHaveAttribute("aria-readonly", "true");
   expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   expect(saveNote).not.toHaveBeenCalled();
 });
@@ -273,7 +279,7 @@ it("bounds automatic read-only recovery and retains an explicit retry", async ()
 it("preserves a successful save across late reads and older read-only snapshots", async () => {
   const { client } = mount(); await screen.findByText("Saved a");
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  fireEvent.change(await screen.findByRole("textbox", { name: "Note body" }), { target: { value: "Saved final body" } });
+  changeBody(await screen.findByRole("textbox", { name: "Note body" }), "Saved final body");
   let late!: (response: NoteResponse) => void;
   const oldSnapshot = note("a", "Old startup body", "startup"); oldSnapshot.note.read_only = true;
   vi.mocked(getNote).mockImplementationOnce(() => new Promise(resolve => { late = resolve; })).mockResolvedValue(oldSnapshot);
@@ -284,13 +290,13 @@ it("preserves a successful save across late reads and older read-only snapshots"
   await waitFor(() => expect(saveNote).toHaveBeenCalledTimes(1));
   await screen.findByRole("button", { name: "Retry note" });
   await act(async () => late(note("a", "Late old body", "old")));
-  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveValue("Saved final body");
+  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveTextContent("Saved final body");
   expect(client.getQueryData<NoteResponse>(queryKeys.note("a"))?.note.etag).not.toBe("old");
   fireEvent.click(screen.getByRole("button", { name: "Display mode: Edit" }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Preview" }));
   fireEvent.click(screen.getByRole("button", { name: "Display mode: Preview" }));
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Edit" }));
-  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveValue("Saved final body");
+  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveTextContent("Saved final body");
   expect(saveNote).toHaveBeenCalledTimes(1);
 });
 
@@ -298,20 +304,20 @@ it("preserves a typed draft and keeps it locked until the note itself is verifie
   const { client } = mount(); await screen.findByText("Saved a");
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   const input = await screen.findByRole("textbox", { name: "Note body" });
-  fireEvent.change(input, { target: { value: "My typed draft 日本語" } });
+  changeBody(input, "My typed draft 日本語");
   const snapshot = note("a", "Older uncertain source", "uncertain"); snapshot.note.read_only = true;
   vi.mocked(getNote).mockResolvedValue(snapshot);
   await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.note("a") }); });
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Note body" })).toHaveAttribute("readonly"));
-  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveValue("My typed draft 日本語");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Note body" })).toHaveAttribute("aria-readonly", "true"));
+  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveTextContent("My typed draft 日本語");
   await act(async () => { client.setQueryData(["storage-status"], { phase: "ready", read_only: false, generation: 1 }, { updatedAt: Date.now() + 1000 }); });
   await waitFor(() => expect(getNote).toHaveBeenCalledTimes(3));
-  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveAttribute("readonly"); expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveValue("My typed draft 日本語"); expect(saveNote).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveAttribute("aria-readonly", "true"); expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveTextContent("My typed draft 日本語"); expect(saveNote).not.toHaveBeenCalled();
   vi.mocked(getNote).mockResolvedValue(note("a", "External verified source", "external"));
   await act(async () => { client.setQueryData(["storage-status"], { phase: "ready", read_only: false, generation: 1 }, { updatedAt: Date.now() + 2000 }); });
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Note body" })).not.toHaveAttribute("readonly"));
-  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveValue("My typed draft 日本語"); expect(saveNote).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Note body" })).toHaveAttribute("aria-readonly", "false"));
+  expect(screen.getByRole("textbox", { name: "Note body" })).toHaveTextContent("My typed draft 日本語"); expect(saveNote).not.toHaveBeenCalled();
 });
 
 it("keeps draft focus, selection and scroll through unchanged background storage checks", async () => {
@@ -320,14 +326,15 @@ it("keeps draft focus, selection and scroll through unchanged background storage
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
   try {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Note body" });
-    fireEvent.change(editor, { target: { value: "Unsaved draft 日本語" } });
+    const editor = screen.getByRole<HTMLElement>("textbox", { name: "Note body" });
+    changeBody(editor, "Unsaved draft 日本語");
     editor.focus();
-    editor.setSelectionRange(2, 6);
+    const view = EditorView.findFromDOM(editor)!;
+    view.dispatch({ selection: { anchor: 2, head: 6 } });
     // Drain selection events and their intentional caret-reveal frames before establishing
     // the background-only scroll position. A wall-clock sleep races those frames under load.
     await act(async () => { await vi.runAllTimersAsync(); });
-    editor.scrollTop = 42;
+    view.scrollDOM.scrollTop = 42;
     for (let tick = 1; tick <= 3; tick++) {
       await act(async () => {
         client.setQueryData(["storage-status"], { phase: "ready", read_only: false, generation: 1 }, { updatedAt: Date.now() + tick * 1000 });
@@ -335,9 +342,9 @@ it("keeps draft focus, selection and scroll through unchanged background storage
       });
     }
     expect(screen.getByRole("textbox", { name: "Note body" })).toBe(editor);
-    expect(editor).toHaveValue("Unsaved draft 日本語");
+    expect(editor).toHaveTextContent("Unsaved draft 日本語");
     expect(document.activeElement).toBe(editor);
-    expect([editor.selectionStart, editor.selectionEnd, editor.scrollTop]).toEqual([2, 6, 42]);
+    expect([view.state.selection.main.from, view.state.selection.main.to, view.scrollDOM.scrollTop]).toEqual([2, 6, 42]);
     expect(saveNote).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();

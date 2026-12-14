@@ -276,7 +276,7 @@ describe("content width", () => {
     const docked = mediaBody("(min-width: 1100px)");
     const aside = docked.match(/> \.note-aside \{([^}]*)\}/)?.[1] ?? "";
 
-    expect(docked).toMatch(/\.note-reader:not\(:has\(\.note-editor textarea\)\) \{\s*max-width:\s*none/);
+    expect(docked).toMatch(/\.note-reader:not\(:has\(\.note-source\)\) \{\s*max-width:\s*none/);
     expect(docked).toMatch(/> \.note-main \{[^}]*max-width:\s*var\(--content-width, 880px\);[^}]*margin-inline:\s*auto/);
     expect(aside).toMatch(/background:\s*var\(--panel\)/);
     expect(aside).toMatch(/padding:\s*var\(--aside-pad\)/);
@@ -385,12 +385,12 @@ describe("enlarged local graph", () => {
 describe("modal layout stability", () => {
   it("keeps the visible note scrollbar's gutter stable while a popup changes scrolling", () => {
     const noteReaderRule =
-      css.match(/\.reader:has\(\.note-reader\):not\(:has\(\.note-editor textarea\)\)\s*\{([^}]*)\}/)?.[1] ?? "";
+      css.match(/\.reader:has\(\.note-reader\):not\(:has\(\.note-source\)\)\s*\{([^}]*)\}/)?.[1] ?? "";
 
     expect(noteReaderRule).toMatch(/scrollbar-width:\s*thin/);
     expect(noteReaderRule).toMatch(/scrollbar-gutter:\s*stable/);
     expect(css).toMatch(
-      /\.reader:has\(\.note-reader\):not\(:has\(\.note-editor textarea\)\)::\-webkit-scrollbar\s*\{[^}]*display:\s*block/,
+      /\.reader:has\(\.note-reader\):not\(:has\(\.note-source\)\)::\-webkit-scrollbar\s*\{[^}]*display:\s*block/,
     );
   });
 

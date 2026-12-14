@@ -1043,12 +1043,12 @@ img.theme-asset-dark {
 /* The read-only note keeps its visible reading-surface scrollbar (design.md). Reserve its gutter as
    well, because a modal or a content-height change must not resize the reading column when the thumb
    appears or disappears. */
-.reader:has(.note-reader):not(:has(.note-editor textarea)) {
+.reader:has(.note-reader):not(:has(.note-source)) {
   scrollbar-width: thin;
   scrollbar-gutter: stable;
 }
 
-.reader:has(.note-reader):not(:has(.note-editor textarea))::-webkit-scrollbar {
+.reader:has(.note-reader):not(:has(.note-source))::-webkit-scrollbar {
   display: block;
 }
 
@@ -3028,13 +3028,13 @@ textarea.modal-input:focus-visible {
    the note flow in one column so the full-width .reader is what scrolls, gutters included. Otherwise
    .note-reader is height-locked and .note-preview scrolls inside its own centered box, leaving the
    empty side margins (which belong to the non-scrolling .reader) dead to the wheel.
-   ponytail: keyed off :has(textarea) so edit/split keep their fixed-height panes and internal scroll. */
-.note-reader:not(:has(textarea)) {
+   ponytail: keyed off :has(.note-source) so edit/split keep their fixed-height panes and internal scroll. */
+.note-reader:not(:has(.note-source)) {
   height: auto;
   min-height: 100%;
 }
 
-.note-reader:not(:has(textarea)) .note-preview {
+.note-reader:not(:has(.note-source)) .note-preview {
   overflow: visible;
 }
 
@@ -5278,22 +5278,22 @@ textarea.modal-input:focus-visible {
    main column remains centered in the space left beside it and keeps the selected content width.
    Narrow screens, edit/split and the live home retain their stacked layout. */
 @media (min-width: 1100px) {
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) {
+  .workspace:not(.home) .note-reader:not(:has(.note-source)) {
     max-width: none;
   }
 
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) > .note-layout {
+  .workspace:not(.home) .note-reader:not(:has(.note-source)) > .note-layout {
     flex-direction: row;
     align-items: flex-start;
     gap: 60px;
   }
 
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) > .note-layout > .note-main {
+  .workspace:not(.home) .note-reader:not(:has(.note-source)) > .note-layout > .note-main {
     max-width: var(--content-width, 880px);
     margin-inline: auto;
   }
 
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) > .note-layout > .note-aside {
+  .workspace:not(.home) .note-reader:not(:has(.note-source)) > .note-layout > .note-aside {
     /* Keep a quiet inset around the aside text, with its ground reaching toward the window edge. */
     --aside-pad: 16px;
     position: sticky;
@@ -5322,7 +5322,7 @@ textarea.modal-input:focus-visible {
     scrollbar-width: none;
   }
 
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) > .note-layout > .note-aside > .backlinks {
+  .workspace:not(.home) .note-reader:not(:has(.note-source)) > .note-layout > .note-aside > .backlinks {
     flex: 0 0 auto;
     width: 100%;
   }
@@ -5339,7 +5339,7 @@ textarea.modal-input:focus-visible {
    the last section, and scrolls away with the rest. */
 @media (min-width: 1100px) and (min-height: 600px) {
   .workspace:not(.home)
-    .note-reader:not(:has(.note-editor textarea))
+    .note-reader:not(:has(.note-source))
     > .note-layout
     > .note-aside
     > .note-aside-graph {
