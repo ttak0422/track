@@ -1,0 +1,60 @@
+.live-markdown {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.live-markdown .cm-editor {
+  min-height: 0;
+}
+.live-markdown .cm-editor.cm-focused {
+  outline: 1px solid var(--mark);
+  border-radius: var(--radius);
+}
+.live-markdown .cm-editor .cm-scroller {
+  font: inherit;
+  overflow: auto;
+  line-height: 1.75;
+}
+.live-markdown .cm-content {
+  padding: 16px;
+  caret-color: var(--text);
+}
+.live-markdown .cm-content .cm-line {
+  padding: 0;
+}
+.live-markdown .live-h1 {
+  font-size: 1.7em;
+}
+.live-markdown .live-h2 {
+  font-size: 1.45em;
+}
+.live-markdown .live-h3 {
+  font-size: 1.25em;
+}
+.live-markdown :is(.live-h4, .live-h5, .live-h6) {
+  font-size: 1.1em;
+}
+.live-markdown :is(.live-h1, .live-h2, .live-h3, .live-h4, .live-h5, .live-h6, .live-strong) {
+  font-weight: 700;
+}
+.live-markdown .live-em {
+  font-style: italic;
+}
+.live-markdown .live-strike {
+  text-decoration: line-through;
+}
+.live-markdown .live-link {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.live-markdown .live-code {
+  font-family: var(--font-mono);
+  background: var(--panel);
+}
+.live-markdown .live-quote {
+  color: var(--muted);
+}

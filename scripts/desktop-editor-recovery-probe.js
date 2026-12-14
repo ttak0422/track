@@ -5,6 +5,7 @@
   const draft = 'WK3 unsaved draft\n日本語 café — second line\n' + headings;
   const finalBody = draft + 'Edited after retry.';
   const editor = () => document.querySelector('form.note-editor textarea[aria-label="Note body"]');
+  const live = () => document.querySelector('form.note-editor .cm-content');
   const save = () => document.querySelector('form.note-editor button[type="submit"]');
   const assert = (ok, message) => { if (!ok) throw new Error(message); };
   const wait = async (predicate, message) => {
@@ -25,7 +26,7 @@
       .find(button => button.textContent.trim() === label);
     assert(button, `missing ${label} mode`);
     button.click();
-    await wait(() => label === 'Preview' ? !editor() : editor(), 'mode did not change');
+    await wait(() => label === 'Preview' ? !editor() && !live() : label === 'Edit' ? live() : editor(), 'mode did not change');
   };
   const type = value => {
     // Native setter bypasses React's DOM value tracker; input exercises its real onChange handler.
@@ -60,20 +61,28 @@
       assert(vaults.ok && (await vaults.json()).active?.path === window.__wk3ExpectedVault,
         'server is not using the isolated fixture vault');
       await wait(() => document.querySelector('button[aria-label^="Display mode:"]'), 'note not loaded');
-      await mode('Edit');
+      await mode('Split');
       await wait(() => editor() && !editor().readOnly, 'storage never enabled editing');
       await wait(() => editor()?.value === original, 'original body not adopted');
       window.__wk3Document = 'same-document';
-      type(draft);
-      await wait(() => document.querySelector('.tab.active.dirty') && !save().disabled, 'React did not adopt input');
-      // Remount the textarea: a DOM-only value assignment cannot pass this check.
-      await mode('Preview');
       await mode('Edit');
+      await wait(() => live()?.isContentEditable, 'live editor not writable');
+      live().focus();
+      const range = document.createRange();
+      range.selectNodeContents(live());
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.execCommand('insertText', false, draft);
+      await wait(() => document.querySelector('.tab.active.dirty') && !save().disabled, 'React did not adopt input');
+      // Read the raw draft in Split after unmounting the live editor.
+      await mode('Preview');
+      await mode('Split');
       checkDraft();
       history.replaceState(history.state, '', location.pathname);
       await mode('Preview');
       await contents();
-      await mode('Edit');
+      await mode('Split');
       checkDraft();
       assert(await bodyOnServer() === original, 'draft saved before requested');
     },
@@ -98,7 +107,7 @@
         document.querySelector('.editor-actions')?.textContent.includes('Saved.'), 'save did not finish cleanly');
       assert(await bodyOnServer() === finalBody, 'API body differs from full saved draft');
       await mode('Preview');
-      await mode('Edit');
+      await mode('Split');
       assert(editor()?.value === finalBody, 'saved React state differs');
     },
     async cancelled() { checkDraft(); },

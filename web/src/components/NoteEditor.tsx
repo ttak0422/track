@@ -1,3 +1,5 @@
+import type { EditorView } from "@codemirror/view";
+import { LiveMarkdown } from "./LiveMarkdown";
 import { NoteWorkspace, type CommentControl } from "./NoteWorkspace";
 import { TaskTimelinePanel } from "./TaskTimelinePanel";
 import { ReadingPositionBoundary } from "./ReadingPositionBoundary";
@@ -38,7 +40,7 @@ interface NoteEditorProps {
   noteID: NoteID;
 }
 
-// NoteEditor is the live workspace's editable note view — read, edit (textarea/split), save, delete,
+// NoteEditor is the live workspace's editable note view — read, edit (live/split), save, delete,
 // follow. NoteReader renders it only when !__TRACK_STATIC__, so it and its editing dependencies are
 // tree-shaken from the read-only static bundle (which uses NoteReaderStatic instead).
 export function NoteEditor({ noteID }: NoteEditorProps) {
@@ -112,7 +114,9 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
   const articleRef = useRef<HTMLElement>(null);
   const previewRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const liveEditor = useRef<EditorView>(null);
   useNativeEditorState({
+    liveEditor,
     body,
     textarea: textareaRef,
     savedBody: () => loadedRef.current.body,
@@ -323,7 +327,7 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
 
   function followScrollTarget(): HTMLElement | null {
     if (editorModeRef.current === "edit") {
-      return textareaRef.current;
+      return liveEditor.current?.scrollDOM ?? null;
     }
     const preview = previewRef.current;
     if (!preview) return null;
@@ -533,19 +537,23 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
               {editorMode !== "preview" ? (
                 <div className="note-surface note-source">
                   <NoteStamps flags={note.flags} />
-                  <textarea
-                    aria-label="Note body"
-                    ref={textareaRef}
-                    value={body}
-                    readOnly={readOnly}
-                    onChange={(event) => {
-                      setBody(event.currentTarget.value);
-                      revealTextareaCaret(event.currentTarget);
-                    }}
-                    onClick={(event) => revealTextareaCaret(event.currentTarget)}
-                    onKeyUp={(event) => revealTextareaCaret(event.currentTarget)}
-                    onSelect={(event) => revealTextareaCaret(event.currentTarget)}
-                  />
+                  {editorMode === "edit" ? (
+                    <LiveMarkdown key={noteID} body={body} onChange={setBody} readOnly={readOnly} editor={liveEditor} />
+                  ) : (
+                    <textarea
+                      aria-label="Note body"
+                      ref={textareaRef}
+                      value={body}
+                      readOnly={readOnly}
+                      onChange={(event) => {
+                        setBody(event.currentTarget.value);
+                        revealTextareaCaret(event.currentTarget);
+                      }}
+                      onClick={(event) => revealTextareaCaret(event.currentTarget)}
+                      onKeyUp={(event) => revealTextareaCaret(event.currentTarget)}
+                      onSelect={(event) => revealTextareaCaret(event.currentTarget)}
+                    />
+                  )}
                 </div>
               ) : null}
               {editorMode !== "edit" ? (

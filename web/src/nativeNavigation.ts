@@ -1,3 +1,4 @@
+import type { EditorView } from "@codemirror/view";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 export const unsavedChangesMessage = "保存していない変更は失われます。移動しますか？";
@@ -13,6 +14,7 @@ declare global {
 
 interface EditorState {
   body: string;
+  liveEditor?: RefObject<EditorView | null>;
   textarea: RefObject<HTMLTextAreaElement | null>;
   savedBody: () => string;
   pending: boolean;
@@ -24,21 +26,22 @@ export function useNativeEditorState(state: EditorState): void {
   const current = useRef({ ...state, baseline: state.savedBody() });
   useLayoutEffect(() => { current.current = { ...state, baseline: state.savedBody() }; });
   useLayoutEffect(() => {
-    let composing = false;
+    const activeInput = () => current.current.liveEditor?.current?.contentDOM ?? current.current.textarea.current;
+    let composing: EventTarget | null = null;
     const start = (event: Event) => {
-      if (event.target === current.current.textarea.current) composing = true;
+      if (event.target === activeInput()) composing = event.target;
     };
     const end = (event: Event) => {
-      if (event.target === current.current.textarea.current) composing = false;
+      if (event.target === composing) composing = null;
     };
     const read = () => {
       const editor = current.current;
       if (editor.isDeleted()) return false;
-      // Inspect the actual textarea as well as React state: marked IME text and the final input
+      // Inspect the active editor as well as React state: marked IME text and the final input
       // event can precede React's commit. Pair the baseline with that commit: adopting another
       // note updates its saved ref before React has committed the corresponding buffer.
-      return composing || editor.pending || editor.auxiliaryDirty === true ||
-        (editor.textarea.current?.value ?? editor.body) !== editor.baseline;
+      return (composing !== null && composing === activeInput()) || editor.pending || editor.auxiliaryDirty === true ||
+        (editor.liveEditor?.current?.state.sliceDoc() ?? editor.textarea.current?.value ?? editor.body) !== editor.baseline;
     };
     window.__trackNativeEditorState = read;
     document.addEventListener("compositionstart", start, true);

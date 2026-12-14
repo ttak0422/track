@@ -59,7 +59,7 @@
               root = ./web;
               fileset = webFiles;
             };
-            npmDepsHash = "sha256-9Zjlg+XR4jT2EUpwkCVQmOut/s5NdinJSgGbpaSOgbs=";
+            npmDepsHash = "sha256-1MHLzllZXP/4cCTJMN+aWED9eb4jAG+InZTkqmz0XpY=";
             installPhase = ''
               runHook preInstall
               cp -r dist $out
