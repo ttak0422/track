@@ -10,6 +10,5 @@ help:
 	@echo 'make site  Build static HTML from $(SITE_VAULT) into $(SITE_OUT)'
 
 site:
-	go build -o bin/track ./cmd/track
 	@if [ "$(abspath $(SITE_OUT))" = "$(CURDIR)/_site" ]; then rm -rf ./_site; fi
-	TRACK_VAULT="$(SITE_VAULT)" TRACK_CACHE_DIR="$(SITE_CACHE)" ./bin/track export-site --all $(if $(strip $(SITE_APPS)),--app "$(SITE_APPS)") --out "$(SITE_OUT)" --base-url "$(SITE_ORIGIN)"
+	TRACK_VAULT="$(SITE_VAULT)" TRACK_CACHE_DIR="$(SITE_CACHE)" go run ./cmd/track export-site --all $(if $(strip $(SITE_APPS)),--app "$(SITE_APPS)") --out "$(SITE_OUT)" --base-url "$(SITE_ORIGIN)"
