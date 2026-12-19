@@ -93,8 +93,8 @@ export function webHref(href: string): string {
   return href;
 }
 
-// assetHref maps a note-relative attachment reference ("assets/<file>", optionally written "./assets/…")
-// to the local server endpoint that serves it from the vault's per-kind assets directory. It returns
+// assetHref maps a note-relative attachment reference ("../assets/<file>" or a legacy reference)
+// to the local server endpoint that serves it from the vault's shared assets directory. It returns
 // null for anything that is not such a reference (absolute URLs, schemes, anchors, root-absolute paths),
 // leaving those to the normal link/embed handling.
 export function assetHref(src: string, kind: string, vault = ""): string | null {
@@ -107,7 +107,7 @@ export function assetHref(src: string, kind: string, vault = ""): string | null 
   ) {
     return null;
   }
-  const rel = trimmed.replace(/^\.\//, "");
+  const rel = trimmed.replace(/^\.{1,2}\//, "");
   if (!rel.startsWith("assets/")) {
     return null;
   }

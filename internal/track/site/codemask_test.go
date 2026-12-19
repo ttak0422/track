@@ -9,6 +9,7 @@ import (
 func TestRewriteAssetRefsLeavesCodeExamples(t *testing.T) {
 	body := strings.Join([]string{
 		"![real](assets/pic.png)",
+		"![page](../assets/pic.png)",
 		"",
 		"Inline `![](assets/inline.mmd)` stays literal.",
 		"",
@@ -21,7 +22,7 @@ func TestRewriteAssetRefsLeavesCodeExamples(t *testing.T) {
 
 	// The real embed is rewritten to its published slug name.
 	want := "assets/" + publishAssetName("pic.png", nil)
-	if !strings.Contains(got, want) {
+	if !strings.Contains(got, want) || !strings.Contains(got, "![page](../"+want+")") {
 		t.Fatalf("real embed not rewritten: %q", got)
 	}
 	// The fenced and inline examples are preserved exactly.

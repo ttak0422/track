@@ -19,6 +19,14 @@ and copy hashes before conversion, verify the expected transformed tree after st
 and recheck the source before publishing the copy. The source stays available for rollback.
 The operator chooses when to change the vault registration. Later v1 writes stay in the new copy.
 
+## Attachment paths
+
+Keep the shared vault asset directory from [ADR 0023](0023-single-assets-directory.md).
+Write Markdown destinations relative to the containing document. A page and a record can
+both use `../assets/chart.png` in any file-based Markdown viewer. The migration converts
+legacy `assets/` and `./assets/` destinations in the copy, including generation snapshots.
+Retain vault-relative paths in metadata. The Web viewer accepts both document layouts.
+
 ## Comments
 
 Keep threads in `.track/comments/<id>.json`. Each document has a single revision and an atomic

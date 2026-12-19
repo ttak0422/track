@@ -2002,6 +2002,21 @@ func TestExistingDirectoryIsAVaultOnlyWhenMarkedOrEmpty(t *testing.T) {
 	})
 }
 
+func TestAssetImportDocumentLayout(t *testing.T) {
+	vault := t.TempDir()
+	if err := os.Mkdir(filepath.Join(vault, "page"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "cover.png")
+	if err := os.WriteFile(src, []byte("image"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	res, code := runIn(t, vault, "asset", "import", src)
+	if code != 0 || res["ref"] != "../assets/cover.png" || res["vault_ref"] != "assets/cover.png" {
+		t.Fatal(res)
+	}
+}
+
 func TestAssetImportAndDir(t *testing.T) {
 	vault := t.TempDir()
 	src := filepath.Join(t.TempDir(), "Cover Image.png")

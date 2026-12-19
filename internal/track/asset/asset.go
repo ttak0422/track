@@ -3,8 +3,8 @@
 // and a future "web fetch" that downloads a remote resource into the vault — so it lives in the engine,
 // independent of the CLI command layer, for other integrations to reuse.
 //
-// A note references a stored asset with the relative path "assets/<file>", regardless of the note's
-// kind.
+// Storage and metadata use vault-relative references. Markdown in a v1 document
+// reaches the same file from one directory below the vault root.
 package asset
 
 import (
@@ -20,14 +20,13 @@ import (
 // Stored describes a file written into the vault's assets directory.
 type Stored struct {
 	Path string `json:"path"` // absolute path written
-	Ref  string `json:"ref"`  // reference to embed from a note, e.g. "assets/foo.png"
+	Ref  string `json:"ref"`  // vault-relative reference, e.g. "assets/foo.png"
 	Name string `json:"name"` // final filename within the assets directory
 }
 
 // Store writes data into the vault's assets directory under a filesystem-safe name derived from
 // preferredName, creating the directory as needed and never overwriting an existing file (a numeric
-// suffix is appended on collision). It returns the absolute path and the "assets/<file>" reference to
-// embed from a note.
+// suffix is appended on collision). It returns the absolute path and the vault-relative "assets/<file>" reference.
 func Store(cfg *config.Config, preferredName string, data []byte) (Stored, error) {
 	dir := cfg.AssetsDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
