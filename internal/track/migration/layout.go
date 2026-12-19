@@ -96,6 +96,9 @@ var document = regexp.MustCompile(`^[0-9]+\.md$`)
 // filename can itself be a title. Keep labels, titles, suffixes and code intact.
 var destination = regexp.MustCompile(`(?:\]\([ \t]*|^[ \t]{0,3}\[[^\]]+\]:[ \t]*)<?((?:\.\./note/|/note/|note/|\./)?[0-9]+\.md)(?:[?#> \t)\r]|$)`)
 
+// Replace just the legacy prefix so the destination, title and suffix stay intact.
+var attachment = regexp.MustCompile(`(?:\]\([ \t]*|^[ \t]{0,3}\[[^\]]+\]:[ \t]*)<?((?:\./)?assets/)[^/\s)>?#]`)
+
 func rewrite(body, folder string, moves map[string]string) (string, int) {
 	lines := strings.Split(body, "\n")
 	count := 0
@@ -128,6 +131,15 @@ func rewrite(body, folder string, moves map[string]string) (string, int) {
 				line = line[:a] + next + line[b:]
 				count++
 			}
+		}
+		refs := attachment.FindAllStringSubmatchIndex(line, -1)
+		for i := len(refs) - 1; i >= 0; i-- {
+			a, b := refs[i][2], refs[i][3]
+			if link.InlineCodeSpanAt(line, a) {
+				continue
+			}
+			line = line[:a] + "../assets/" + line[b:]
+			count++
 		}
 		lines[num-1] = line
 	})

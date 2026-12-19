@@ -246,7 +246,7 @@ Usage:
   track source save --id N --input N:VERSION --method S --settings S --format MIME --at RFC3339 [--run S]
                                         freeze a derived note with pinned inputs; retries reuse its version (JSON)
   track source list --id N              list saved evidence versions, independently of generations (JSON)
-  track asset import <file>             copy a file into the vault's assets/ dir; prints the assets/<file> ref (JSON)
+  track asset import <file>             copy a file into the vault's assets/ dir; prints Markdown ref and metadata vault_ref (JSON)
   track asset dir [--ensure]            print (and optionally create) the vault's assets directory (JSON)
   track rename (--id N | --title S | --path P) --to S
                                         rename a note's title and rewrite its backlinks (JSON)

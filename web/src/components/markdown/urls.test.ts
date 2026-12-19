@@ -82,6 +82,8 @@ describe("noteCandidateFromHref", () => {
 
 describe("assetHref", () => {
   it("maps an assets/ reference to the per-kind asset endpoint", () => {
+    expect(assetHref("../assets/a.png", "note", "docs")).toBe("/api/asset?kind=note&name=a.png&vault=docs");
+    expect(assetHref("../../assets/a.png", "note")).toBeNull();
     expect(assetHref("assets/a.png", "note")).toBe("/api/asset?kind=note&name=a.png");
     expect(assetHref("./assets/a.png", "journal")).toBe("/api/asset?kind=journal&name=a.png");
   });
