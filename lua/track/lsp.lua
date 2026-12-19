@@ -113,13 +113,6 @@ function M.bin()
    return find_binary()
 end
 
-local function publish_web_follow(buf)
-   local ok, web = pcall(require, "track.web")
-   if ok and type(web.publish_follow) == "function" then
-      web.publish_follow(buf)
-   end
-end
-
 -- fenced_rows returns a set (0-based row -> true) of lines that are fence delimiters or inside a fenced code block, plus the buffer lines.
 local function fenced_rows(buf)
    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
@@ -209,7 +202,7 @@ local task_tokens = {
    { pat = "%[%d+%%%]", hl = "TrackTaskDate" },
 }
 
--- highlight_tasks decorates task notation the way the web workspace renders it inline: on a list
+-- highlight_tasks decorates task notation: on a list
 -- item whose marker character is in task_chars, the bracket tokens become concealed chips and a
 -- done-family line is struck through. A marker outside the set is not a task and the line is left
 -- alone. The cursor line stays raw (same anti-conceal rule as links); highlights always apply.
@@ -672,7 +665,6 @@ local function attach(buf)
          end)
          apply_conceal_options(buf)
          schedule(buf)
-         publish_web_follow(buf)
       end,
    })
    vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "WinScrolled" }, {
@@ -680,7 +672,6 @@ local function attach(buf)
       buffer = buf,
       callback = function()
          schedule(buf)
-         publish_web_follow(buf)
       end,
    })
    vim.api.nvim_create_autocmd("TextChangedI", {
@@ -696,7 +687,6 @@ local function attach(buf)
       buffer = buf,
       callback = function()
          render(buf)
-         publish_web_follow(buf)
       end,
    })
    -- Leaving the buffer must drop the cursor-row reveal: cursor moves only repaint the buffer they

@@ -33,10 +33,7 @@ The conventional target is the vault's **`data/` directory** (created by `track 
 track-fetch-rss --url https://example.com/feed.xml --out ~/track/data/news.jsonl
 ```
 
-Charts reference the file by name (`data.source: "news.jsonl"`, resolved inside `data/`). The
-`track web` workspace watches `data/` and emits a `data` Server-Sent Event on change, so embedded
-charts re-render live when a fetch tool rewrites its file — running one on a schedule (cron,
-launchd) gives live dashboards with no further wiring.
+Charts reference the file by name (`data.source: "news.jsonl"`, resolved inside `data/`). Rebuild published output after fetching new data.
 
 A tool writes a **complete snapshot** of what it fetched; merging with previous runs (dedup, rolling
 windows) is left to the tool's own flags where it matters, not to a shared framework. Derived
@@ -183,13 +180,7 @@ accessible name/text/`tagName`, plus the rendered element as extra `markdown`/`s
 `--note` emits a ready-to-pipe Markdown note body — provenance line, element label, selector/location,
 bounds, computed styles, and fenced `html`/text snippets — for `track new --title`.
 
-### Connection to `track web`/clip
-
-The element clip writes into the same `data/` target and reuses the same `--out`/JSONL flow as every
-other fetch tool, so `track web` picks clipped elements up with no new wiring. The SSRF-guarded page
-fetch is **not** part of this tool: the browser tool has already fetched the page. The tool therefore
-never touches the network (no SSRF surface) and never touches the vault directly — it converts one
-payload into Canonical JSONL for the caller to store.
+The element clip converts a supplied browser payload to Canonical JSONL without network access.
 
 ## Kindle clipper (experimental)
 

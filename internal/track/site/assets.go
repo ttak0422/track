@@ -23,7 +23,8 @@ var assetRef = regexp.MustCompile(`assets/([^\s"')>?#]+)`)
 // changes. Names are cached for the build: one asset is usually referenced by several notes, and the body
 // rewrite, the cover metadata, and the copy all have to arrive at the same name for it.
 type assetNamer struct {
-	cache map[string]string
+	standalone bool
+	cache      map[string]string
 }
 
 func newAssetNamer() *assetNamer { return &assetNamer{cache: map[string]string{}} }
@@ -34,6 +35,9 @@ func (n *assetNamer) name(srcDir, rel string) string {
 		return name
 	}
 	name := publishAssetName(rel, readAsset(srcDir, rel))
+	if n.standalone && isSpecAsset(rel) {
+		name = strings.TrimSuffix(name, ".echarts.json") + ".svg"
+	}
 	n.cache[key] = name
 	return name
 }
@@ -116,7 +120,22 @@ func copyAssets(srcDir, outDir string, rels []string, noteSlug func(string) (str
 			continue
 		}
 		dst := filepath.Join(outDir, config.AssetsDirName, names.name(srcDir, rel))
-		if isSpecAsset(rel) {
+		if isSpecAsset(rel) && names.standalone {
+			data, err := os.ReadFile(src)
+			if err != nil {
+				return copied, missing, err
+			}
+			svg, err := render.SVGFromSpec(data)
+			if err != nil {
+				return copied, missing, fmt.Errorf("render %s: %w", rel, err)
+			}
+			if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+				return copied, missing, err
+			}
+			if err := os.WriteFile(dst, []byte(svg), 0644); err != nil {
+				return copied, missing, err
+			}
+		} else if isSpecAsset(rel) {
 			if err = renderSpecAsset(src, dst, noteSlug, key); err != nil {
 				return copied, missing, err
 			}

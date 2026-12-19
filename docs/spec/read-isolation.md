@@ -1,3 +1,5 @@
+> Historical reference for the retired client. See [ADR 0088](../adr/0088-markdown-in-neovim.md) for v1.
+
 # Read isolation and progressive startup
 
 `track web` binds its owned listeners before configuration, cache open, title audit, or indexing.

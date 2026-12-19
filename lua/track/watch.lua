@@ -2,8 +2,7 @@
 --
 -- Polls the day's agenda — the notes created *or* updated on a date — and reports whatever appeared
 -- since the last poll. That one list covers both halves of "something changed", so nothing here has
--- to watch the filesystem or diff bodies. The web workspace answers the same question the same way
--- (web/src/vaultActivity.ts), which is why both report a note once per day rather than once per edit.
+-- to watch the filesystem or diff bodies.
 
 local client = require("track.client")
 local config = require("track.config")

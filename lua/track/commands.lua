@@ -214,18 +214,6 @@ function M.setup()
       elseif opts.range > 0 then passages.add(buf)
       else passages.list(buf) end
    end, { range = true, nargs = "?", desc = "Comment on selected text or open threads" })
-   register("web", function(opts)
-      require("track.web").open(opts.fargs)
-   end, { nargs = "*", desc = "Start the local web workspace and open it in a browser" })
-
-   register("webStop", function(opts)
-      require("track.web").stop(opts.fargs)
-   end, { nargs = "*", desc = "Stop the local web workspace using its CLI PID record" })
-
-   register("markdown", function()
-      require("track.web").markdown()
-   end, { desc = "Read the saved current Markdown file in Track without importing it" })
-
    register("babel_exec", function()
       require("track.babel").exec()
    end, { desc = "Run the source block under the cursor and show its result" })

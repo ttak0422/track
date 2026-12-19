@@ -12,6 +12,17 @@ local function run(args)
 end
 local ok, err = pcall(function()
    run({"init"})
+   -- A GUI resolves Markdown images against the buffer name, independent of cwd.
+   local asset = run({ "asset", "import", "docs/assets/logo.png" })
+   assert(asset.ref == "../assets/logo.png" and asset.vault_ref == "assets/logo.png")
+   for _, kind in ipairs({ "page", "record" }) do
+      local note = run({ "new", "--kind", kind, "--title", "Logo " .. kind, "--body", "![Logo](" .. asset.ref .. ")" })
+      vim.cmd.edit(vim.fn.fnameescape(note.path))
+      local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(0))
+      local ref = assert(vim.api.nvim_get_current_line():match("%((.-)%)"))
+      local path = vim.fs.normalize(vim.fs.joinpath(dir, vim.uri_decode(ref)))
+      assert(vim.fn.filereadable(path) == 1 and vim.uv.fs_realpath(path) == vim.uv.fs_realpath(asset.path), path)
+   end
    local new = run({"new","--kind","record","--title","範囲","--body","採用する。**採用する**"})
    vim.cmd.edit(vim.fn.fnameescape(new.path))
    local buf=vim.api.nvim_get_current_buf()

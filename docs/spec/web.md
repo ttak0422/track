@@ -1,3 +1,5 @@
+> Historical reference for the retired client. See [ADR 0088](../adr/0088-markdown-in-neovim.md) for v1.
+
 # Web Workspace Specification
 
 `track web` serves a local-only HTTP workspace over the same SQLite indexes and

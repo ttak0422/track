@@ -1419,3 +1419,39 @@ func TestPublishedGraphIgnoresPrivateLinks(t *testing.T) {
 		t.Fatal("private-only links changed published data or generation")
 	}
 }
+
+func TestStandaloneHTML(t *testing.T) {
+	cfg, s := vaultStore(t)
+	writeVaultNote(t, cfg, 100, "Home", "# Home\n\nSee [[Child#Example|next]]\n\n![image](../assets/photo.png)\n\n<script>alert(1)</script>\n")
+	writeVaultNote(t, cfg, 200, "Child", "## Example\n\n[[Home]]\n")
+	if err := os.MkdirAll(cfg.AssetsDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.AssetsDir(), "photo.png"), []byte("photo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := index.New(cfg, s).Full(); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	result, err := Build(cfg, s, Options{Root: 100, IDs: []int64{200}}, "", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Assets) != 1 || fileExists(filepath.Join(out, "data")) {
+		t.Fatalf("unexpected output: %+v", result)
+	}
+	for _, prefix := range []string{"", "../../"} {
+		file := filepath.Join(out, "index.html")
+		if prefix != "" {
+			file = filepath.Join(out, "notes", PublishID(100), "index.html")
+		}
+		data, err := os.ReadFile(file)
+		page := string(data)
+		if err != nil || strings.Contains(page, "<script") || strings.Contains(page, "photo.png") ||
+			!strings.Contains(page, `href="`+prefix+"notes/"+PublishID(200)+`/index.html#example">next</a>`) ||
+			!strings.Contains(page, `src="`+prefix+"assets/") {
+			t.Fatalf("bad HTML %s %v", data, err)
+		}
+	}
+}

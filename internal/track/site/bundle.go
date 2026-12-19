@@ -22,11 +22,7 @@ import (
 	"github.com/ttak0422/track/internal/track/task"
 )
 
-// The static site is the React web frontend running against a pre-generated JSON bundle instead of the
-// live `track web` server. This file builds that bundle: it mirrors the server's /api/* response shapes
-// (see internal/track/webui handlers and web/src/types.ts) as static files under <out>/data, copies the
-// static-mode frontend build over it, and copies referenced assets. Both input front-ends (a vault
-// selection and a Markdown directory) reduce to the same in-memory model below.
+// HTML and optional external frontend bundles share published note and asset identities.
 
 // doc is one published note in the bundle.
 type doc struct {
@@ -206,13 +202,18 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 	// and travels in the page, so the app opens its data and a bulk consumer has to unlock deliberately.
 	// The writer also stages the files and fingerprints them, so the bundle publishes under a path that
 	// changes with its content (ADR 0070).
-	bundle, err := newBundleWriter(outDir, LockKey(strings.TrimRight(baseURL, "/"), rootSlug))
-	if err != nil {
-		return Result{}, err
+	bundle := &bundleWriter{}
+	if frontendDir != "" {
+		var err error
+		bundle, err = newBundleWriter(outDir, LockKey(strings.TrimRight(baseURL, "/"), rootSlug))
+		if err != nil {
+			return Result{}, err
+		}
 	}
 	// Published asset names are addressed by content, so every surface that names one — a rewritten
 	// body, a cover in the listing, the copy itself — resolves it here (ADR 0070).
 	names := newAssetNamer()
+	names.standalone = frontendDir == ""
 
 	// notes.json, in the shared note-list order (recently updated first) so the published calendar,
 	// day pages, and search listing read like the live server's.
@@ -398,10 +399,16 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 		body = dashboard.Resolve(body, dashData)
 		// Then resolve ```viewspec fences to ready-to-draw ```echarts option blocks, and
 		// ```track-query fences to their Markdown result tables, at build time.
-		body = resolveMetricsDashboardBlocks(body, d.dataDir, noteSlug)
-		body = resolveViewSpecBlocks(body, d.dataDir, noteSlug)
+		if !names.standalone {
+			body = resolveMetricsDashboardBlocks(body, d.dataDir, noteSlug)
+			body = resolveViewSpecBlocks(body, d.dataDir, noteSlug)
+		}
 		body = query.ExpandBlocks(body, saved, queryRows, func(id int64) (string, string) { return queryCovers[id], queryIcons[id] }, d.linkFormat)
 		body = publishBodyLinks(body, d.linkFormat, d.vaultName)
+		searchBodies[d.id] = body
+		if names.standalone {
+			continue
+		}
 		resp := jsonNoteResponse{
 			Note: jsonNoteDetail{
 				// Includes resolve against the published body so their line numbers match what the
@@ -430,7 +437,6 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 			Trail:     trailOf(d.id),
 			Children:  children,
 		}
-		searchBodies[d.id] = body
 		if err := bundle.writeJSON(fmt.Sprintf("note/%s.json", slugOf(&d)), resp); err != nil {
 			return Result{}, err
 		}
@@ -519,16 +525,23 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 		return Result{}, err
 	}
 
-	// The bundle is complete: publish it under its fingerprint, so a page always fetches the data of its
-	// own deploy and never a cached mix of two (ADR 0070).
-	generation, err := bundle.publish()
-	if err != nil {
-		return Result{}, err
-	}
-
-	// Copy the static frontend over the output (index.html + assets/...).
-	if err := copyTree(frontendDir, outDir); err != nil {
-		return Result{}, fmt.Errorf("copy frontend: %w", err)
+	routes := notePageRoutes(docs, root)
+	if frontendDir == "" {
+		if err := writeStaticPages(outDir, routes, siteMeta, names, searchBodies, keyDocs); err != nil {
+			return Result{}, fmt.Errorf("write HTML: %w", err)
+		}
+	} else {
+		routes = publishedPageRoutes(docs, listed, root, calendar)
+		generation, err := bundle.publish()
+		if err != nil {
+			return Result{}, err
+		}
+		if err := copyTree(frontendDir, outDir); err != nil {
+			return Result{}, fmt.Errorf("copy frontend: %w", err)
+		}
+		if err := writePages(outDir, rootSlug, root, docs, listed, siteMeta, bundle.key, generation, names); err != nil {
+			return Result{}, fmt.Errorf("write pages: %w", err)
+		}
 	}
 	// Apps occupy a stable, unhashed /apps/<name>/ path. Clear this reserved output tree first so a
 	// rebuild with a shorter allowlist cannot leave a previously published app behind.
@@ -541,15 +554,9 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 			return Result{}, fmt.Errorf("copy site icon: %w", err)
 		}
 	}
-	// Emit a real HTML file per route (start page, per note, and the site-level pages) with that page's
-	// OGP meta injected into the copied shell, so crawlers/social shares see per-note metadata and deep
-	// links resolve without a host fallback.
-	if err := writePages(outDir, slugOf(docPtr(byID, root)), root, docs, listed, siteMeta, bundle.key, generation, names); err != nil {
-		return Result{}, fmt.Errorf("write pages: %w", err)
-	}
 	// Use the same in-memory route inventory as the HTML writer; walking outDir would mix assets and
 	// encrypted data files into the sitemap and could drift from the pages this export actually emits.
-	if err := writeSitemap(outDir, baseURL, publishedPageRoutes(docs, listed, root, calendar)); err != nil {
+	if err := writeSitemap(outDir, baseURL, routes); err != nil {
 		return Result{}, fmt.Errorf("write sitemap: %w", err)
 	}
 
@@ -681,6 +688,10 @@ func newBundleWriter(outDir string, key []byte) (*bundleWriter, error) {
 // writeJSON writes one data file. name is the slash path of what it holds ("notes.json",
 // "note/<slug>.json"); the published file is "<name>.bin", because its bytes are not JSON (ADR 0069).
 func (w *bundleWriter) writeJSON(name string, v any) error {
+	// Standalone HTML consumes the published bodies directly without a data directory.
+	if w.stage == "" {
+		return nil
+	}
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
