@@ -2028,7 +2028,7 @@ func TestAssetImportAndDir(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("asset import failed: %v", res)
 	}
-	if res["ref"] != "assets/Cover-Image.png" {
+	if res["ref"] != "../assets/Cover-Image.png" || res["vault_ref"] != "assets/Cover-Image.png" {
 		t.Fatalf("unexpected ref: %v", res)
 	}
 	stored := filepath.Join(vault, "assets", "Cover-Image.png")

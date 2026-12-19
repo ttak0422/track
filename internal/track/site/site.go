@@ -1,10 +1,4 @@
-// Package site builds a self-contained static site from a chosen set of notes, suitable for hosting on
-// GitHub Pages or any plain file server. The site is the React web frontend (built in static mode)
-// running against a pre-generated JSON bundle instead of the live `track web` server, so it keeps
-// track's real reading experience — sidebar, graph, hover previews — without a backend.
-//
-// Build takes a selection of vault notes by id, read through the index/store, and hands them to the
-// bundle writer (see bundle.go).
+// Package site publishes selected notes as HTML or an external frontend bundle.
 package site
 
 import (
@@ -44,8 +38,7 @@ type Result struct {
 	Missing []string `json:"missing_assets,omitempty"`
 }
 
-// Build publishes the selected vault notes. frontendDir is the static-mode frontend build copied into
-// the output; outDir receives the data bundle, frontend, and assets.
+// Build writes standalone HTML unless a caller supplies a legacy frontend build.
 func Build(cfg *config.Config, st *store.Store, opts Options, frontendDir, outDir string) (Result, error) {
 	if opts.Root == 0 {
 		return Result{}, fmt.Errorf("root note id is required")

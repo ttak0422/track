@@ -282,6 +282,22 @@ func validateAlias(cfg *config.Config, dir string, e Entry) (Entry, error) {
 	return e, nil
 }
 
+// Editors resolve ../assets against the buffer name, including when it is an
+// alias. Link the shared directory once per vault, even before the first import.
+func ensureAssets(dir, vault string) error {
+	path := filepath.Join(dir, config.AssetsDirName)
+	target := filepath.Join(vault, config.AssetsDirName)
+	if err := os.Symlink(target, path); err != nil {
+		if !os.IsExist(err) {
+			return err
+		}
+		if existing, err := os.Readlink(path); err != nil || existing != target {
+			return fmt.Errorf("unowned editor view occupant: %s", path)
+		}
+	}
+	return nil
+}
+
 // Ensure creates or reuses a pinned manifest-owned alias. Unknown occupants are never replaced.
 func Ensure(cfg *config.Config, kind string, id int64, title string) (Entry, error) {
 	e, err := canonicalEntry(cfg, kind, id, title)
@@ -302,6 +318,9 @@ func Ensure(cfg *config.Config, kind string, id int64, title string) (Entry, err
 	defer os.Remove(lock)
 	m, err := readManifest(cfg, dir, true)
 	if err != nil {
+		return Entry{}, err
+	}
+	if err := ensureAssets(dir, m.Vault); err != nil {
 		return Entry{}, err
 	}
 	k := key(kind, id)

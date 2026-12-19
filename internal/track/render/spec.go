@@ -26,6 +26,15 @@ func EChartsOptionFromSpecDir(specJSON []byte, dataDir string) (string, error) {
 	return EChartsOptionJSON(res)
 }
 
+// SVGFromSpec renders a standalone attachment using only its embedded records.
+func SVGFromSpec(specJSON []byte) (string, error) {
+	res, err := resolveSpecDir(specJSON, "")
+	if err != nil {
+		return "", err
+	}
+	return (SVG{}).Render(res)
+}
+
 // resolveSpecDir loads and resolves an embedded View Spec against dataDir, the shared core of the
 // embedded rendering paths (static SVG and the ECharts option endpoint).
 func resolveSpecDir(specJSON []byte, dataDir string) (viewspec.Resolved, error) {

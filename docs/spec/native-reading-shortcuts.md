@@ -1,3 +1,5 @@
+> Historical reference for the retired client. See [ADR 0088](../adr/0088-markdown-in-neovim.md) for v1.
+
 # Native reading shortcuts
 
 The live React workspace enables reading shortcuts only when Track.app's main-frame document-start

@@ -2,6 +2,8 @@
 
 ## Status
 
+The client decision is superseded by [ADR 0088](0088-markdown-in-neovim.md).
+
 Accepted for v1, following [ADR 0086](0086-v1-editor-and-feature-decisions.md).
 
 ## Documents

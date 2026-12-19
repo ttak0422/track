@@ -1,3 +1,5 @@
+> Historical reference for the retired client. See [ADR 0088](../adr/0088-markdown-in-neovim.md) for v1.
+
 # Web / Native 互換対応リスト
 
 > Historical record: the SwiftUI shell is retired. This document describes the former implementation;

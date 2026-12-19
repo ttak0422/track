@@ -254,3 +254,33 @@ func TestCanonicalReplacementRemainsSameIdentity(t *testing.T) {
 		t.Fatal("not following master replacement")
 	}
 }
+
+func TestRelativeAssetsInReadableView(t *testing.T) {
+	cfg := fixture(t)
+	e, err := Ensure(cfg, "note", 123, "Photo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cfg.AssetsDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.AssetsDir(), "photo.png"), []byte("photo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(e.EditorPath), "../assets")
+	if data, err := os.ReadFile(filepath.Join(dir, "photo.png")); err != nil || string(data) != "photo" {
+		t.Fatalf("asset via alias: %s, %v", data, err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Ensure(cfg, "note", 123, "Photo"); err == nil {
+		t.Fatal("accepted conflicting assets path")
+	}
+	if data, err := os.ReadFile(dir); err != nil || string(data) != "mine" {
+		t.Fatal("replaced conflicting assets path")
+	}
+}

@@ -17,9 +17,6 @@ const Version = "0.1.0"
 
 // Run dispatches a subcommand and returns a process exit code.
 func Run(args []string) int {
-	if len(args) > 0 && args[0] == "__native-read" {
-		return cmdNativeRead(args[1:])
-	}
 	if len(args) > 0 && args[0] == "__backup" {
 		return cmdBackupWorker(args[1:])
 	}
@@ -35,8 +32,8 @@ func Run(args []string) int {
 	if editorErr != nil {
 		return fail("%v", editorErr)
 	}
-	// File-based tangle and Markdown handoff do not consult machine or vault configuration.
-	if (len(args) == 0 || args[0] != "markdown") && (len(args) < 2 || args[0] != "babel" || args[1] != "tangle") {
+	// File-based tangle does not consult machine or vault configuration.
+	if len(args) < 2 || args[0] != "babel" || args[1] != "tangle" {
 		applyPathVault(args)
 	}
 	if len(args) == 0 {
@@ -130,15 +127,6 @@ func Run(args []string) int {
 		return cmdAgenda(rest)
 	case "graph":
 		return cmdGraph(rest)
-	case "web":
-		// "web" takes an optional subcommand ("stop" stops the server on the given addr); anything
-		// else falls through to the serving command, which refuses extra flags anyway.
-		if len(rest) > 0 && rest[0] == "stop" {
-			return cmdWebStop(rest[1:])
-		}
-		return cmdWeb(rest)
-	case "markdown":
-		return cmdMarkdown(rest)
 	case "vault":
 		return cmdVault(rest)
 	case "template":
@@ -312,12 +300,6 @@ Usage:
   track graph (--id N | --path P)       show a local link graph (JSON)
   track graph --orphans                 vault-wide link hygiene in one call: notes with no inbound link,
                                         and titles naming a parent scope no note owns (JSON)
-  track web [--addr 127.0.0.1:8765]      serve the local web workspace
-  track markdown [--addr HOST:PORT] -- FILE
-                                        send a saved Markdown file and its containing folder to the
-                                        read-only viewer; prints a one-use URL (start track web first)
-  track web stop [--addr 127.0.0.1:8765]
-                                        stop the web workspace on this addr (JSON)
   track template new --name <s> [--id N]
                                         create a template (JSON)
   track template open --name <s>         open or create a template (JSON)
@@ -342,10 +324,8 @@ Usage:
                                         write a note out as Markdown (stdout, or JSON path with --out)
   track export-site (--all | --id N ...) [--root N] [--calendar] [--share]
                                         [--base-url URL] [--app NAME ...] [--apps-base-url URL]
-                                        --frontend <dist> --out <dir>
-                                        publish vault notes as a static site (React frontend + JSON
-                                        bundle); --all takes every note, --root defaults to the vault
-                                        config's web.home (JSON)
+                                        [--frontend <dist>] --out <dir>
+                                        publish static HTML; --root defaults to web.home (JSON)
   track render --spec <spec.json> --out <file> [--renderer echarts]
                                         render a View Spec chart, or a composed article (a spec with
                                         "blocks"), to an HTML file (JSON path);

@@ -51,10 +51,8 @@ func cmdAssetImport(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	ref := stored.Ref
-	if cfg.SplitDocuments {
-		ref = "../" + ref
-	}
+	// Notes, pages, records, journals and templates all live one level below the vault.
+	ref := "../" + stored.Ref
 	return emit(map[string]any{"path": stored.Path, "ref": ref, "name": stored.Name, "vault_ref": stored.Ref})
 }
 

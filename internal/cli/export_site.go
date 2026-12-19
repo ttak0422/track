@@ -11,21 +11,14 @@ import (
 	"github.com/ttak0422/track/internal/track/store"
 )
 
-// cmdExportSite publishes a chosen set of notes as a self-contained static site under --out: the React
-// web frontend (built in static mode) running against a pre-generated JSON bundle, so the published
-// site keeps track's sidebar, graph, and hover previews without a server.
-//
-// --frontend points at the static-mode frontend build (Vite output) to copy into the site. The input is
-// a vault: --all publishes every note in it, or --id selects. --root is the landing note's id and
-// defaults to the vault config's web.home, the same landing note the workspace opens — a site's front
-// door does not change per deployment, so it lives with the content rather than on the command line.
+// cmdExportSite publishes the selected notes as standalone HTML by default.
 func cmdExportSite(args []string) int {
 	fs := flag.NewFlagSet("export-site", flag.ContinueOnError)
 	root := fs.String("root", "", "entry note id for the site landing page (defaults to the vault config's web.home)")
 	var ids idsFlag
 	fs.Var(&ids, "id", "note id to publish (repeatable, comma-separated)")
 	all := fs.Bool("all", false, "publish every note in the vault")
-	frontend := fs.String("frontend", "", "static-mode frontend build directory to copy into the site")
+	frontend := fs.String("frontend", "", "optional external frontend directory for a legacy data bundle")
 	out := fs.String("out", "", "output directory")
 	calendar := fs.Bool("calendar", false, "include the calendar view and per-day pages")
 	baseURL := fs.String("base-url", "", "absolute site origin (https://example.com/site) for og:image/og:url, sitemap.xml, and robots.txt; omitted, those files are skipped")
@@ -39,8 +32,8 @@ func cmdExportSite(args []string) int {
 	if *out == "" {
 		return fail("--out <dir> is required")
 	}
-	if *frontend == "" {
-		return fail("--frontend <dir> is required (static-mode frontend build)")
+	if *frontend == "" && (*calendar || *share) {
+		return fail("--calendar and --share require an external --frontend")
 	}
 	if *share && strings.TrimSpace(*baseURL) == "" {
 		return fail("--share requires --base-url so the published note URL is absolute")
@@ -92,7 +85,7 @@ func cmdExportSite(args []string) int {
 	}
 
 	// A site's front door does not change per deployment, so a vault that names one in its config
-	// (web.home, the same landing note the workspace opens) needs no --root. The flag still wins when
+	// (web.home, the landing note for this site) needs no --root. The flag still wins when
 	// given, and is still required for a vault that names none. Resolving it needs the index, so it
 	// happens after the reindex above.
 	if rootID == 0 {
@@ -112,8 +105,7 @@ func cmdExportSite(args []string) int {
 }
 
 // homeNoteID resolves the vault config's web.home (a note title or a numeric id) to a note id, or 0
-// when it is unset or names nothing. It mirrors the web workspace's resolution so the landing note is
-// the same page live and published.
+// when it is unset or names nothing.
 func homeNoteID(cfg *config.Config, s *store.Store) int64 {
 	home := strings.TrimSpace(cfg.WebHome)
 	if home == "" {

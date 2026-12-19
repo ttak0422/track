@@ -1,3 +1,5 @@
+> Historical reference for the retired client. See [ADR 0088](../adr/0088-markdown-in-neovim.md) for v1.
+
 # Web Design Master
 
 The reference for styling web UI (`web/src/styles.css`). When adding or

@@ -44,12 +44,6 @@ type Config struct {
 	// BabelLanguages maps a source-block language to the command that runs it. lua and viml ship as
 	// samples; TRACK_BABEL_<LANG> overrides or adds languages (value is "command arg arg...").
 	BabelLanguages map[string]babel.Executor
-	// WebTheme is the default theme the web UI boots with ("system", "light", or "dark"); empty means
-	// "system". A user's in-browser choice is still stored client-side and overrides this default.
-	WebTheme string
-	// WebColorsPath is the resolved path to an optional palette file overriding the web UI's themeable
-	// CSS colors. Empty means use the built-in palette. The file is read by the web layer, not here.
-	WebColorsPath string
 	// VaultDirDisplay is the configured vault path made absolute but with symlinks left intact, for
 	// user-facing output (e.g. a copy-path action). VaultDir resolves symlinks for a stable cache key;
 	// this keeps the friendlier path the user configured.
@@ -70,9 +64,7 @@ type Config struct {
 	// written without anyone asking for them.
 	JournalOff bool
 	GenOff     bool
-	// WebHome names the note (by title or numeric id) that the web workspace opens as its landing view
-	// instead of the search hero. Empty keeps the search home. A dashboard note (one with ```dashboard
-	// widget blocks) is the intended target. Resolved to a note id by the web layer, not here.
+	// WebHome is the default landing note for static exports.
 	WebHome string
 	// WebIcon is the site icon image, as a path relative to the vault root (e.g. "assets/logo.png").
 	// The static-site exporter publishes it as the site's brand mark and favicon; empty keeps the
@@ -180,17 +172,15 @@ type vaultFileConfig struct {
 	Icons             iconsFileConfig     `yaml:"icons"`
 }
 
-// machineWebConfig is the machine config's `web:` block: how the web UI looks on this machine. The
-// colorscheme is kept out of the config file itself: colors_path points to a separate palette file
-// (see webui.LoadPalette) so the palette can be edited and shared independently of the main config.
+// Accept retired appearance keys so strict decoding still opens existing machine configs.
 type machineWebConfig struct {
 	Theme      string `yaml:"theme"`
 	ColorsPath string `yaml:"colors_path"`
 }
 
-// vaultWebConfig is the vault config's `web:` block: what the workspace shows for this vault.
+// vaultWebConfig is the vault config's `web:` block: static publication settings.
 type vaultWebConfig struct {
-	// Home names the landing note (title or numeric id) the workspace opens instead of the search hero.
+	// Home names the landing note (title or numeric id) for export-site.
 	Home string `yaml:"home"`
 	// Icon is the site icon image, as a path relative to the vault root (see Config.WebIcon).
 	Icon string `yaml:"icon"`
@@ -366,22 +356,21 @@ func loadPolicy(fixedVault string, audit bool) (*Config, error) {
 		DateFormat:        dateFormat,
 		JournalDateFormat: journalDateFormat,
 		BabelLanguages:    loadBabelLanguages(),
-		WebTheme:          normalizeWebTheme(mc.Web.Theme),
-		WebColorsPath:     resolveColorsPath(mc.Web.ColorsPath),
-		VaultDirDisplay:   displayVault,
-		DefaultTemplate:   defaultTemplate,
-		JournalTemplate:   journalTemplate,
-		GenKeep:           genKeep,
-		JournalOff:        vc.Journal != nil && !*vc.Journal,
-		GenOff:            vc.Gen != nil && !*vc.Gen,
-		WebHome:           strings.TrimSpace(vc.Web.Home),
-		WebIcon:           strings.TrimSpace(vc.Web.Icon),
-		Icons:             IconMap{Tags: vc.Icons.Tags, Kinds: vc.Icons.Kinds},
-		Properties:        vc.Properties,
-		Queries:           vc.Queries,
-		CaptureInbox:      captureInbox,
-		ArchiveNote:       archiveNote,
-		Vaults:            registry,
+
+		VaultDirDisplay: displayVault,
+		DefaultTemplate: defaultTemplate,
+		JournalTemplate: journalTemplate,
+		GenKeep:         genKeep,
+		JournalOff:      vc.Journal != nil && !*vc.Journal,
+		GenOff:          vc.Gen != nil && !*vc.Gen,
+		WebHome:         strings.TrimSpace(vc.Web.Home),
+		WebIcon:         strings.TrimSpace(vc.Web.Icon),
+		Icons:           IconMap{Tags: vc.Icons.Tags, Kinds: vc.Icons.Kinds},
+		Properties:      vc.Properties,
+		Queries:         vc.Queries,
+		CaptureInbox:    captureInbox,
+		ArchiveNote:     archiveNote,
+		Vaults:          registry,
 		// The registry is already indexed by canonical path (that is how it refuses two names for one
 		// vault), so this vault's name is a lookup on the path it resolved to — including under LoadAt,
 		// where the Config represents whichever vault was named rather than the configured one.
@@ -643,28 +632,6 @@ var archiveYear = regexp.MustCompile(`\{\{\s*year\s*\}\}`)
 // placeholder is used verbatim, giving a single archive note.
 func (c *Config) ArchiveNoteTitle(now time.Time) string {
 	return archiveYear.ReplaceAllString(c.ArchiveNote, strconv.Itoa(now.Year()))
-}
-
-// resolveColorsPath expands and absolutizes an optional palette path; empty stays empty.
-func resolveColorsPath(path string) string {
-	if strings.TrimSpace(path) == "" {
-		return ""
-	}
-	if abs, err := filepath.Abs(expandHome(path)); err == nil {
-		return abs
-	}
-	return expandHome(path)
-}
-
-// normalizeWebTheme keeps only the recognized theme values; anything else (including empty) becomes
-// "system", so a stray config value can never inject an unexpected attribute into the served page.
-func normalizeWebTheme(theme string) string {
-	switch theme {
-	case "light", "dark", "system":
-		return theme
-	default:
-		return "system"
-	}
 }
 
 // ConfigPath returns the fixed machine config path, or TRACK_CONFIG when set for tests and one-off runs.
