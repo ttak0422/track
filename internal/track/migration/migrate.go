@@ -130,7 +130,10 @@ func Run(source, dest string, records ...int64) (Report, error) {
 		}
 	}
 	if dest == "" {
-		return r, nil
+		if len(r.Issues) == 0 {
+			err = inspectLayout(source, &r, nil)
+		}
+		return r, err
 	}
 	if len(r.Issues) > 0 {
 		return r, fmt.Errorf("resolve migration issues first: %v", r.Issues)

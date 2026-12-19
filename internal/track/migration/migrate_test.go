@@ -66,14 +66,17 @@ func TestSplitAndRewriteLegacyGenerations(t *testing.T) {
 		}
 	}
 	plan, err := Run(source, "", 101)
-	if err != nil || plan.Moves["note/101.md"] != "record/101.md" {
+	if err != nil || plan.RewrittenLinks != 5 || plan.Moves["note/101.md"] != "record/101.md" {
 		t.Fatal(plan, err)
+	}
+	if _, err := os.Stat(filepath.Join(source, "page")); !os.IsNotExist(err) {
+		t.Fatal("preview wrote the page directory")
 	}
 	if _, err := Run(source, dest, 999); err == nil {
 		t.Fatal("missing record")
 	}
 	r, err := Run(source, dest, 101)
-	if err != nil || r.RewrittenLinks != 5 {
+	if err != nil || r.RewrittenLinks != plan.RewrittenLinks {
 		t.Fatal(r, err)
 	}
 	for file, want := range map[string]string{
@@ -106,5 +109,13 @@ func TestRewriteAttachmentDestinations(t *testing.T) {
 	}
 	if again, n := rewrite(got, "journal", nil); again != want || n != 0 {
 		t.Fatal(again, n)
+	}
+}
+
+func TestVaultPrefixedMarkdownTargetsBecomeRelative(t *testing.T) {
+	moves := map[string]string{"note/10.md": "page/10.md", "note/20.md": "record/20.md"}
+	got, n := rewrite("[same](note/10.md) [other](note/20.md#details)", "page", moves)
+	if n != 2 || got != "[same](10.md) [other](../record/20.md#details)" {
+		t.Fatalf("rewrote %d destinations: %s", n, got)
 	}
 }

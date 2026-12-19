@@ -14,11 +14,11 @@ import (
 	"github.com/ttak0422/track/internal/track/note"
 )
 
-// Transform only the staged tree. Generation snapshots must use the same
-// layout or a later undo could silently restore an empty working tree.
-func convert(stage string, report *Report, expected map[string]string) error {
+// Walk the original paths before moving files. A preview has no writer, so it
+// counts the exact same changes without creating directories or touching notes.
+func inspectLayout(base string, report *Report, apply func(root string, moves map[string]string, changes map[string][]byte) error) error {
 	roots := []string{"."}
-	gens, err := os.ReadDir(filepath.Join(stage, ".track", "gen"))
+	gens, err := os.ReadDir(filepath.Join(base, ".track", "gen"))
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -28,17 +28,13 @@ func convert(stage string, report *Report, expected map[string]string) error {
 		}
 	}
 	for _, root := range roots {
-		dir := filepath.Join(stage, root)
-		for _, kind := range []string{"page", "record"} {
-			if err := os.MkdirAll(filepath.Join(dir, kind), 0755); err != nil {
-				return err
-			}
-		}
+		dir := filepath.Join(base, root)
 		moves := maps.Clone(report.Moves)
 		entries, err := os.ReadDir(filepath.Join(dir, "note"))
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		local := map[string]string{}
 		for _, entry := range entries {
 			name := entry.Name()
 			old := path.Join("note", name)
@@ -48,10 +44,59 @@ func convert(stage string, report *Report, expected map[string]string) error {
 			if moves[old] == "" {
 				moves[old] = path.Join("page", name)
 			}
-			next := moves[old]
-			if _, err := os.Lstat(filepath.Join(dir, next)); !os.IsNotExist(err) {
-				return fmt.Errorf("migration collision at %s", next)
+			if _, err := os.Lstat(filepath.Join(dir, moves[old])); !os.IsNotExist(err) {
+				return fmt.Errorf("migration collision at %s", moves[old])
 			}
+			local[old] = moves[old]
+		}
+		changes := map[string][]byte{}
+		for file := range report.SHA256 {
+			if !strings.HasSuffix(file, ".md") || path.Dir(path.Dir(file)) != root {
+				continue
+			}
+			folder := path.Base(path.Dir(file))
+			switch folder {
+			case "note":
+				folder = path.Dir(local[path.Join(folder, path.Base(file))])
+			case "page", "record", "journal", "template":
+			default:
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(base, file))
+			if err != nil {
+				return err
+			}
+			body, count := rewrite(string(data), folder, moves)
+			report.RewrittenLinks += count
+			if count > 0 && apply != nil {
+				changes[file] = []byte(body)
+			}
+		}
+		if apply != nil {
+			if err := apply(root, local, changes); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Transform only the staged tree, including generation snapshots.
+func convert(stage string, report *Report, expected map[string]string) error {
+	return inspectLayout(stage, report, func(root string, moves map[string]string, changes map[string][]byte) error {
+		for file, body := range changes {
+			if err := os.WriteFile(filepath.Join(stage, file), body, 0600); err != nil {
+				return err
+			}
+			expected[file] = fmt.Sprintf("%x", sha256.Sum256(body))
+		}
+		dir := filepath.Join(stage, root)
+		for _, kind := range []string{"page", "record"} {
+			if err := os.MkdirAll(filepath.Join(dir, kind), 0755); err != nil {
+				return err
+			}
+		}
+		for old, next := range moves {
 			if err := os.Rename(filepath.Join(dir, old), filepath.Join(dir, next)); err != nil {
 				return err
 			}
@@ -61,32 +106,8 @@ func convert(stage string, report *Report, expected map[string]string) error {
 		if err := os.Remove(filepath.Join(dir, "note")); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		for file := range expected {
-			if !strings.HasSuffix(file, ".md") || path.Dir(path.Dir(file)) != root {
-				continue
-			}
-			folder := path.Base(path.Dir(file))
-			switch folder {
-			case "page", "record", "journal", "template":
-			default:
-				continue
-			}
-			full := filepath.Join(stage, file)
-			data, err := os.ReadFile(full)
-			if err != nil {
-				return err
-			}
-			body, count := rewrite(string(data), folder, moves)
-			if count > 0 {
-				if err := os.WriteFile(full, []byte(body), 0600); err != nil {
-					return err
-				}
-				report.RewrittenLinks += count
-				expected[file] = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
-			}
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 var numeric = regexp.MustCompile(`^[0-9]+$`)
@@ -121,7 +142,6 @@ func rewrite(body, folder string, moves map[string]string) (string, int) {
 			switch {
 			case strings.HasPrefix(raw, "/"):
 				next = "/" + next
-			case strings.HasPrefix(raw, "note/"):
 			case path.Dir(next) == folder:
 				next = path.Base(next)
 			default:
