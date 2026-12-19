@@ -1,0 +1,310 @@
+// Note ids are opaque strings end to end: the live server's numeric ids are stringified at the api
+// boundary (see api.ts), and the static site uses base62 slugs (see internal/track/site/PublishID). The
+// frontend never does arithmetic on them — only equality and URL building — so a string suits both.
+export type NoteID = string;
+export type FileKind = "note" | "journal" | string;
+
+export interface NoteRef {
+  note_id: NoteID;
+  file_kind: FileKind;
+  // The note's shared reading milestones as unix seconds (absent/0 = never): when any device first
+  // opened the note in the web workspace and when viewing time there crossed its read threshold.
+  // Server truth the local reading cache adopts, so NEW/read badges agree across devices instead of
+  // living only in this browser's localStorage. The static bundle carries neither: a public site's
+  // badges stay per-visitor.
+  seen_at?: number;
+  read_at?: number;
+  path?: string;
+  title: string;
+  // Author-assigned markers from the closed set {DEPRECATED, CONFIDENTIAL} (ADR 0074). They ride
+  // every note reference the API serves — the detail body, search/list results, and backlinks — so
+  // lists can badge a flagged note and the article can stamp it. The engine rejects anything outside
+  // the set, so the frontend renders whatever arrives.
+  flags?: string[];
+}
+
+export interface SearchResult extends NoteRef {
+  path: string;
+  tags?: string[];
+  // Activity days (YYYY-MM-DD) the note was created/updated on; filled by the notes listing (live and
+  // static), which the calendar derives its per-day note lists from. Journals carry none.
+  days?: string[];
+  // Icon shown beside the title in search results (SearchPanel — the only surface that draws it).
+  // Resolved by the engine (config.NoteIcon): a per-note override, then a tag mapping, then a kind
+  // mapping. The override is the note's sidecar icon; the maps come from the vault config. Empty means
+  // no icon.
+  icon?: string;
+  line?: number;
+  snippet?: string;
+  // Which search produced this hit, so the panel can group them. Not derivable from snippet: a body
+  // hit whose terms straddle lines carries none. "path" means the query named the note's file rather
+  // than anything it says, and only the live workspace can produce it — a published bundle carries no
+  // source paths.
+  match?: "title" | "body" | "path";
+}
+
+// One vault a cross-vault search could not read. Without it a short result list is
+// indistinguishable from "nothing matched there".
+export interface UnavailableVault {
+  name: string;
+  path: string;
+  error?: string;
+}
+
+// One vault the workspace serves, as listed by /api/vaults: its registry name
+// ("" for an unregistered launch vault), its configured path, and whether it
+// is the vault track web was launched in.
+export interface VaultEntry {
+  name: string;
+  path: string;
+  active: boolean;
+}
+
+// The workspace's vault listing: the launch vault, every served vault with
+// the launch vault marked, and the registered vaults that could not be read.
+export interface VaultsResponse {
+  active: { name: string; path: string };
+  vaults: VaultEntry[];
+  unavailable?: UnavailableVault[];
+}
+
+export interface PartialReadState {
+  partial: boolean;
+  cache_used: boolean;
+  checked_at: number;
+  issues: { note_id?: NoteID; path: string; reason: string; cached?: boolean }[];
+}
+
+export interface SearchResponse {
+  read_state?: PartialReadState;
+  partial?: { name: string; read_state: PartialReadState }[];
+  results: SearchResult[];
+  unavailable?: UnavailableVault[];
+}
+
+export interface NotesResponse {
+  notes: SearchResult[];
+}
+
+export interface ActivityDay {
+  date: string;
+  count: number;
+}
+
+export interface ActivitySummary {
+  since: string;
+  until: string;
+  total: number;
+  counts: ActivityDay[];
+}
+
+export interface ActivityResponse {
+  activity: ActivitySummary;
+}
+
+export interface ResolveResponse {
+  found: boolean;
+  note: NoteRef;
+}
+
+export interface AgendaResponse {
+  date: string;
+  notes: NoteRef[];
+}
+
+export interface JournalResponse {
+  note_id: NoteID;
+  created: boolean;
+}
+
+// NoteInclude is one resolved ![[...]] transclusion directive (ADR 0031): the 0-based body line it
+// sits on, the target's extracted lines, and where it points. Emitted by /api/render (line numbers
+// align with the rendered markdown) and baked into the static bundle's note JSON.
+export interface NoteInclude {
+  line: number;
+  note_id?: number | NoteID;
+  vault?: string;
+  kind?: string;
+  etag?: string;
+  title?: string;
+  caption: string;
+  lines: string[];
+  bad_options?: string[];
+  error?: string;
+  // 0-based line of the target note the excerpt starts at; -1 when it is not one contiguous run.
+  source_line?: number;
+}
+
+// One named task state: the checkbox marker character and whether the state is done-family
+// (completion). The set is fixed and lives in ./taskStates; it defines the task board's columns.
+export interface TaskState {
+  name: string;
+  char: string;
+  done: boolean;
+}
+
+// One parsed task line of a note. line is 1-based over the note file — the coordinate the state-set
+// API takes. The date fields are plain YYYY-MM-DD strings from the inline bracket tokens.
+// TaskRow is one task in the vault-wide dated listing: the task plus the note it lives in, so the
+// calendar and day pages can show what is planned without opening every note.
+export interface TaskRow extends TaskItem {
+  note_id: NoteID;
+  file_kind: string;
+  title: string;
+}
+
+export interface TaskListResponse {
+  tasks: TaskRow[];
+}
+
+// DateField names the two date tokens a client may write on a task line, mirroring the engine's
+// task.DateField (internal/track/task). The values are the note's token keywords and the JSON keys
+// POST /api/task takes — setTaskDate sends { line, [field]: date } — not display labels. A task's
+// parsed dates come back under the different keys `scheduled`/`due` below; keep the two apart.
+export type DateField = "sched" | "due";
+
+export interface TaskItem {
+  line: number;
+  state: string;
+  done: boolean;
+  priority?: string;
+  scheduled?: string;
+  due?: string;
+  completed?: string;
+  text: string;
+}
+
+// Read-only projection of the existing note tasks and recorded sidecar transitions.
+export interface TaskTimeline {
+  read_state?: PartialReadState;
+  schema_version: 1;
+  note_id: NoteID;
+  title: string;
+  items: (TaskItem & { parent_line?: number; depth: number })[];
+  progress: { total: number; done: number; cancelled: number; open: number };
+  history: { at: string; line: number; from: string; to: string; text?: string }[];
+}
+
+// A note's tasks, as served by /api/tasks, embedded in the note response, and baked into the static
+// bundle's note JSON.
+export interface NoteTasks {
+  items: TaskItem[];
+}
+
+export interface TasksResponse {
+  tasks: NoteTasks;
+  etag: string;
+}
+
+// NoteProp is one flattened typed note property, as the engine indexes it: a sidecar props entry
+// (line 0) or an inline "key:: value" body field (1-based body line). A list value arrives as one
+// entry per item under the same key. Link values carry the resolution key ([[...]] inner text).
+export interface NoteProp {
+  key: string;
+  value: string;
+  type: "string" | "number" | "boolean" | "date" | "link" | string;
+  line: number;
+}
+
+export interface NoteDetail extends SearchResult {
+  read_only?: boolean;
+  copy_path: string;
+  body: string;
+  etag: string;
+  includes?: NoteInclude[];
+  tasks?: NoteTasks;
+  props?: NoteProp[];
+  // The note's creation date as the sidecar stores it (the vault's configured date format, day
+  // precision), and its last modification as the file mtime in unix seconds. Absent when unknown.
+  created?: string;
+  updated?: number;
+}
+
+// One inbound reference from another vault, written [[vault:title]] there (ADR 0053). It is a
+// separate list because those edges live in the other vaults' indexes, keyed by title rather than id.
+export interface ExternalRef {
+  vault: string;
+  note_id: NoteID;
+  file_kind: FileKind;
+  title: string;
+  path?: string;
+}
+
+export interface NoteResponse {
+  read_state?: PartialReadState;
+  note: NoteDetail;
+  backlinks: NoteRef[];
+  // Inbound [[vault:title]] references from other vaults, and the vaults that could not be
+  // consulted — a missing backlink must stay distinguishable from a missing vault.
+  external?: ExternalRef[];
+  unavailable?: UnavailableVault[];
+  // Hierarchy navigation from the "up" relation property: the ancestor trail (root first) and the
+  // notes whose "up" points here. Both live and static responses carry them.
+  trail?: NoteRef[];
+  children?: NoteRef[];
+}
+
+// One note in the vault-wide "up" tree the rail's hierarchy menu draws. Only notes the hierarchy
+// places are in it: a note with neither a parent nor a child is absent, not a root.
+export interface HierarchyNode extends NoteRef {
+  children?: HierarchyNode[];
+}
+
+export interface HierarchyResponse {
+  hierarchy: HierarchyNode[];
+}
+
+export interface GraphNode {
+  note_id: NoteID;
+  file_kind: FileKind;
+  path?: string;
+  title: string;
+  center?: boolean;
+  // Original absolute outgoing-link grade (integer 1–5), retained for older clients.
+  size?: number;
+  // Continuous area score [1, 5]. Live graphs use the authorized vault; exports use public edges.
+  area_score?: number;
+}
+
+export interface GraphEdge {
+  source_id: NoteID;
+  target_id: NoteID;
+}
+
+export interface Graph {
+  center_id: NoteID;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export interface GraphResponse {
+  graph: Graph;
+}
+
+export interface OgpResponse {
+  url: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  site_name?: string;
+}
+
+export interface DrawioFence {
+  id: string;
+  start_line: number;
+  end_line: number;
+  xml: string;
+}
+
+export interface SiteResponse {
+  root: NoteID;
+  title: string;
+  calendar?: boolean;
+  base_url?: string;
+  // Optional absolute prefix before the stable /apps/<name>/ route; absent means the site base path.
+  apps_base_url?: string;
+  share?: boolean;
+  // Published site icon file name at the site root ("icon.<ext>", from config web.icon); replaces
+  // the built-in brand mark.
+  icon?: string;
+}

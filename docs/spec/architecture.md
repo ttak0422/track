@@ -20,7 +20,7 @@ The CLI layer under `internal/cli` handles argument parsing, command routing, an
 `cmd/track/main.go` is only the process entry point.
 The LSP layer under `internal/track/lsp` handles JSON-RPC, document link requests, definition requests, completion, and open document text.
 `cmd/track-lsp/main.go` is only the LSP process entry point.
-The editor opens ordinary Markdown files. A GUI such as nagi can resolve local images from the buffer path. The standalone static exporter publishes selected notes without a Track server.
+The editor opens ordinary Markdown files. A GUI such as nagi can resolve local images from the buffer path. The [Web reader](web.md) uses the same read-only data bundle for local browsing and external static publication. The CLI also exports standalone HTML.
 
 ## Data Flow
 

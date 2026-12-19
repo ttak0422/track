@@ -76,6 +76,17 @@ jobs:
           path: coverage.out
           if-no-files-found: error
 
+      - name: Web reader tests and subpath export
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            (cd web && npm ci && touch node_modules/.track-deps-ready && npm test)
+            make site SITE_BASE=/guide/help/ SITE_ORIGIN=https://example.org/guide/help
+            node web/scripts/verify-static-help.mjs _site /guide/help/ https://example.org/guide/help
+          '
+      - name: Neovim read-only Web reader
+        timeout-minutes: 2
+        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_web_reader.lua
+
       - name: Neovim task timeline adapter test
         timeout-minutes: 2
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l tests/timeline.lua

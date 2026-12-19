@@ -18,7 +18,7 @@ func cmdExportSite(args []string) int {
 	var ids idsFlag
 	fs.Var(&ids, "id", "note id to publish (repeatable, comma-separated)")
 	all := fs.Bool("all", false, "publish every note in the vault")
-	frontend := fs.String("frontend", "", "optional external frontend directory for a legacy data bundle")
+	frontend := fs.String("frontend", "", "optional Web reader build for an interactive static site")
 	out := fs.String("out", "", "output directory")
 	calendar := fs.Bool("calendar", false, "include the calendar view and per-day pages")
 	baseURL := fs.String("base-url", "", "absolute site origin (https://example.com/site) for og:image/og:url, sitemap.xml, and robots.txt; omitted, those files are skipped")

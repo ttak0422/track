@@ -135,6 +135,8 @@ func Run(args []string) int {
 		return cmdBabel(rest)
 	case "export":
 		return cmdExport(rest)
+	case "web":
+		return cmdWeb(rest)
 	case "export-site":
 		return cmdExportSite(rest)
 	case "render":
@@ -322,6 +324,8 @@ Usage:
                                         write canonical vault files with checksums, outside the vault (JSON)
   track export (--id N | --title S | --path P) [--out F] [--frontmatter] [--exports-default M]
                                         write a note out as Markdown (stdout, or JSON path with --out)
+  track web [--addr 127.0.0.1:8765] [--root N] [--frontend DIR]
+                                        browse this vault locally, read only (Ctrl-C to stop)
   track export-site (--all | --id N ...) [--root N] [--calendar] [--share]
                                         [--base-url URL] [--app NAME ...] [--apps-base-url URL]
                                         [--frontend <dist>] --out <dir>

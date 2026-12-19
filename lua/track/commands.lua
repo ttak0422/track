@@ -103,6 +103,14 @@ function M.setup()
       return require("track.backup").complete(lead, line, cursor)
    end, desc = "Back up saved vault files asynchronously to a checked .tar.gz archive" })
 
+   register("web", function(opts)
+      require("track.web").open(opts.fargs)
+   end, { nargs = "*", desc = "Open the read-only local Web reader" })
+
+   register("webStop", function()
+      require("track.web").stop()
+   end, { desc = "Stop the Web reader started by this editor" })
+
    register("dump", function()
       util.open_scratch("track://dump", "json", client.run({ "dump" }))
    end, { desc = "Open a diagnostic dump of track state" })

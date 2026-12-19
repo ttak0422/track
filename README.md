@@ -16,6 +16,16 @@ in Markdown and its `vault_ref` in cover metadata.
 **Documentation: <https://ttak0422.github.io/track/>** — [Markdown in nagi](docs/help/note/1785024017000.md),
 [CLI and v1 migration](docs/help/note/1785024003000.md), tasks, queries and attachments.
 
+## Read-only Web reader
+
+Use `track web` to browse a local vault at `http://127.0.0.1:8765`. In Neovim, run
+`:Track web` and `:Track webStop`. Edit Markdown in Neovim and reload the browser to see
+saved changes. The Nix package includes the interactive reader.
+
+To publish the bundled help, run `nix develop --command make site` and deploy only `_site/`.
+For another vault, check the [Web reader guide](docs/help/note/1791109000000.md) before
+choosing the notes and assets to publish.
+
 ## Layout
 
 ```
@@ -23,6 +33,7 @@ cmd/track/main.go        # thin CLI entry point
 cmd/track-lsp/           # LSP server entry point
 internal/cli/            # argument routing -> engine -> JSON
 internal/track/          # engine (config, note metadata, store, index, link, lsp)
+web/                     # read-only browser UI and static prerenderer
 lua/track/               # Neovim frontend (config, client, lsp, follow, ...)
 nix/apps/                # `nix run .#test-nvim` launcher
 flake.nix                # Go CLI + Vim plugin packaging
