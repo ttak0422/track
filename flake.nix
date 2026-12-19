@@ -43,6 +43,30 @@
             ./examples/literate-dotfiles/dotfiles.md
           ];
 
+          # The React frontend source, excluding generated/installed directories.
+          webFiles = fileset.difference ./web (
+            fileset.unions [
+              (fileset.maybeMissing ./web/node_modules)
+              (fileset.maybeMissing ./web/dist)
+            ]
+          );
+
+          # track web serves the same read-only build used for static publishing.
+          web-dist = pkgs.buildNpmPackage {
+            pname = "track-web";
+            version = "0.1.0";
+            src = fileset.toSource {
+              root = ./web;
+              fileset = webFiles;
+            };
+            npmDepsHash = "sha256-9Zjlg+XR4jT2EUpwkCVQmOut/s5NdinJSgGbpaSOgbs=";
+            installPhase = ''
+              runHook preInstall
+              cp -r dist $out
+              runHook postInstall
+            '';
+          };
+
           goVendorHash = "sha256-yB4khcvyV2XNJON2IDEOp5b1wpBtw7XbxnlbE366dkY=";
 
           track-cli = pkgs.buildGoModule {
@@ -53,6 +77,7 @@
               fileset = goFiles;
             };
             vendorHash = goVendorHash;
+            ldflags = [ "-X github.com/ttak0422/track/internal/cli.readerFrontend=${web-dist}" ];
             subPackages = [
               "cmd/track"
               "cmd/track-lsp"
@@ -186,6 +211,7 @@
             inherit (self'.checks.pre-commit-check) shellHook;
             packages = [
               pkgs.go
+              pkgs.nodejs_22
               pkgs.python3
             ];
           };

@@ -113,17 +113,25 @@ complete local state.
 
 ## Static site export
 
+Run `nix develop --command make site` for the interactive [Web reader](web.md). This builds the
+Vite client and server renderer, runs `track export-site --frontend web/dist-static` and
+prerenders real directory indexes. The default vault is `docs/help`. The output is `_site/`.
+Set `SITE_VAULT` to a vault with a configured home, `SITE_BASE` to the deployment path
+(e.g. `/track/`) and `SITE_ORIGIN` to its absolute URL for canonical and social links.
+Use `SITE_CALENDAR=true` for dated pages or `SITE_SHARE=true` for sharing with a public origin.
+The build publishes all non-journal notes plus the root. Only the bundled help enables the
+counter app by default. Use a fresh output directory for custom `SITE_OUT` values.
+
 Use `track export-site --all --root ID --out DIR` with a fresh output directory. The default
 Go renderer produces standalone HTML, relative navigation and content-addressed attachments.
 The landing page and note pages use the same published keys as the optional bundle format.
 Markdown raw HTML is disabled. View Spec image attachments are rendered as SVG.
 Interactive fences can remain source. Dashboard and query expansion uses only the published set.
-The historical vault keys `web.home` and `web.icon` still select a landing page and favicon.
+The vault keys `web.home` and `web.icon` still select a landing page and favicon.
 
 Use repeated `--id` for a selection. The root is always included and `--all` excludes journals.
 The `--base-url` flag adds social metadata, sitemap and robots files. Vault apps are opt-in with
-`--app NAME`. An external `--frontend DIR` selects the earlier data bundle format for an
-independently supplied frontend. Only that mode supports `--calendar` and `--share`.
+`--app NAME`. `--frontend DIR` writes the data bundle and client shell. Only that mode supports `--calendar` and `--share`.
 
 ## Future
 
