@@ -122,7 +122,9 @@ it("retains the same formatted preview through failed background renders and ret
   renderQuery.mockReturnValue({ data, isError: true, isFetching: false });
   view.rerender(<NoteWindow noteID="1" {...controls} />);
   expect(screen.getByTestId("body")).toBe(body);
-  expect(screen.getByText(/last rendered preview/)).toBeInTheDocument();
+  const notice = screen.getByRole("alert");
+  expect(notice).toHaveTextContent(/last rendered preview/);
+  expect(notice.closest(".retained-recovery-anchor")).toBeInTheDocument();
   expect(view.container.querySelector("pre")).toBeNull();
   renderQuery.mockReturnValue({ data, isError: true, isFetching: true });
   view.rerender(<NoteWindow noteID="1" {...controls} />);

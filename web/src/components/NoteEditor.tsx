@@ -1,6 +1,6 @@
 import { TaskTimelinePanel } from "./TaskTimelinePanel";
 import { ReadingPositionBoundary } from "./ReadingPositionBoundary";
-import { RenderFailure } from "./RenderFailure";
+import { RenderFailure, RetainedRecoveryNotices } from "./RenderFailure";
 import { useBlocker, useNavigate } from "@tanstack/react-router";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { DrawioEditorDialog } from "./DrawioEditorDialog";
@@ -499,7 +499,14 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
       {/* Same shape as the static reader: the rail rules dock .note-aside from inside .note-layout. */}
       <div className="note-layout">
         <div className="note-main">
-          {loadError}
+          {loadError || (editorMode !== "edit" && renderQuery.isError && retainPreview) ? (
+            <RetainedRecoveryNotices>
+              {loadError}
+              {editorMode !== "edit" && renderQuery.isError && retainPreview ? (
+                <RenderFailure retained source={body} retry={() => { void renderQuery.refetch(); }} retrying={renderQuery.isFetching} />
+              ) : null}
+            </RetainedRecoveryNotices>
+          ) : null}
           <NoteBreadcrumbs trail={data.trail ?? []} />
           {/* Properties are read-only here: sidecar values are edited via `track meta --set`, inline
             fields by editing the body itself. */}
@@ -548,7 +555,6 @@ export function NoteEditor({ noteID }: NoteEditorProps) {
                     {editorMode === "preview" ? <LineHint /> : null}
                     {/* A non-empty body with no render yet is still loading — show a spinner rather than let
                       MarkdownView flash "Empty note." for a body that is not actually empty. */}
-                    {renderQuery.isError && retainPreview ? <RenderFailure retained source={body} retry={() => { void renderQuery.refetch(); }} retrying={renderQuery.isFetching} /> : null}
                     {renderQuery.isError && !retainPreview ? <RenderFailure source={body} retry={() => { void renderQuery.refetch(); }} retrying={renderQuery.isFetching} /> : body.trim() !== "" &&
                     renderQuery.data?.markdown === undefined ? (
                       <LoadingIndicator label="Loading note" />

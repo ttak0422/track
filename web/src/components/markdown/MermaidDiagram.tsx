@@ -783,6 +783,9 @@ export function mermaidConfig(): MermaidConfig {
   return {
     startOnLoad: false,
     securityLevel: "strict",
+    // Track shows the parser message and source inline. Do not leave Mermaid's
+    // generic error SVG appended to document.body after a failed render.
+    suppressErrorRendering: true,
     theme: "base",
     themeVariables: {
       // The base theme derives every color we don't pin (edge labels, section fills, cluster

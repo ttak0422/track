@@ -198,6 +198,7 @@
             packages = [
               pkgs.go
               pkgs.nodejs_22
+              pkgs.python3 # Desktop build helpers and static site preview
             ];
           };
         };
