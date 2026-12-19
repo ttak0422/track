@@ -5,7 +5,6 @@ import { keys, step } from "../keys";
 import { useSearchQuery } from "../queries";
 import { useSearchState } from "../searchState";
 import { highlightSearchText } from "../searchHighlight";
-import { isNew } from "../reading";
 import { useVaultScope } from "../vaultScope";
 import type { SearchResult } from "../types";
 import { NoteFlagBadges } from "./noteShared";
@@ -214,9 +213,6 @@ function SearchResultItem({ note, index, active, query, reading, onNavigate, onF
               </span>
             ) : null}
             <HighlightedSearchText text={note.title} query={query} />
-            {isNew(note.note_id) ? (
-              <span className="note-state-badge note-state-new">NEW</span>
-            ) : null}
             <NoteFlagBadges flags={note.flags} />
           </span>
           {note.snippet ? (

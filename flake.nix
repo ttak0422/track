@@ -1,5 +1,5 @@
 {
-  description = "track - dummy tracker (Go CLI + Neovim/Teal plugin)";
+  description = "track - Markdown vaults for Neovim";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -38,6 +38,7 @@
             ./builtin
             # The calendar's stable IANA identifier allowlist is embedded alongside its Go code.
             ./internal/track/calendarevent/zones.txt
+            ./internal/track/search/testdata/body.json
             # The Babel integration test exercises the shipped literate source.
             ./examples/literate-dotfiles/dotfiles.md
           ];
@@ -50,8 +51,7 @@
             ]
           );
 
-          # web-dist builds the Vite frontend; its output is the contents of web/dist, which the CLI
-          # embeds (see internal/track/webui/embed.go).
+          # track web serves the same read-only build used for static publishing.
           web-dist = pkgs.buildNpmPackage {
             pname = "track-web";
             version = "0.1.0";
@@ -67,7 +67,7 @@
             '';
           };
 
-          goVendorHash = "sha256-NSlraAgGo+eZ2ekzD9WNZIgsBCYmrZX1gCSZKF6jPSA=";
+          goVendorHash = "sha256-yB4khcvyV2XNJON2IDEOp5b1wpBtw7XbxnlbE366dkY=";
 
           track-cli = pkgs.buildGoModule {
             pname = "track";
@@ -77,21 +77,17 @@
               fileset = goFiles;
             };
             vendorHash = goVendorHash;
+            ldflags = [ "-X github.com/ttak0422/track/internal/cli.readerFrontend=${web-dist}" ];
             subPackages = [
               "cmd/track"
               "cmd/track-lsp"
               "cmd/track-goda"
             ];
-            # Replace the committed placeholder dist with the real frontend build before the embed runs.
-            preBuild = ''
-              mkdir -p internal/track/webui/dist
-              cp -rf ${web-dist}/. internal/track/webui/dist/
-            '';
           };
 
           # Fetch tools are separate binaries in the same module (docs/spec/fetch.md): each converts
           # one external source into Canonical JSONL, packaged on its own so installing track never
-          # pulls in fetchers (and vice versa). No frontend embed — they are pure data converters.
+          # pulls in fetchers (and vice versa).
           track-fetch-rss = pkgs.buildGoModule {
             pname = "track-fetch-rss";
             version = "0.1.0";
@@ -216,7 +212,7 @@
             packages = [
               pkgs.go
               pkgs.nodejs_22
-              pkgs.python3 # Desktop build helpers and static site preview
+              pkgs.python3
             ];
           };
         };

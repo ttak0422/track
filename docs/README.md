@@ -15,8 +15,7 @@ The user-facing documentation is not here: it is the track vault under `help/`, 
 - `spec/templates.md`: template file format, substitutions, and creation flows.
 - `spec/babel.md`: Markdown-first Org Babel compatibility and support matrix.
 - `spec/export.md`: single-note Markdown export rendering and options.
-- `spec/web.md`: local web workspace HTTP API, save conflict detection, graph scopes, and theme/palette config.
-- `spec/design.md`: the reference for styling web UI; pick a control variant from here rather than inventing one.
+- [ADR 0088](adr/0088-markdown-in-neovim.md) describes the move to ordinary Markdown in Neovim.
 - `spec/visualization.md`: Canonical Data Model, View Spec, and chart rendering.
 - `spec/fetch.md`: the contract `track-fetch-*` tools target to bring outside data into the Canonical Data Model.
 

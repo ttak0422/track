@@ -103,6 +103,14 @@ function M.setup()
       return require("track.backup").complete(lead, line, cursor)
    end, desc = "Back up saved vault files asynchronously to a checked .tar.gz archive" })
 
+   register("web", function(opts)
+      require("track.web").open(opts.fargs)
+   end, { nargs = "*", desc = "Open the read-only local Web reader" })
+
+   register("webStop", function()
+      require("track.web").stop()
+   end, { desc = "Stop the Web reader started by this editor" })
+
    register("dump", function()
       util.open_scratch("track://dump", "json", client.run({ "dump" }))
    end, { desc = "Open a diagnostic dump of track state" })
@@ -206,18 +214,14 @@ function M.setup()
       require("track.graph").show()
    end, { desc = "Show a local note graph around the current note" })
 
-   register("web", function(opts)
-      require("track.web").open(opts.fargs)
-   end, { nargs = "*", desc = "Start the local web workspace and open it in a browser" })
-
-   register("webStop", function(opts)
-      require("track.web").stop(opts.fargs)
-   end, { nargs = "*", desc = "Stop the local web workspace using its CLI PID record" })
-
-   register("markdown", function()
-      require("track.web").markdown()
-   end, { desc = "Read the saved current Markdown file in Track without importing it" })
-
+   register("comment", function(opts)
+      local passages = require("track.passages")
+      local buf = vim.api.nvim_get_current_buf()
+      if opts.args == "retry" then passages.retry(buf)
+      elseif opts.args == "reattach" then passages.list(buf, true)
+      elseif opts.range > 0 then passages.add(buf)
+      else passages.list(buf) end
+   end, { range = true, nargs = "?", desc = "Comment on selected text or open threads" })
    register("babel_exec", function()
       require("track.babel").exec()
    end, { desc = "Run the source block under the cursor and show its result" })

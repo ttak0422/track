@@ -3,7 +3,6 @@ import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useSt
 import type { NoteID } from "../../types";
 import { vaultOf } from "../../vaultId";
 import { FloatNoteButton } from "../preview/FloatNoteButton";
-import { VaultSwitcher } from "../VaultSwitcher";
 import { isViewTab, type NoteTab, tabRoute, useTabs } from "./tabsStore";
 import { IconChevronDown, IconX, RailIcon } from "../icons";
 
@@ -35,7 +34,7 @@ export function TabBar() {
       workspace.style.removeProperty("--tabstrip-bottom");
     };
   }, []);
-  const { tabs, activeID, dirtyID, close } = useTabs();
+  const { tabs, activeID, close } = useTabs();
   // Keep fixed panels aligned after tab changes as well as strip/window resizing.
   useLayoutEffect(() => { measureBoundary.current?.(); });
   const navigate = useNavigate();
@@ -103,7 +102,7 @@ export function TabBar() {
             <div
               key={tab.id}
               role="listitem"
-              className={`tab${active ? " active" : ""}${tab.id === dirtyID ? " dirty" : ""}`}
+              className={`tab${active ? " active" : ""}`}
             >
               <button
                 type="button"
@@ -126,7 +125,6 @@ export function TabBar() {
                 onClick={() => close(tab.id)}
               >
                 <RailIcon Icon={IconX} size={14} className="tab-close-glyph rail-icon-svg" />
-                {tab.id === dirtyID ? <span className="tab-dirty-dot" aria-hidden="true" /> : null}
               </button>
               {/* The tab's own popup: the full title (the tab itself only has room for its head) and
                   the float control. The title used to come from the browser's own tooltip, which
@@ -147,7 +145,6 @@ export function TabBar() {
         })}
       </div>
       {hidden.length > 0 ? <TabOverflow tabs={hidden} onOpen={openTab} onClose={close} /> : null}
-      <VaultSwitcher />
     </div>
   );
 }

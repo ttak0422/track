@@ -1,14 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useDatedTasksQuery, useNotesQuery } from "../queries";
-import type { NoteID, SearchResult, TaskRow } from "../types";
+import type { NoteID,SearchResult,TaskRow } from "../types";
 import { dueBar } from "./calendarTasks";
 import { CalendarAgenda } from "./CalendarAgenda";
-import { CalendarEventsPanel } from "./CalendarEventsPanel";
-import { CalendarAgendaFilter, type AgendaContent } from "./CalendarAgendaFilter";
-import { useCalendarEventsQuery } from "../calendarEventQueries";
-import { eventOnDay } from "../calendarEvents";
-import { useVaultScope } from "../vaultScope";
 import { calendarWeek } from "./calendarPlanningTasks";
 import { calendarDateKey, calendarDayRange, shiftCivilDay } from "../calendarDates";
 import { useCalendarPreferences } from "../calendarPreferences";
@@ -32,12 +27,9 @@ export function CalendarFullView() {
   const notesQuery = useNotesQuery();
   // Month activity remains usable while tasks load; the agenda reports task loading/errors directly.
   const tasksQuery = useDatedTasksQuery();
-  const { scope } = useVaultScope();
-  const eventsQuery = useCalendarEventsQuery(scope);
   const { settings, zone } = useCalendarPreferences();
   const [month, setMonth] = useState(() => currentMonth(zone));
   const [view, setView] = useState<"month" | "day" | "week">("month");
-  const [content, setContent] = useState<AgendaContent>("all");
   const [, refreshDate] = useState(0);
   const todayKey = calendarDateKey(Date.now(), zone);
   const [offset, setOffset] = useState(0);
@@ -133,15 +125,9 @@ export function CalendarFullView() {
               <button type="button" onClick={() => setOffset(offset + (view === "week" ? 7 : 1))}>Next {view}</button>
             </div>
           </header>
-          <CalendarAgendaFilter value={content} onChange={setContent} />
-          <div hidden={content === "tasks"}>
-            <CalendarEventsPanel days={agendaDays} defaultDate={selectedDay} timeGrid />
-          </div>
-          <div hidden={content === "events"}>
             {tasksQuery.isPending ? <p className="muted" role="status">Loading tasks...</p> : null}
             {tasksQuery.isError ? <p className="error" role="alert">Could not load tasks: {tasksQuery.error.message}</p> : null}
             {tasksQuery.data ? <CalendarAgenda tasks={tasksQuery.data.tasks} days={agendaDays} today={todayKey} /> : null}
-          </div>
         </>
       ) : <>
       <header className="calendar-head">
@@ -187,13 +173,12 @@ export function CalendarFullView() {
             const dayNotes = notesByDay.get(date) ?? [];
             const today = date === todayKey ? "date" : undefined;
             const dayTasks = tasksByDay.get(date) ?? [];
-            const dayEvents = (eventsQuery.data?.events ?? []).filter((event) => eventOnDay(event, date, zone));
             // A journal is titled by its date, so the map built for the month title finds the day's
             // one too. Clicking a date opens it when it exists — the day is what the journal is
             // about, so that is the page you meant. Navigation never creates: a day with no journal
             // keeps opening the day page, which is also the only thing a published site can do.
             const journalID = journals.get(`${year}${pad2(monthNo)}${pad2(i + 1)}`);
-            if (dayNotes.length === 0 && dayTasks.length === 0 && dayEvents.length === 0 && journalID === undefined) {
+            if (dayNotes.length === 0 && dayTasks.length === 0 && journalID === undefined) {
               return (
                 <span className="calendar-day" key={date} aria-current={today}>
                   <span className="calendar-day-number">{i + 1}</span>
@@ -203,8 +188,6 @@ export function CalendarFullView() {
             const cell = (
               <>
                 <span className="calendar-day-number">{i + 1}</span>
-                {dayEvents.slice(0, 3).map((event) => <span className="calendar-day-note calendar-day-event" key={event.id}>{event.status === "cancelled" ? "Cancelled: " : ""}{event.title}</span>)}
-                {dayEvents.length > 3 ? <span className="calendar-day-more">+{dayEvents.length - 3} events</span> : null}
                 {dayTasks.slice(0, CELL_TASKS).map((task) => {
                   const bar = dueBar(task.due, todayKey);
                   return (
@@ -241,7 +224,7 @@ export function CalendarFullView() {
             );
             // Two literal links rather than one with a computed target: the router types the params
             // per route, so a shared spread would not typecheck.
-            return journalID !== undefined && dayEvents.length === 0 ? (
+            return journalID !== undefined ? (
               <Link
                 className="calendar-day calendar-day-active"
                 to="/notes/$noteId"
@@ -267,7 +250,6 @@ export function CalendarFullView() {
           })}
         </div>
       ) : null}
-      <CalendarEventsPanel days={Array.from({ length: daysInMonth }, (_, i) => `${year}-${pad2(monthNo)}-${pad2(i + 1)}`)} defaultDate={todayKey.startsWith(`${year}-${pad2(monthNo)}-`) ? todayKey : `${year}-${pad2(monthNo)}-01`} />
       </>}
     </div>
   );

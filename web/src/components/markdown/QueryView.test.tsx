@@ -108,7 +108,7 @@ describe("QueryView", () => {
     const cards = container.querySelectorAll(".query-gallery-card");
     expect(cards).toHaveLength(3);
     const img = cards[0].querySelector("img");
-    expect(img?.getAttribute("src")).toContain("/api/asset?");
+    expect(img?.getAttribute("src")).toContain("/assets/");
     expect(img?.getAttribute("src")).toContain("a.png");
     // A coverless note keeps its card, with its icon as the default card face.
     expect(cards[1].querySelector("img")).toBeNull();

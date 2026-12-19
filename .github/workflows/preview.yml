@@ -57,7 +57,7 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
       # Same build as pages.yml, but based under the preview repo's Pages subpath for this PR.
-      - name: Build + prerender static help site
+      - name: Build static help site
         env:
           SITE_BASE: /track-previews/pr-${{ github.event.pull_request.number }}/
           SITE_ORIGIN: https://ttak0422.github.io/track-previews/pr-${{ github.event.pull_request.number }}

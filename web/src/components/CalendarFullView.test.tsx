@@ -227,38 +227,7 @@ describe("CalendarFullView", () => {
     expect(getByRole("heading", { level: 1, name: "2026-07-05 – 2026-07-11" })).toBeTruthy();
   });
 
-  it("filters agenda sections, retains event editor state, and keeps the choice through date and period navigation", () => {
-    tasksQuery.current = { data: { tasks: [
-      { note_id: "plan", file_kind: "note", title: "Plan", line: 1, state: "TODO", done: false, text: "Work today", due: "2026-07-05" },
-      { note_id: "plan", file_kind: "note", title: "Plan", line: 2, state: "WAITING", done: false, text: "Overdue work", due: "2026-07-04" },
-    ] } };
-    const { getByRole, getByText, queryByRole } = render(<CalendarFullView />);
-    fireEvent.click(getByRole("button", { name: "Today" }));
-    const controls = within(getByRole("group", { name: "Agenda contents" }));
-    expect(controls.getByRole("button", { name: "All", pressed: true })).toBeTruthy();
-    fireEvent.change(getByRole("textbox", { name: "Event draft fixture" }), { target: { value: "Keep this draft" } });
-    fireEvent.click(controls.getByRole("button", { name: "Tasks" }));
-    expect(getByText("Appointment fixture")).not.toBeVisible();
-    expect(getByRole("link", { name: /Work today/ })).toBeVisible();
-    expect(getByRole("region", { name: "Overdue tasks" })).toBeVisible();
-    fireEvent.click(getByRole("button", { name: "Tomorrow" }));
-    expect(controls.getByRole("button", { name: "Tasks", pressed: true })).toBeTruthy();
-    fireEvent.click(getByRole("button", { name: "This week" }));
-    fireEvent.click(getByRole("button", { name: "Next week" }));
-    expect(controls.getByRole("button", { name: "Tasks", pressed: true })).toBeTruthy();
-    fireEvent.click(getByRole("button", { name: "This week" }));
-    fireEvent.click(controls.getByRole("button", { name: "Events" }));
-    expect(queryByRole("link", { name: /Work today/ })).toBeNull();
-    expect(queryByRole("region", { name: "Overdue tasks" })).toBeNull();
-    expect(getByRole("textbox", { name: "Event draft fixture" })).toHaveValue("Keep this draft");
-    fireEvent.click(controls.getByRole("button", { name: "All" }));
-    expect(getByRole("link", { name: /Work today/ })).toBeVisible();
-    expect(getByText("Appointment fixture")).toBeVisible();
-    fireEvent.click(controls.getByRole("button", { name: "Tasks" }));
-    fireEvent.click(getByRole("button", { name: "Month" }));
-    fireEvent.click(getByRole("button", { name: "Today" }));
-    expect(within(getByRole("group", { name: "Agenda contents" })).getByRole("button", { name: "Tasks", pressed: true })).toBeTruthy();
-  });
+
 
   it("keeps published task agendas read-only without live event filters", () => {
     runtime.static = true;
@@ -301,21 +270,11 @@ describe("CalendarFullView", () => {
     expect(container.querySelector(".calendar-grid")).toBeNull();
   });
 
-  it("shows event-only days and opens their day agenda even when a journal exists", () => {
-    notesQuery.current = { ...loadedNotes, data: { notes: [{ note_id: "j9", file_kind: "journal", title: "20260709" }] } };
-    eventsQuery.current = { data: { events: [
-      { id: "event", all_day: true, start: "2026-07-09", end: "2026-07-11", title: "Review window", status: "cancelled", deleted: false },
-      { id: "trash", all_day: true, start: "2026-07-09", end: "2026-07-10", title: "Deleted event", status: "confirmed", deleted: true },
-    ] } };
-    const { container } = render(<CalendarFullView />);
-    expect(container.querySelector('a.calendar-day[href="/day/2026-07-09"]')?.textContent).toContain("Cancelled: Review window");
-    expect(container.querySelector('a.calendar-day[href="/day/2026-07-10"]')?.textContent).toContain("Review window");
-    expect(container.querySelector('a.calendar-day[href="/day/2026-07-11"]')).toBeNull();
-    expect(container.textContent).not.toContain("Deleted event");
-  });
+
 });
 
 it("shares Monday/display-zone settings across month, today, tomorrow and week", () => {
+  notesQuery.current = { ...loadedNotes };
   localStorage.removeItem("track.calendar-display.v1");
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-01T00:30:00Z"));
   const {getByRole, getByLabelText, getByText, container} = render(<CalendarPreferencesProvider><CalendarFullView /></CalendarPreferencesProvider>);

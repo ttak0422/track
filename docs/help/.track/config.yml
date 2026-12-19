@@ -8,6 +8,6 @@ journal: false
 gen: false
 
 web:
-  # The landing note, for the workspace and for the published site's front door alike. It travels
+  # The landing note for static publication. It travels
   # with the content, so this site opens on the same page wherever it is deployed.
   home: track

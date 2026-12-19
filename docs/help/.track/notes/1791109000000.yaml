@@ -1,9 +1,9 @@
 version: 6
-title: Markdown viewer
+title: Web reader
 tags:
   - help/reference
 created: '2026-10-04'
 props:
   section: reference
-  up: '[[Web workspace]]'
+  up: '[[Markdown in nagi]]'
 icon: 📄

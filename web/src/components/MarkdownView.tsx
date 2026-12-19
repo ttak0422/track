@@ -1,31 +1,29 @@
 import { reportRecoverable } from "../recovery";
 import { FeatureBoundary } from "./FeatureBoundary";
 import type { Element } from "hast";
-import { DrawioEditingContext, type DrawioEditing } from "./markdown/drawioEditing";
 import {
-  type InputHTMLAttributes,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
+type InputHTMLAttributes,
+type MouseEvent as ReactMouseEvent,
+type ReactNode,
+useContext,
+useEffect,
+useLayoutEffect,
+useMemo,
+useRef,
+useState,
 } from "react";
-import Markdown, { type Components } from "react-markdown";
+import Markdown,{ type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { NoteInclude, NoteID } from "../types";
-import { qualify } from "../vaultId";
+import type { NoteInclude,NoteID } from "../types";
 import { rehypeBudoux } from "./markdown/budouxEager";
 import { CodeBlock } from "./markdown/CodeBlock";
 import {
-  IncludesContext,
-  MarkdownSourceContext,
-  NoteIdentityContext,
-  NoteKindContext,
-  NoteVaultContext,
-  TaskBoardContext,
+IncludesContext,
+MarkdownSourceContext,
+NoteIdentityContext,
+NoteKindContext,
+NoteVaultContext,
+TaskBoardContext,
 } from "./markdown/context";
 import { TaskBoard } from "./markdown/TaskBoard";
 import { TaskCheck, TaskRow, TaskTable } from "./markdown/TaskControls";
@@ -41,18 +39,18 @@ import { MermaidDiagram } from "./markdown/MermaidDiagram";
 import { MapFence, parseMapFence } from "./markdown/MapFence";
 import { MindmapDiagram } from "./markdown/MindmapDiagram";
 import {
-  remarkAlert,
-  remarkBreakHTML,
-  remarkBlockEmbed,
-  remarkBlockID,
-  remarkEmbedOptions,
-  remarkInclude,
-  remarkHeadingID,
-  remarkTaskLine,
-  rehypeCopyLine,
-  rehypeTaskCheck,
-  remarkWikiLink,
-  spliceIncludeTokens,
+remarkAlert,
+remarkBreakHTML,
+remarkBlockEmbed,
+remarkBlockID,
+remarkEmbedOptions,
+remarkInclude,
+remarkHeadingID,
+remarkTaskLine,
+rehypeCopyLine,
+rehypeTaskCheck,
+remarkWikiLink,
+spliceIncludeTokens,
 } from "./markdown/plugins";
 import { tocEntries } from "./markdown/toc";
 import { EChartsFence } from "./markdown/EChartsBlock";
@@ -64,17 +62,14 @@ import { WikiLink } from "./preview/WikiLink";
 import { TitleCopyButton } from "./TitleCopyButton";
 import { copyRich, copyText } from "./markdown/clipboard";
 import { confluencePlainText, portableToHtml, stripTableDelimiterRows, toPortableMarkdown } from "./markdown/portable";
-import { useNoteQuery } from "../queries";
-import { STATIC_MODE } from "../runtime";
 import {
-  copyLineRangeMarkdown,
-  copyLineRangeText,
-  resolveCopyLineRange,
-  type CopyLineRange,
+copyLineRangeMarkdown,
+copyLineRangeText,
+resolveCopyLineRange,
+type CopyLineRange,
 } from "./markdown/copyRange";
 
 interface MarkdownViewProps {
-  drawioEditing?: DrawioEditing | null;
   markdown: string;
   // External files are untrusted, read-only documents, never vault notes. The separate renderer
   // deliberately omits note resolution, embeds, query fences, and all task-writing controls.
@@ -93,7 +88,7 @@ interface MarkdownViewProps {
   // body refers to lives in that vault, so it is what attachments, links, includes, and chart data
   // sources resolve against.
   vault?: string;
-  // Resolved ![[...]] includes for this body (ADR 0031), from /api/render live or the static
+  // Resolved ![[...]] includes for this body (ADR 0031), from the exported
   // bundle. Absent or empty, include lines render as ordinary text (their [[...]] stays a link).
   includes?: NoteInclude[];
   // Published bundles leave this empty because their source path is not meaningful on the reader's
@@ -102,8 +97,7 @@ interface MarkdownViewProps {
 }
 
 // The markdown is parsed by react-markdown (CommonMark + GFM tables/strikethrough/task lists, plus
-// $...$/$$...$$ math via remark-math + rehype-katex). The body arrives already sanitized by the server's
-// /api/render (action links flattened); the track-specific construct is [[...]] wiki links (remarkWikiLink).
+// $...$/$$...$$ math via remark-math + rehype-katex). The body arrives already sanitized by the exporter (action links flattened); the track-specific construct is [[...]] wiki links (remarkWikiLink).
 // KaTeX is loaded lazily (see ./markdown/math), so a note without math never pulls in its bundle; while a
 // math note's first render waits for that chunk, the "$…$" briefly shows as source, then typesets.
 export function MarkdownView(props: MarkdownViewProps) {
@@ -122,7 +116,6 @@ export function MarkdownView(props: MarkdownViewProps) {
 
 function VaultMarkdownView({
   markdown,
-  drawioEditing = null,
   title,
   showTitle = true,
   noteId,
@@ -278,7 +271,6 @@ function VaultMarkdownView({
       <NoteVaultContext.Provider value={vault}>
         <NoteIdentityContext.Provider value={documentIdentity}>
         <IncludesContext.Provider value={includes ?? []}>
-        <DrawioEditingContext.Provider value={drawioEditing}>
         <MarkdownSourceContext.Provider value={markdown}>
           <div ref={markdownRef} className="markdown-view">
             {title && showTitle ? (
@@ -305,7 +297,6 @@ function VaultMarkdownView({
             ) : null}
           </div>
         </MarkdownSourceContext.Provider>
-        </DrawioEditingContext.Provider>
         </IncludesContext.Provider>
         </NoteIdentityContext.Provider>
       </NoteVaultContext.Provider>
@@ -412,17 +403,6 @@ function SelectionCopyPopover({
 function IncludeEmbed({ include }: { include: NoteInclude }) {
   const hostVault = useContext(NoteVaultContext);
   const vault = include.vault ?? hostVault;
-  // A task shown through an include belongs to the note it was written in, so the excerpt's task
-  // context points there: the source note's id and tasks, plus the offset that turns a line of the
-  // excerpt into a line of that file. Without a usable offset (several :lines ranges) or on the
-  // published site the rows stay inert, as they were before.
-  const offset = include.source_line ?? -1;
-  const sourceID =
-    !STATIC_MODE && include.note_id && offset >= 0
-      ? include.vault !== undefined ? String(include.note_id) : qualify(vault, include.note_id)
-      : "";
-  const source = useNoteQuery(sourceID, { enabled: sourceID !== "" });
-  const sourceMatchesExcerpt = source.data?.note.etag === include.etag;
   if (include.error) {
     return <div className="note-include note-include-error">⚠ {include.error}</div>;
   }
@@ -435,20 +415,8 @@ function IncludeEmbed({ include }: { include: NoteInclude }) {
           include.caption
         )}
       </div>
-      {/* Never the host note's board: an excerpt's tasks are the source note's, addressed through
-          its own line offset. */}
-      <TaskBoardContext.Provider
-        value={{
-          noteID: sourceID,
-          tasksRef: {
-            current: {
-              tasks: sourceMatchesExcerpt ? source.data?.note.tasks ?? { items: [] } : { items: [] },
-              etag: sourceMatchesExcerpt ? include.etag ?? "" : "",
-            },
-          },
-          lineOffset: offset,
-        }}
-      >
+      {/* An excerpt must never inherit the host note's board. */}
+      <TaskBoardContext.Provider value={undefined}>
         <MarkdownView markdown={include.lines.join("\n")} kind={include.kind ?? "note"} vault={vault} noteId={String(include.note_id ?? include.title ?? include.caption)} />
       </TaskBoardContext.Provider>
       {(include.bad_options ?? []).map((bad) => (
@@ -555,7 +523,7 @@ const markdownComponents = {
         return <LikeC4Diagram text={text} />;
       }
       if (normalized === "drawio") {
-        return <EditableDrawio text={text} meta={typeof code.data?.meta === "string" ? code.data.meta : ""} />;
+        return <DrawioDiagram text={text} />;
       }
       if (normalized === "mindmap") {
         return <MindmapDiagram text={text} />;
@@ -616,17 +584,6 @@ const markdownComponents = {
 
 // A capability comes only from the current live note's render response. Nested
 // MarkdownView instances reset it, so includes, queries and previews stay inert.
-function EditableDrawio({ text, meta }: { text: string; meta: string }) {
-  if (__TRACK_STATIC__) return <DrawioDiagram text={text} />;
-  const editing = useContext(DrawioEditingContext);
-  const fence = editing?.fences.find((candidate) => meta.split(/\s+/).includes(candidate.id) && candidate.xml.replace(/\r$/gm, "") === text.replace(/\r$/gm, ""));
-  if (!fence) return <DrawioDiagram text={text} />;
-  return <div>
-    {fence ? <div className="mermaid-bar"><button className="drawio-editor-button" type="button" onClick={() => editing?.open(fence)}>Edit draw.io diagram</button></div> : null}
-    <DrawioDiagram text={text} />
-  </div>;
-}
-
 // hastText concatenates the text content of a hast element, dropping the single trailing newline that a
 // fenced code block carries, so the code is shown exactly as written.
 function hastText(node: Element): string {

@@ -208,7 +208,7 @@ func validateTanglePath(candidate, vaultDir, target string) error {
 	switch segments[0] {
 	case ".track":
 		return fmt.Errorf(":tangle %q writes into the vault's .track/ directory", target)
-	case "note", "journal", "template":
+	case "note", "page", "record", "journal", "template":
 		if len(segments) <= 2 {
 			return fmt.Errorf(":tangle %q overwrites a path track manages in %s/", target, segments[0])
 		}

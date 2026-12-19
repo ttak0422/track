@@ -1,7 +1,6 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgendaQuery, useLocalGraphQuery } from "../queries";
-import { isNew } from "../reading";
 import { dateKey } from "./activityDates";
 import { applyListCaps } from "./asideSpace";
 import { GraphCanvas } from "./GraphCanvasLazy";
@@ -275,9 +274,6 @@ export function NoteAside({
                 params={{ noteId: String(backlink.note_id) }}
               >
                 {backlink.title}
-                {isNew(backlink.note_id) ? (
-                  <span className="note-state-badge note-state-new">NEW</span>
-                ) : null}
                 <NoteFlagBadges flags={backlink.flags} />
               </Link>
             ))}
@@ -331,9 +327,6 @@ export function NoteAside({
                       params={{ noteId: String(item.note_id) }}
                     >
                       {item.title}
-                      {isNew(item.note_id) ? (
-                        <span className="note-state-badge note-state-new">NEW</span>
-                      ) : null}
                       <NoteFlagBadges flags={item.flags} />
                     </Link>
                   ))}

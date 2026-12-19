@@ -20,7 +20,7 @@ The CLI layer under `internal/cli` handles argument parsing, command routing, an
 `cmd/track/main.go` is only the process entry point.
 The LSP layer under `internal/track/lsp` handles JSON-RPC, document link requests, definition requests, completion, and open document text.
 `cmd/track-lsp/main.go` is only the LSP process entry point.
-The local web workspace under `internal/track/webui` serves HTTP APIs and a browser UI over the same SQLite index. Its main listener also redirects vault-local static app launches to a second, static-only listener on a separate origin; that listener serves only files under `apps/<name>/` and has no Track API. The workspace is for interactive local exploration, not publication; public output belongs to export/static-site tooling.
+The editor opens ordinary Markdown files. A GUI such as nagi can resolve local images from the buffer path. The [Web reader](web.md) uses the same read-only data bundle for local browsing and external static publication. The CLI also exports standalone HTML.
 
 ## Data Flow
 
@@ -37,9 +37,7 @@ The Lua plugin is intentionally thin:
 - It resolves the `track` and `track-lsp` binaries.
 - It resolves the vault from the user config file or `setup({ vault_dir = ... })`, defaulting to `$HOME/track` when neither is set (ADR 0015); `TRACK_VAULT=<path>` selects the active vault by path, which is how an unregistered vault is addressed (ADR 0061).
 - It registers the `:Track` dispatcher command with subcommands such as `:Track open`, `:Track follow`, and `:Track journal`.
-- It can start the local web workspace through `:Track web`, delegating the server to the Go CLI. The
-  browser opens on whatever note the current buffer holds, since the editor already knows what is
-  being read; a buffer that is not a note in the served vault opens the landing page.
+- Markdown display, wrapping and conceal follow Neovim and its GUI.
 - It starts `track-lsp` for markdown buffers under the vault.
 - It renders resolved `textDocument/documentLink` results as underlined ranges and highlights unresolved `[[...]]` distinctly.
 - It follows links through `textDocument/definition` and completes titles inside `[[` through `textDocument/completion`.
@@ -48,7 +46,7 @@ Persistent behavior should stay in the Go engine unless there is a clear reason 
 
 ## Packaging
 
-Nix builds two artifacts:
+Nix packages the following components.
 
 - `track-cli`: the Go CLI.
 - `track-lsp`: the Go LSP server, installed by the same Go package as `track-cli`.

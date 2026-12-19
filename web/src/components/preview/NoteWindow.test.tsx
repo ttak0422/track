@@ -3,16 +3,11 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { NoteWindow } from "./NoteWindow";
 
-// A note and its sanitized render arrive in two steps. FloatingWindow auto-fits its height to whatever
-// is inside it, so drawing an empty body between the two makes the window shrink and jump back — these
-// tests pin the switch that keeps the spinner up until there is real content to fit to.
-
-const { noteQuery, renderQuery } = vi.hoisted(() => ({ noteQuery: vi.fn(), renderQuery: vi.fn() }));
+const noteQuery = vi.hoisted(() => vi.fn());
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("../../queries", () => ({
   useNoteQuery: () => noteQuery(),
-  useRenderQuery: () => renderQuery(),
 }));
 // Only the loading/body switch is under test, so the window chrome and the Markdown renderer are stubs.
 vi.mock("./FloatingWindow", () => ({
@@ -63,17 +58,15 @@ function show() {
 }
 
 describe("NoteWindow content switch", () => {
-  it("holds the spinner while the render is still in flight", () => {
-    noteQuery.mockReturnValue(noteLoaded("# hi"));
-    renderQuery.mockReturnValue({ data: undefined, isError: false });
+  it("holds the spinner while the note is loading", () => {
+    noteQuery.mockReturnValue({ isPending: true });
     show();
     expect(screen.getByRole("status")).toBeTruthy();
     expect(screen.queryByTestId("body")).toBeNull();
   });
 
-  it("shows the body once the render lands", () => {
+  it("shows the body directly from the exported note", () => {
     noteQuery.mockReturnValue(noteLoaded("# hi"));
-    renderQuery.mockReturnValue({ data: { markdown: "# hi" }, isError: false });
     show();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByTestId("body").textContent).toBe("# hi");
@@ -81,7 +74,6 @@ describe("NoteWindow content switch", () => {
 
   it("passes the note title and keeps the title row out of the popup body", () => {
     noteQuery.mockReturnValue(noteLoaded("# T"));
-    renderQuery.mockReturnValue({ data: { markdown: "# T" }, isError: false });
     show();
     expect(screen.getByTestId("body")).toHaveAttribute("data-title", "T");
     expect(screen.getByTestId("body")).toHaveAttribute("data-show-title", "false");
@@ -89,56 +81,23 @@ describe("NoteWindow content switch", () => {
 
   it("hands the body the note's source path, so a selection in the window offers its copy actions", () => {
     noteQuery.mockReturnValue(noteLoaded("# hi"));
-    renderQuery.mockReturnValue({ data: { markdown: "# hi" }, isError: false });
     show();
     expect(screen.getByTestId("body")).toHaveAttribute("data-copy-path", "notes/t.md");
   });
 
   it("does not wait on an empty note, whose render never runs", () => {
     noteQuery.mockReturnValue(noteLoaded("   "));
-    renderQuery.mockReturnValue({ data: undefined, isError: false });
     show();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByTestId("body")).toBeTruthy();
   });
 
-  it("shows escaped source and explicit recovery when the render fails", () => {
-    noteQuery.mockReturnValue(noteLoaded("# hi"));
-    renderQuery.mockReturnValue({ data: undefined, isError: true });
-    show();
-    expect(screen.queryByRole("status")).toBeNull();
+  it("shows a load error without exposing a previous note", () => {
+    noteQuery.mockReturnValue(noteLoaded("first"));
+    const view = render(<NoteWindow noteID="1" {...controls} />);
+    noteQuery.mockReturnValue({ isError: true, error: new Error("Missing note") });
+    view.rerender(<NoteWindow noteID="2" {...controls} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Missing note");
     expect(screen.queryByTestId("body")).toBeNull();
-    expect(screen.getByText("# hi", { selector: "code" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry preview" })).toBeEnabled();
   });
-});
-
-it("retains the same formatted preview through failed background renders and retry", () => {
-  noteQuery.mockReturnValue(noteLoaded("# hi"));
-  const data = { markdown: "# hi", sourceBody: "# hi" };
-  renderQuery.mockReturnValue({ data, isError: false });
-  const view = render(<NoteWindow noteID="1" {...controls} />);
-  const body = screen.getByTestId("body");
-  renderQuery.mockReturnValue({ data, isError: true, isFetching: false });
-  view.rerender(<NoteWindow noteID="1" {...controls} />);
-  expect(screen.getByTestId("body")).toBe(body);
-  const notice = screen.getByRole("alert");
-  expect(notice).toHaveTextContent(/last rendered preview/);
-  expect(notice.closest(".retained-recovery-anchor")).toBeInTheDocument();
-  expect(view.container.querySelector("pre")).toBeNull();
-  renderQuery.mockReturnValue({ data, isError: true, isFetching: true });
-  view.rerender(<NoteWindow noteID="1" {...controls} />);
-  expect(screen.getByTestId("body")).toBe(body);
-  expect(screen.getByRole("button", { name: "Retrying…" })).toBeDisabled();
-  renderQuery.mockReturnValue({ data, isError: false });
-  view.rerender(<NoteWindow noteID="1" {...controls} />);
-  expect(screen.getByTestId("body")).toBe(body);
-});
-
-it("never retains another source's preview on a render failure", () => {
-  noteQuery.mockReturnValue(noteLoaded("# new note"));
-  renderQuery.mockReturnValue({ data: { markdown: "Old preview", sourceBody: "# old note" }, isError: true });
-  show();
-  expect(screen.queryByTestId("body")).toBeNull();
-  expect(screen.getByText("# new note", { selector: "code" })).toBeInTheDocument();
 });

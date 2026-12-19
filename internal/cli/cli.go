@@ -17,9 +17,6 @@ const Version = "0.1.0"
 
 // Run dispatches a subcommand and returns a process exit code.
 func Run(args []string) int {
-	if len(args) > 0 && args[0] == "__native-read" {
-		return cmdNativeRead(args[1:])
-	}
 	if len(args) > 0 && args[0] == "__backup" {
 		return cmdBackupWorker(args[1:])
 	}
@@ -35,8 +32,8 @@ func Run(args []string) int {
 	if editorErr != nil {
 		return fail("%v", editorErr)
 	}
-	// File-based tangle and Markdown handoff do not consult machine or vault configuration.
-	if (len(args) == 0 || args[0] != "markdown") && (len(args) < 2 || args[0] != "babel" || args[1] != "tangle") {
+	// File-based tangle does not consult machine or vault configuration.
+	if len(args) < 2 || args[0] != "babel" || args[1] != "tangle" {
 		applyPathVault(args)
 	}
 	if len(args) == 0 {
@@ -52,6 +49,8 @@ func Run(args []string) int {
 	case "dump":
 		fmt.Printf("{\n  \"version\": %q,\n  \"entries\": []\n}\n", Version)
 		return 0
+	case "migrate-v1":
+		return cmdMigrateV1(rest)
 	case "init":
 		return cmdInit(rest)
 	case "reindex":
@@ -82,6 +81,8 @@ func Run(args []string) int {
 		return cmdArchive(rest)
 	case "update":
 		return cmdUpdate(rest)
+	case "comment":
+		return cmdComment(rest)
 	case "meta":
 		return cmdMeta(rest)
 	case "toggle":
@@ -126,15 +127,6 @@ func Run(args []string) int {
 		return cmdAgenda(rest)
 	case "graph":
 		return cmdGraph(rest)
-	case "web":
-		// "web" takes an optional subcommand ("stop" stops the server on the given addr); anything
-		// else falls through to the serving command, which refuses extra flags anyway.
-		if len(rest) > 0 && rest[0] == "stop" {
-			return cmdWebStop(rest[1:])
-		}
-		return cmdWeb(rest)
-	case "markdown":
-		return cmdMarkdown(rest)
 	case "vault":
 		return cmdVault(rest)
 	case "template":
@@ -143,6 +135,8 @@ func Run(args []string) int {
 		return cmdBabel(rest)
 	case "export":
 		return cmdExport(rest)
+	case "web":
+		return cmdWeb(rest)
 	case "export-site":
 		return cmdExportSite(rest)
 	case "render":
@@ -180,7 +174,8 @@ Usage:
   track vault list                      list registered vaults, marking the active one (JSON)
   track vault current                   print the active vault's name (empty when unregistered) and path (JSON)
   track vault which <name>              resolve a registered vault name to its path (JSON)
-  track new --title <t> [--id <id>] [--template <s>] [--body <s>] [--tag <s>] [--parent-path P]
+  track migrate-v1 [--records ID,ID] [--out NEW_DIRECTORY]   verify a copy or preview migration without writing
+  track new --title <t> [--kind page|record] [--id <id>] [--template <s>] [--body <s>] [--tag <s>] [--parent-path P]
                                         create a note (fails if the title exists); --body is saved
                                         verbatim, and --parent-path fills a template's {{ parent }}
                                         with that note's title
@@ -201,6 +196,7 @@ Usage:
                                         stamping a [[link]] back to the source and the date (JSON)
   track update (--id N | --title S | --path P) [--body <s>] [--tag <s>] [--clear-tags]
                                         replace body text and/or update tags on an existing note
+  track comment list|add|reply|resolve|reopen|reattach (--id N | --path P) [--expect N] [--thread ID] [--body TEXT] [--start N --end N] [--operation ID]
   track meta (--id N | --title S | --path P) [--description S] [--image assets/F] [--icon S]
              [--set key=value ...] [--unset key ...] [--edit (FILE|-)]
                                         print a note's metadata (incl. its editable YAML document
@@ -240,7 +236,7 @@ Usage:
   track source save --id N --input N:VERSION --method S --settings S --format MIME --at RFC3339 [--run S]
                                         freeze a derived note with pinned inputs; retries reuse its version (JSON)
   track source list --id N              list saved evidence versions, independently of generations (JSON)
-  track asset import <file>             copy a file into the vault's assets/ dir; prints the assets/<file> ref (JSON)
+  track asset import <file>             copy a file into the vault's assets/ dir; prints Markdown ref and metadata vault_ref (JSON)
   track asset dir [--ensure]            print (and optionally create) the vault's assets directory (JSON)
   track rename (--id N | --title S | --path P) --to S
                                         rename a note's title and rewrite its backlinks (JSON)
@@ -306,12 +302,6 @@ Usage:
   track graph (--id N | --path P)       show a local link graph (JSON)
   track graph --orphans                 vault-wide link hygiene in one call: notes with no inbound link,
                                         and titles naming a parent scope no note owns (JSON)
-  track web [--addr 127.0.0.1:8765]      serve the local web workspace
-  track markdown [--addr HOST:PORT] -- FILE
-                                        send a saved Markdown file and its containing folder to the
-                                        read-only viewer; prints a one-use URL (start track web first)
-  track web stop [--addr 127.0.0.1:8765]
-                                        stop the web workspace on this addr (JSON)
   track template new --name <s> [--id N]
                                         create a template (JSON)
   track template open --name <s>         open or create a template (JSON)
@@ -334,12 +324,12 @@ Usage:
                                         write canonical vault files with checksums, outside the vault (JSON)
   track export (--id N | --title S | --path P) [--out F] [--frontmatter] [--exports-default M]
                                         write a note out as Markdown (stdout, or JSON path with --out)
+  track web [--addr 127.0.0.1:8765] [--root N] [--frontend DIR]
+                                        browse this vault locally, read only (Ctrl-C to stop)
   track export-site (--all | --id N ...) [--root N] [--calendar] [--share]
                                         [--base-url URL] [--app NAME ...] [--apps-base-url URL]
-                                        --frontend <dist> --out <dir>
-                                        publish vault notes as a static site (React frontend + JSON
-                                        bundle); --all takes every note, --root defaults to the vault
-                                        config's web.home (JSON)
+                                        [--frontend <dist>] --out <dir>
+                                        publish static HTML; --root defaults to web.home (JSON)
   track render --spec <spec.json> --out <file> [--renderer echarts]
                                         render a View Spec chart, or a composed article (a spec with
                                         "blocks"), to an HTML file (JSON path);

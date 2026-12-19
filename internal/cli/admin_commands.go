@@ -11,7 +11,6 @@ import (
 	"github.com/ttak0422/track/internal/track/doctor"
 	"github.com/ttak0422/track/internal/track/index"
 	"github.com/ttak0422/track/internal/track/store"
-	"github.com/ttak0422/track/internal/track/webui"
 )
 
 // cmdInit creates the vault directory skeleton (note/journal trees with their assets subdirectories,
@@ -25,6 +24,9 @@ func cmdInit(args []string) int {
 	cfg, err := config.Load()
 	if err != nil {
 		return fail("%v", err)
+	}
+	if _, err := os.Lstat(cfg.NoteDir()); os.IsNotExist(err) {
+		cfg.SplitDocuments = true
 	}
 	created, err := cfg.EnsureVaultSkeleton()
 	if err != nil {
@@ -299,67 +301,4 @@ func cmdRefreshAll(args []string) int {
 	rep["took_ms"] = time.Since(start).Milliseconds()
 	delete(rep, "ok") // the single-vault contract has no top-level ok; doctor.ok carries it
 	return emit(rep)
-}
-
-func cmdWeb(args []string) int {
-	fs := flag.NewFlagSet("web", flag.ContinueOnError)
-	addr := fs.String("addr", "127.0.0.1:8765", "listen address")
-	canonicalReadOnly := fs.Bool("canonical-read-only", false, "serve canonical vault content without modifying it")
-	readOnlyCacheRoot := fs.String("read-only-cache-root", "", "required existing private absolute cache root for canonical-read-only")
-	if code, ok := parseArgs(fs, args); !ok {
-		return code
-	}
-
-	if *canonicalReadOnly != (*readOnlyCacheRoot != "") {
-		return fail("web: --canonical-read-only and --read-only-cache-root must be supplied together")
-	}
-
-	ctx, cancel, err := webServerContext()
-	if err != nil {
-		return fail("web: %v", err)
-	}
-	defer cancel()
-
-	lease := func(cfg *config.Config) (func(), error) { return webui.AcquireWebPID(cfg, *addr) }
-	var bootstrap *webui.Bootstrap
-	if *canonicalReadOnly {
-		bootstrap, err = webui.NewCanonicalReadOnlyBootstrap(ctx, *readOnlyCacheRoot, lease)
-		if err != nil {
-			return fail("web: %v", err)
-		}
-	} else {
-		bootstrap = webui.NewBootstrap(ctx, lease)
-	}
-
-	fmt.Fprintf(os.Stderr, "track web: http://%s\n", *addr)
-	readyToken := os.Getenv(desktopReadyTokenEnv)
-	onReady := func() {
-		if readyToken != "" {
-			fmt.Fprintf(os.Stderr, "TRACK_DESKTOP_READY:%s\n", readyToken)
-		}
-	}
-	if err := webui.ServeBootstrapWithLifecycle(ctx, bootstrap, *addr, onReady); err != nil {
-		return fail("web: %v", err)
-	}
-	return 0
-}
-
-func cmdWebStop(args []string) int {
-	fs := flag.NewFlagSet("web stop", flag.ContinueOnError)
-	addr := fs.String("addr", "127.0.0.1:8765", "listen address")
-	if code, ok := parseArgs(fs, args); !ok {
-		return code
-	}
-
-	cfg, s, err := open()
-	if err != nil {
-		return fail("%v", err)
-	}
-	defer s.Close()
-
-	stopped, err := webui.StopWeb(cfg, *addr)
-	if err != nil {
-		return fail("web stop: %v", err)
-	}
-	return emit(map[string]any{"stopped": stopped})
 }

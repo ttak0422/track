@@ -56,7 +56,7 @@ describe("TabBar", () => {
     expect(screen.getByRole("listitem")).toHaveClass("active");
     expect(screen.getByRole("list")).toBe(row);
     fireEvent.click(screen.getByRole("button", { name: "Close Untitled" }));
-    expect(routerMock.navigate).toHaveBeenLastCalledWith({ to: "/", ignoreBlocker: true });
+    expect(routerMock.navigate).toHaveBeenLastCalledWith({ to: "/empty", ignoreBlocker: true });
     routerMock.pathname = "/";
     view.rerender(strip());
     expect(screen.getByRole("list")).toBe(row);

@@ -201,7 +201,7 @@ func formatSidecar(src []byte) string {
 // vaultMarkdownFiles lists the markdown note and journal files under the vault.
 func vaultMarkdownFiles(cfg *config.Config) ([]string, error) {
 	var files []string
-	for _, dir := range []string{cfg.NoteDir(), cfg.JournalDir()} {
+	for _, dir := range cfg.ContentDirs() {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			if os.IsNotExist(err) {

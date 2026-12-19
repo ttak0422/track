@@ -1,41 +1,24 @@
 # Go build output
 /bin/
 /build/
-/desktop/.build/
 
-# Legacy SwiftUI build output can remain in existing checkouts.
+# Ignore generated output left behind when upgrading an existing checkout.
+/desktop/.build/
+node_modules/
+/web/dist*/
+/web/*.tsbuildinfo
+/internal/track/webui/dist/
 /native/.build/
 
 # Go coverage profile (CI writes it; reproduce with the command in .github/workflows/ci.yml)
 /coverage.out
 /coverage-func.txt
 
-# Web frontend
-node_modules/
-web/dist/
-web/dist-static/
-web/dist-server/
-web/*.tsbuildinfo
-
 # Local static-site preview (make site)
 /_site/
 
 # The help vault's index cache, kept out of the developer's own cache dir (make site)
 /.site-cache/
-
-# make site-dev artifact (export-site's throwaway stub frontend; the data is served from _site by a dev middleware)
-/.site-stub/
-
-# Lighthouse reports (make lighthouse / lhci)
-/.lighthouseci/
-
-# Design-candidate screenshots (make design-shots)
-/_design-shots/
-
-# Embedded web UI build output (only the placeholder index.html is tracked;
-# the real assets are produced by the web build and copied in before embedding).
-/internal/track/webui/dist/*
-!/internal/track/webui/dist/index.html
 
 # Nix
 /result

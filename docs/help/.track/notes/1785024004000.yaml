@@ -2,6 +2,6 @@ version: 8
 title: Home dashboard
 created: '2026-07-26'
 props:
-  up: '[[Web workspace]]'
+  up: '[[Markdown in nagi]]'
 icon: 🏠
 slug: 6Xgzgy44LKYysmaRlzVScf

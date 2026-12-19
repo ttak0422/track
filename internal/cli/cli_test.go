@@ -259,7 +259,7 @@ func TestDefaultsToHomeTrackVault(t *testing.T) {
 		t.Fatalf("output is not JSON: %q", out)
 	}
 	path, _ := decoded["path"].(string)
-	if !strings.HasSuffix(path, filepath.Join("track", "note", "100.md")) {
+	if !strings.HasSuffix(path, filepath.Join("track", "page", "100.md")) {
 		t.Fatalf("note should be created under the default $HOME/track vault, got %q", path)
 	}
 }
@@ -1907,7 +1907,7 @@ func TestInitScaffoldsVault(t *testing.T) {
 		t.Fatalf("init failed: %v", res)
 	}
 	for _, rel := range []string{
-		"note", "journal", "assets",
+		"page", "record", "journal", "assets",
 		"template", filepath.Join(".track", "notes"),
 	} {
 		if info, err := os.Stat(filepath.Join(vault, rel)); err != nil || !info.IsDir() {
@@ -2002,6 +2002,21 @@ func TestExistingDirectoryIsAVaultOnlyWhenMarkedOrEmpty(t *testing.T) {
 	})
 }
 
+func TestAssetImportDocumentLayout(t *testing.T) {
+	vault := t.TempDir()
+	if err := os.Mkdir(filepath.Join(vault, "page"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "cover.png")
+	if err := os.WriteFile(src, []byte("image"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	res, code := runIn(t, vault, "asset", "import", src)
+	if code != 0 || res["ref"] != "../assets/cover.png" || res["vault_ref"] != "assets/cover.png" {
+		t.Fatal(res)
+	}
+}
+
 func TestAssetImportAndDir(t *testing.T) {
 	vault := t.TempDir()
 	src := filepath.Join(t.TempDir(), "Cover Image.png")
@@ -2013,7 +2028,7 @@ func TestAssetImportAndDir(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("asset import failed: %v", res)
 	}
-	if res["ref"] != "assets/Cover-Image.png" {
+	if res["ref"] != "../assets/Cover-Image.png" || res["vault_ref"] != "assets/Cover-Image.png" {
 		t.Fatalf("unexpected ref: %v", res)
 	}
 	stored := filepath.Join(vault, "assets", "Cover-Image.png")

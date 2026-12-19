@@ -78,15 +78,7 @@ describe("DayView", () => {
     expect(openJournal).not.toHaveBeenCalled();
   });
 
-  it("opens (creating if needed) the day's journal from the header", async () => {
-    openJournal.mockResolvedValue({ note_id: 20260703, created: true });
-    const { getByText } = render(<DayView date="2026-07-03" />);
 
-    fireEvent.click(getByText("Journal"));
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/notes/$noteId", params: { noteId: "20260703" } }));
-    // "" is the working vault's default: the launch vault, with no switcher choice made.
-    expect(openJournal).toHaveBeenCalledWith("2026-07-03", "");
-  });
 
   it("lists the tasks planned for the day, marked by which date put them there", () => {
     tasksQuery.current = {
@@ -110,31 +102,7 @@ describe("DayView", () => {
     expect(getByText(/Invalid date/)).toBeTruthy();
   });
 
-  it("filters day agenda sections while preserving activity and historical tasks", () => {
-    tasksQuery.current = { data: { tasks: [{ note_id: "plan", title: "Plan", line: 1, state: "DONE", done: true, text: "Finished work", due: "2026-07-03" }] } };
-    const { getByRole, getByText, queryByRole } = render(<DayView date="2026-07-03" />);
-    const controls = within(getByRole("group", { name: "Agenda contents" }));
-    fireEvent.click(controls.getByRole("button", { name: "Tasks" }));
-    expect(getByText("Day appointment fixture")).not.toBeVisible();
-    expect(getByRole("link", { name: /Finished work/ })).toBeVisible();
-    expect(getByRole("link", { name: "Alpha" })).toBeVisible();
-    expect(getByRole("button", { name: "Journal" })).toBeVisible();
-    fireEvent.click(controls.getByRole("button", { name: "Events" }));
-    expect(queryByRole("link", { name: /Finished work/ })).toBeNull();
-    expect(getByText("Day appointment fixture")).toBeVisible();
-    expect(openJournal).not.toHaveBeenCalled();
-  });
 
-  it("distinguishes loading, failed, and empty task data in task focus", () => {
-    tasksQuery.current = { isPending: true };
-    const { getByRole, getByText, rerender } = render(<DayView date="2026-07-03" />);
-    fireEvent.click(within(getByRole("group", { name: "Agenda contents" })).getByRole("button", { name: "Tasks" }));
-    expect(getByRole("status")).toHaveTextContent("Loading tasks...");
-    tasksQuery.current = { isError: true, error: new Error("Task source unavailable") };
-    rerender(<DayView date="2026-07-03" />);
-    expect(getByRole("alert")).toHaveTextContent("Could not load tasks: Task source unavailable");
-    tasksQuery.current = { data: { tasks: [] } };
-    rerender(<DayView date="2026-07-03" />);
-    expect(getByText("No dated tasks on this day.")).toBeVisible();
-  });
+
+
 });

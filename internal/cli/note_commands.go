@@ -21,6 +21,7 @@ import (
 
 func cmdNew(args []string) int {
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
+	document := fs.String("kind", "page", "document kind: page or record")
 	title := fs.String("title", "", "note title stored in metadata and used as a link keyword")
 	id := fs.Int64("id", 0, "note id; defaults to current Unix second * 1000 plus a same-second sequence")
 	template := fs.String("template", "", "template name or path")
@@ -58,7 +59,10 @@ func cmdNew(args []string) int {
 		}
 	}
 
-	res, err := createTitledNote(cfg, s, noteID, t, *template, body, dedupTags(tags), parentTitleFromPath(cfg, *parentPath))
+	if *document != "page" && *document != "record" {
+		return fail("--kind must be page or record")
+	}
+	res, err := createDocument(cfg, s, noteID, t, *template, body, dedupTags(tags), parentTitleFromPath(cfg, *parentPath), *document)
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -151,6 +155,9 @@ func parentTitleFromPath(cfg *config.Config, path string) string {
 // extraBody is written as the note body without injecting a title heading; it is mutually exclusive
 // with template (callers enforce that). tags are stored on the sidecar metadata.
 func createTitledNote(cfg *config.Config, s *store.Store, noteID int64, title string, template string, extraBody string, tags []string, parent string) (map[string]any, error) {
+	return createDocument(cfg, s, noteID, title, template, extraBody, tags, parent, "page")
+}
+func createDocument(cfg *config.Config, s *store.Store, noteID int64, title string, template string, extraBody string, tags []string, parent, kind string) (map[string]any, error) {
 	if _, err := index.New(cfg, s).FullStrict(); err != nil {
 		return nil, err
 	}
@@ -165,6 +172,12 @@ func createTitledNote(cfg *config.Config, s *store.Store, noteID int64, title st
 	path := cfg.NotePath(noteID)
 	if _, err := os.Stat(path); err == nil {
 		return nil, fmt.Errorf("note already exists: %s", path)
+	}
+	if kind == "record" {
+		if !cfg.SplitDocuments {
+			return nil, fmt.Errorf("initialize a new vault or run track migrate-v1 before creating records")
+		}
+		path = cfg.RecordPath(noteID)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("create note dir: %v", err)
@@ -190,9 +203,10 @@ func createTitledNote(cfg *config.Config, s *store.Store, noteID int64, title st
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		return nil, fmt.Errorf("write note: %v", err)
 	}
+	meta := note.Metadata{Title: title, Tags: tags, Created: time.Now().Format(cfg.DateFormat)}
 	if err := note.WriteMetadata(
 		cfg.MetadataPath(noteID),
-		note.Metadata{Title: title, Tags: tags, Created: time.Now().Format(cfg.DateFormat)},
+		meta,
 	); err != nil {
 		return nil, fmt.Errorf("write metadata: %v", err)
 	}

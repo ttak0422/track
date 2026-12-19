@@ -78,7 +78,6 @@ M.defaults = {
    goda_bin = "track-goda",
    -- Vault directory; link highlighting only attaches to files here.
    vault_dir = default_vault(),
-   -- Address used by `:Track web` and `:Track webStop` without an active launcher job.
    web_addr = "127.0.0.1:8765",
    -- Note file extensions (without dot).
    extensions = { "md" },
@@ -93,7 +92,7 @@ M.defaults = {
    -- Raising conceallevel for links also lets Neovim's bundled treesitter markdown query conceal
    -- code-fence delimiters (```lua disappears). When true, track reveals those fences again.
    reveal_code_fences = true,
-   -- Task-notation decoration (the "Tasks" help note), mirroring the web workspace's inline rendering:
+   -- Task-notation decoration (the "Tasks" help note):
    -- on a task line, bracket tokens conceal down to chips ("[#A]" → "#A", "[sched:d]" → "▷ d",
    -- "[due:d]" → "! d", "[done:d]" → "✓ d", cookies lose their brackets) and a done-family line is
    -- struck through (TrackTaskDone). Concealing follows the conceal option above; the cursor line

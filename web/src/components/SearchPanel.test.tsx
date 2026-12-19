@@ -127,7 +127,7 @@ describe("SearchPanel groups", () => {
     // rides each title (nothing was ever opened in this test's fresh storage), so titles are matched
     // by prefix.
     const shown = [...container.querySelectorAll("a")].map((link) => link.textContent);
-    expect(shown).toEqual(["TitledNEW", "BodiedNEW", "NamedNEW"]);
+    expect(shown).toEqual(["Titled", "Bodied", "Named"]);
   });
 
   // The query is shared state, so a search that stayed set kept its hits on screen behind the host

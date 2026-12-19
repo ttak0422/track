@@ -1,31 +1,23 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
+useEffect,
+useRef,
+useState,
+type CSSProperties,
+type PointerEvent as ReactPointerEvent,
+type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { openJournal } from "../api";
 import { keys } from "../keys";
-import { editorModes, useNoteControls } from "../noteControls";
 import { useSiteQuery } from "../queries";
 import { useVaultScope } from "../vaultScope";
-import { STATIC_MODE } from "../runtime";
 import { themeModes, useThemeMode } from "../themeState";
 import { BrandMark } from "./Logo";
 import {
-  IconAffiliate,
-  IconCalendar,
-  IconChecklist,
-  IconFileText,
-  IconHistory,
-  IconNotebook,
-  IconSearch,
-  IconSettings,
-  RailIcon,
+IconAffiliate,
+IconCalendar, IconHistory, IconSearch,
+IconSettings,
+RailIcon
 } from "./icons";
 import { SearchPanel } from "./SearchPanel";
 import { railAnchor } from "./railAnchor";
@@ -42,7 +34,7 @@ const EDGE = 12;
 const FAN_RADIUS = 108;
 const FAN_BUTTON = 44;
 
-type Popup = "search" | "history" | "settings" | "note" | null;
+type Popup = "search" | "history" | "settings" | null;
 
 interface FanAction {
   key: string;
@@ -60,10 +52,6 @@ export function MobileDock() {
   // cannot attribute (bare ids stay visible under any scope).
   const history = recentsForScope(recent, scope);
   const [theme, setTheme] = useThemeMode();
-  // The open note's own controls. They live in the rail on a desk, and the rail is what the mark
-  // replaced here, so the phone reaches them through the fan instead — the note group appears in it
-  // for exactly as long as a note is open, the way the rail's does.
-  const { mode, setMode, follow, setFollow, actions: noteActions } = useNoteControls();
   const fabRef = useRef<HTMLButtonElement>(null);
   // The mark's position, as a fixed left/top pair. null means "the corner it starts in" — the mark is
   // left to the stylesheet's own right/bottom offsets there, so an untouched mark follows the window
@@ -156,43 +144,11 @@ export function MobileDock() {
     };
   }, [open, popup]);
 
-  async function openTodayJournal() {
-    const now = new Date();
-    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-      now.getDate(),
-    ).padStart(2, "0")}`;
-    try {
-      const { note_id } = await openJournal(date, scope);
-      navigate({ to: "/notes/$noteId", params: { noteId: String(note_id) } });
-    } catch {
-      // A failed open simply leaves the user on the current view.
-    }
-  }
-
-  const showCalendar = !STATIC_MODE || site.data?.calendar === true;
+  const showCalendar = site.data?.calendar === true;
 
   // The fan's actions, mirroring the dock they replaced: the view switches, the search and history
-  // popups, and settings. Live-only surfaces (journal, tasks) stay live-only here.
+  // popups, and settings.
   const actions: FanAction[] = [];
-  if (noteActions) {
-    actions.push({
-      key: "note",
-      label: "This note",
-      icon: <RailIcon Icon={IconFileText} />,
-      run: () => openPopup("note"),
-    });
-  }
-  if (!STATIC_MODE) {
-    actions.push({
-      key: "journal",
-      label: "Today's journal",
-      icon: <RailIcon Icon={IconNotebook} />,
-      run: () => {
-        setOpen(false);
-        void openTodayJournal();
-      },
-    });
-  }
   actions.push(
     {
       key: "search",
@@ -215,26 +171,6 @@ export function MobileDock() {
       run: () => {
         setOpen(false);
         void navigate({ to: "/calendar" });
-      },
-    });
-  }
-  if (!STATIC_MODE) {
-    actions.push({
-      key: "markdown",
-      label: "Markdown viewer",
-      icon: <RailIcon Icon={IconFileText} />,
-      run: () => {
-        setOpen(false);
-        void navigate({ to: "/markdown", search: {} });
-      },
-    });
-    actions.push({
-      key: "tasks",
-      label: "Tasks",
-      icon: <RailIcon Icon={IconChecklist} />,
-      run: () => {
-        setOpen(false);
-        void navigate({ to: "/tasks" });
       },
     });
   }
@@ -332,55 +268,6 @@ export function MobileDock() {
             document.body,
           )
         : null}
-      {popup === "note" && noteActions && typeof document !== "undefined"
-        ? createPortal(
-            // The rail's note group as one panel: the follow toggle, the display mode, and the two
-            // dialogs. The copy actions stay off it — a phone's own selection copies text, and the
-            // panel is worth more as the four controls that have nowhere else to go.
-            <div className="menu-panel note-menu-panel" style={railAnchor(fabRef.current)}>
-              <h2 className="rail-panel-title">This note</h2>
-              <button
-                type="button"
-                aria-pressed={follow}
-                onClick={() => setFollow(!follow)}
-              >
-                Follow the editor: {follow ? "On" : "Off"}
-              </button>
-              <div className="theme-switch" role="group" aria-label="Display mode">
-                {editorModes.map((each) => (
-                  <button
-                    aria-pressed={mode === each}
-                    key={each}
-                    type="button"
-                    onClick={() => setMode(each)}
-                  >
-                    {each[0].toUpperCase() + each.slice(1)}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setPopup(null);
-                  noteActions.onMeta();
-                }}
-              >
-                Meta…
-              </button>
-              <button
-                type="button"
-                className="danger-item"
-                onClick={() => {
-                  setPopup(null);
-                  noteActions.onDelete();
-                }}
-              >
-                Delete…
-              </button>
-            </div>,
-            document.body,
-          )
-        : null}
       {popup === "settings" && typeof document !== "undefined"
         ? createPortal(
             <div className="menu-panel note-menu-panel mobile-settings" style={railAnchor(fabRef.current)}>
@@ -462,9 +349,3 @@ function clampToWindow(p: { x: number; y: number }): { x: number; y: number } {
     y: clamp(p.y, EDGE, window.innerHeight - FAB_SIZE - EDGE),
   };
 }
-
-
-
-
-
-

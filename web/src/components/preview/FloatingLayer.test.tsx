@@ -21,7 +21,6 @@ vi.mock("../../queries", () => ({
     isPending: false,
     isError: false,
   }),
-  useRenderQuery: () => ({ data: { markdown: "" } }),
 }));
 vi.mock("../markdown/clipboard", () => ({ copyText: vi.fn(() => Promise.resolve(true)) }));
 // The note body itself is not under test here; a stub keeps the renderer out of the way.

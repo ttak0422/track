@@ -24,7 +24,7 @@ describe("ExternalLink static app launches", () => {
     const link = getByRole("link", { name: "dashboard" });
     expect(link).toHaveAttribute(
       "href",
-      "/apps/dashboard/?tab=weekly&vault=app&__track_vault=work#tasks",
+      "/apps/dashboard/?tab=weekly&vault=app#tasks",
     );
     expect(link).not.toHaveAttribute("target");
   });

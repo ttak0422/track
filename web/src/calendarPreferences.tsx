@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { browserSupportsTimeZone } from "./calendarEvents";
 import { deviceTimeZone } from "./calendarDates";
 import timeZoneNames from "./calendarTimeZones.txt?raw";
 import { STATIC_MODE } from "./runtime";
@@ -59,4 +58,8 @@ export function CalendarPreferencesProvider({ children }: { children: ReactNode 
 
 export function useCalendarPreferences() {
   return useContext(CalendarPreferencesContext) ?? { settings: defaults, zone: deviceTimeZone(), warning: "", save: () => "Calendar settings are unavailable." };
+}
+export function browserSupportsTimeZone(zone: string): boolean {
+  try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; }
+  catch { return false; }
 }

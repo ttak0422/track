@@ -15,12 +15,12 @@ var inlineTagRe = regexp.MustCompile(`(?:^|[^A-Za-z0-9_#])#([A-Za-z_][A-Za-z0-9_
 
 // InlineTags scans a note body for hierarchical #tags outside fenced code blocks and inline code
 // spans, returning them in first-seen order with duplicates dropped. It is the body half of
-// CollectTags, mirroring how InlineFields is the body half of CollectProps: the same scanProse
+// CollectTags, mirroring how InlineFields is the body half of CollectProps: the same ScanProse
 // fence walk gates every scan, and inline code is masked before matching.
 func InlineTags(body string) []string {
 	var out []string
 	seen := map[string]bool{}
-	scanProse(body, func(line string, _ int) {
+	ScanProse(body, func(line string, _ int) {
 		// Mask `inline code` first, same as InlineFields, so a documented "#tag" example in a code
 		// span never becomes data.
 		line = codeSpanRe.ReplaceAllString(line, "``")

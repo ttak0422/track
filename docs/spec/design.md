@@ -1,3 +1,5 @@
+> Apply the reader styles to local and published pages. Editing controls are historical. See [ADR 0088](../adr/0088-markdown-in-neovim.md).
+
 # Web Design Master
 
 The reference for styling web UI (`web/src/styles.css`). When adding or

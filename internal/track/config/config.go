@@ -31,7 +31,8 @@ const IndexSchemaVersion = 11
 func indexDBName() string { return fmt.Sprintf("index-v%d.db", IndexSchemaVersion) }
 
 type Config struct {
-	Provisional bool
+	SplitDocuments bool // page/ and record/ share the note ID and title namespace
+	Provisional    bool
 
 	// LinkFormat opts this source vault into explicit ID body links. Empty/title is legacy.
 	LinkFormat        string
@@ -43,12 +44,6 @@ type Config struct {
 	// BabelLanguages maps a source-block language to the command that runs it. lua and viml ship as
 	// samples; TRACK_BABEL_<LANG> overrides or adds languages (value is "command arg arg...").
 	BabelLanguages map[string]babel.Executor
-	// WebTheme is the default theme the web UI boots with ("system", "light", or "dark"); empty means
-	// "system". A user's in-browser choice is still stored client-side and overrides this default.
-	WebTheme string
-	// WebColorsPath is the resolved path to an optional palette file overriding the web UI's themeable
-	// CSS colors. Empty means use the built-in palette. The file is read by the web layer, not here.
-	WebColorsPath string
 	// VaultDirDisplay is the configured vault path made absolute but with symlinks left intact, for
 	// user-facing output (e.g. a copy-path action). VaultDir resolves symlinks for a stable cache key;
 	// this keeps the friendlier path the user configured.
@@ -69,9 +64,7 @@ type Config struct {
 	// written without anyone asking for them.
 	JournalOff bool
 	GenOff     bool
-	// WebHome names the note (by title or numeric id) that the web workspace opens as its landing view
-	// instead of the search hero. Empty keeps the search home. A dashboard note (one with ```dashboard
-	// widget blocks) is the intended target. Resolved to a note id by the web layer, not here.
+	// WebHome is the default landing note for static exports.
 	WebHome string
 	// WebIcon is the site icon image, as a path relative to the vault root (e.g. "assets/logo.png").
 	// The static-site exporter publishes it as the site's brand mark and favicon; empty keeps the
@@ -179,17 +172,15 @@ type vaultFileConfig struct {
 	Icons             iconsFileConfig     `yaml:"icons"`
 }
 
-// machineWebConfig is the machine config's `web:` block: how the web UI looks on this machine. The
-// colorscheme is kept out of the config file itself: colors_path points to a separate palette file
-// (see webui.LoadPalette) so the palette can be edited and shared independently of the main config.
+// Accept retired appearance keys so strict decoding still opens existing machine configs.
 type machineWebConfig struct {
 	Theme      string `yaml:"theme"`
 	ColorsPath string `yaml:"colors_path"`
 }
 
-// vaultWebConfig is the vault config's `web:` block: what the workspace shows for this vault.
+// vaultWebConfig is the vault config's `web:` block: static publication settings.
 type vaultWebConfig struct {
-	// Home names the landing note (title or numeric id) the workspace opens instead of the search hero.
+	// Home names the landing note (title or numeric id) for export-site.
 	Home string `yaml:"home"`
 	// Icon is the site icon image, as a path relative to the vault root (see Config.WebIcon).
 	Icon string `yaml:"icon"`
@@ -202,9 +193,11 @@ type iconsFileConfig struct {
 }
 
 const (
-	KindNote     = "note"
-	KindJournal  = "journal"
-	KindTemplate = "template"
+	KindNote      = "note"
+	PageDirName   = "page"
+	RecordDirName = "record"
+	KindJournal   = "journal"
+	KindTemplate  = "template"
 )
 
 // AssetsDirName is the single top-level vault directory that holds media/attachments for every note
@@ -347,31 +340,37 @@ func loadPolicy(fixedVault string, audit bool) (*Config, error) {
 	if !audit && activeName == "" {
 		activeName = namesByPath[displayVault]
 	}
+	split := HasDocumentLayout(vault)
+	if split {
+		if _, err := vaultfile.Stat(filepath.Join(vault, KindNote)); err == nil {
+			return nil, fmt.Errorf("mixed note/ and page/ or record/ layout in %s", vault)
+		}
+	}
 	return &Config{
 		Provisional:       !audit,
 		LinkFormat:        vc.LinkFormat,
 		VaultDir:          vault,
+		SplitDocuments:    split,
 		DBPath:            db,
 		Extensions:        extensions,
 		DateFormat:        dateFormat,
 		JournalDateFormat: journalDateFormat,
 		BabelLanguages:    loadBabelLanguages(),
-		WebTheme:          normalizeWebTheme(mc.Web.Theme),
-		WebColorsPath:     resolveColorsPath(mc.Web.ColorsPath),
-		VaultDirDisplay:   displayVault,
-		DefaultTemplate:   defaultTemplate,
-		JournalTemplate:   journalTemplate,
-		GenKeep:           genKeep,
-		JournalOff:        vc.Journal != nil && !*vc.Journal,
-		GenOff:            vc.Gen != nil && !*vc.Gen,
-		WebHome:           strings.TrimSpace(vc.Web.Home),
-		WebIcon:           strings.TrimSpace(vc.Web.Icon),
-		Icons:             IconMap{Tags: vc.Icons.Tags, Kinds: vc.Icons.Kinds},
-		Properties:        vc.Properties,
-		Queries:           vc.Queries,
-		CaptureInbox:      captureInbox,
-		ArchiveNote:       archiveNote,
-		Vaults:            registry,
+
+		VaultDirDisplay: displayVault,
+		DefaultTemplate: defaultTemplate,
+		JournalTemplate: journalTemplate,
+		GenKeep:         genKeep,
+		JournalOff:      vc.Journal != nil && !*vc.Journal,
+		GenOff:          vc.Gen != nil && !*vc.Gen,
+		WebHome:         strings.TrimSpace(vc.Web.Home),
+		WebIcon:         strings.TrimSpace(vc.Web.Icon),
+		Icons:           IconMap{Tags: vc.Icons.Tags, Kinds: vc.Icons.Kinds},
+		Properties:      vc.Properties,
+		Queries:         vc.Queries,
+		CaptureInbox:    captureInbox,
+		ArchiveNote:     archiveNote,
+		Vaults:          registry,
 		// The registry is already indexed by canonical path (that is how it refuses two names for one
 		// vault), so this vault's name is a lookup on the path it resolved to — including under LoadAt,
 		// where the Config represents whichever vault was named rather than the configured one.
@@ -635,28 +634,6 @@ func (c *Config) ArchiveNoteTitle(now time.Time) string {
 	return archiveYear.ReplaceAllString(c.ArchiveNote, strconv.Itoa(now.Year()))
 }
 
-// resolveColorsPath expands and absolutizes an optional palette path; empty stays empty.
-func resolveColorsPath(path string) string {
-	if strings.TrimSpace(path) == "" {
-		return ""
-	}
-	if abs, err := filepath.Abs(expandHome(path)); err == nil {
-		return abs
-	}
-	return expandHome(path)
-}
-
-// normalizeWebTheme keeps only the recognized theme values; anything else (including empty) becomes
-// "system", so a stray config value can never inject an unexpected attribute into the served page.
-func normalizeWebTheme(theme string) string {
-	switch theme {
-	case "light", "dark", "system":
-		return theme
-	default:
-		return "system"
-	}
-}
-
 // ConfigPath returns the fixed machine config path, or TRACK_CONFIG when set for tests and one-off runs.
 func ConfigPath() string {
 	if path := os.Getenv("TRACK_CONFIG"); path != "" {
@@ -830,11 +807,42 @@ func (c *Config) PrimaryExt() string {
 
 // NotePath returns the absolute path for a note with the given id.
 func (c *Config) NotePath(id int64) string {
+	if c.SplitDocuments {
+		record := c.RecordPath(id)
+		if _, err := vaultfile.Stat(record); !os.IsNotExist(err) {
+			return record
+		}
+	}
 	return filepath.Join(c.NoteDir(), strconv.FormatInt(id, 10)+c.PrimaryExt())
+}
+
+func HasDocumentLayout(root string) bool {
+	for _, dir := range []string{PageDirName, RecordDirName} {
+		if info, err := vaultfile.Stat(filepath.Join(root, dir)); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Config) RecordDir() string { return filepath.Join(c.VaultDir, RecordDirName) }
+func (c *Config) RecordPath(id int64) string {
+	return filepath.Join(c.RecordDir(), strconv.FormatInt(id, 10)+c.PrimaryExt())
+}
+
+func (c *Config) ContentDirs() []string {
+	dirs := []string{c.NoteDir(), c.JournalDir()}
+	if c.SplitDocuments {
+		dirs = append(dirs, c.RecordDir())
+	}
+	return dirs
 }
 
 // NoteDir returns the directory used for regular notes.
 func (c *Config) NoteDir() string {
+	if c.SplitDocuments {
+		return filepath.Join(c.VaultDir, PageDirName)
+	}
 	return filepath.Join(c.VaultDir, KindNote)
 }
 
@@ -868,14 +876,7 @@ func (c *Config) AssetsDir() string {
 // the shared assets directory, the template directory, the canonical-data directory, and the sidecar
 // metadata directory.
 func (c *Config) VaultSkeleton() []string {
-	return []string{
-		c.NoteDir(),
-		c.JournalDir(),
-		c.AssetsDir(),
-		c.TemplateDir(),
-		c.DataDir(),
-		c.MetadataDir(),
-	}
+	return append(c.ContentDirs(), c.AssetsDir(), c.TemplateDir(), c.DataDir(), c.MetadataDir())
 }
 
 // EnsureVaultSkeleton creates any missing directories of the vault layout and returns the ones it
@@ -947,7 +948,10 @@ func (c *Config) KindFromPath(path string) (string, bool) {
 	}
 	name := parts[1]
 	switch parts[0] {
-	case KindNote:
+	case KindNote, PageDirName, RecordDirName:
+		if (parts[0] != KindNote) != c.SplitDocuments {
+			return "", false
+		}
 		stem := strings.TrimSuffix(name, c.PrimaryExt())
 		if filepath.Ext(name) == c.PrimaryExt() && isNumericID(stem) {
 			return KindNote, true

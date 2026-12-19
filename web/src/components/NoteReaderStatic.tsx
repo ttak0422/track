@@ -1,4 +1,3 @@
-import { RenderFailure } from "./RenderFailure";
 import { MarkdownView } from "./MarkdownView";
 import { LineHint } from "./LineHint";
 import { TaskBoardContext } from "./markdown/context";
@@ -11,22 +10,18 @@ import {
   journalDateFromNote,
   useScrollToHash,
 } from "./noteShared";
-import { useNoteQuery, useRenderQuery, useSiteQuery } from "../queries";
+import { useNoteQuery, useSiteQuery } from "../queries";
 import { useTabs } from "./tabs/tabsStore";
 import { useEffect } from "react";
 import type { NoteID } from "../types";
 import { ShareActions } from "./ShareActions";
 
-// NoteReaderStatic is the published site's read-only note view: the title, tags, rendered body, and
-// backlinks/on-this-day — no editor, save/delete, follow, or dirty tracking. NoteReader picks it over
-// the live editor behind __TRACK_STATIC__, so the editor and its dependencies are tree-shaken from the
-// static bundle.
+// Local and published pages share a single read-only view.
 export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
   const noteQuery = useNoteQuery(noteID);
   const siteQuery = useSiteQuery();
   const { setTitle: setTabTitle } = useTabs();
   const note = noteQuery.data?.note;
-  const rendered = useRenderQuery(note?.body ?? "");
 
   // Keep the tab strip's label in sync once the note resolves.
   const noteTitle = note?.title;
@@ -36,9 +31,7 @@ export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
 
   // A [[Note#^block]] link arrives with the block's element id as the URL hash; scroll to it once
   // the body has rendered.
-  useScrollToHash(
-    !noteQuery.isPending && rendered.data?.markdown !== undefined,
-  );
+  useScrollToHash(!!note);
 
   if (noteQuery.isPending) {
     return <LoadingIndicator label="Loading note" />;
@@ -56,33 +49,23 @@ export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
       <div className="note-layout">
         <div className="note-main">
           <NoteBreadcrumbs trail={data.trail ?? []} />
-          <NoteProperties
-            props={data.note.props ?? []}
-            created={data.note.created}
-            updated={data.note.updated}
-          />
+          <NoteProperties props={data.note.props ?? []} created={data.note.created} updated={data.note.updated} />
 
           <section className="note-preview" aria-label="Rendered note">
             <div className="note-surface">
               <NoteStamps flags={data.note.flags} />
               {/* The published site reads only, so the rough source-line marker is always live. */}
               <LineHint />
-              {rendered.isError ? <RenderFailure source={body} retry={() => { void rendered.refetch(); }} retrying={rendered.isFetching} /> : body.trim() !== "" && rendered.data?.markdown === undefined ? (
-                <LoadingIndicator label="Loading note" />
-              ) : (
-                <TaskBoardContext.Provider
-                  value={{ noteID, tasksRef: { current: { tasks: data.note.tasks ?? { items: [] }, etag: data.note.etag } } }}
-                >
-                  <MarkdownView
-                    markdown={rendered.data?.markdown ?? ""}
-                    title={data.note.title}
-                    noteId={noteID}
-                    kind={data.note.file_kind}
-                    includes={data.note.includes}
-                    copyPath={data.note.copy_path}
-                  />
-                </TaskBoardContext.Provider>
-              )}
+              <TaskBoardContext.Provider value={data.note.tasks}>
+                <MarkdownView
+                  markdown={body}
+                  title={data.note.title}
+                  noteId={noteID}
+                  kind={data.note.file_kind}
+                  includes={data.note.includes}
+                  copyPath={data.note.copy_path}
+                />
+              </TaskBoardContext.Provider>
             </div>
           </section>
 
@@ -97,7 +80,7 @@ export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
 
         <NoteAside
           tags={data.note.tags ?? []}
-          markdown={rendered.data?.markdown ?? ""}
+          markdown={body}
           backlinks={data.backlinks}
           childNotes={data.children ?? []}
           noteID={noteID}

@@ -41,14 +41,14 @@ function M.vault_of(buf)
    vault = vim.fn.fnamemodify(vault, ":p")
    if path:sub(1, #vault) == vault then
       local sub = path:sub(#vault + 1):match("^([^/]+)/")
-      if sub == "note" or sub == "journal" then
+      if sub == "note" or sub == "page" or sub == "record" or sub == "journal" then
          return vault
       end
    end
 
    -- Otherwise the path itself says so: <root>/<note|journal>/<file>.
    local root, sub = path:match("^(.*)/([^/]+)/[^/]+$")
-   if root and (sub == "note" or sub == "journal") then
+   if root and (sub == "note" or sub == "page" or sub == "record" or sub == "journal") then
       local stat = uv.fs_stat(root .. "/.track")
       if stat and stat.type == "directory" then
          return root .. "/"

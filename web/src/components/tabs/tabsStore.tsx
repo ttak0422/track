@@ -1,18 +1,17 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
+createContext,
+type ReactNode,
+useCallback,
+useContext,
+useEffect,
+useMemo,
+useRef,
+useState,
 } from "react";
-import { START_PAGE_ID, STATIC_MODE } from "../../runtime";
+import { START_PAGE_ID } from "../../runtime";
 import type { NoteID } from "../../types";
 import { vaultOf } from "../../vaultId";
-import { unsavedChangesMessage } from "../../nativeNavigation";
 
 // A note open in the tab bar. The title is cached so a reloaded session can label tabs before each
 // note's data resolves; it is refreshed from the note query when a tab becomes active.
@@ -30,11 +29,7 @@ interface TabsApi {
   // The note id of the route currently shown, or null when off a note (home/graph). Used to mark the
   // active tab; it may not be in `tabs` for a frame until the open effect adds it.
   activeID: NoteID | null;
-  // The single note with unsaved edits, if any. Only one note is editable at a time, so dirtiness is a
-  // single id rather than a per-tab flag (and it is never persisted).
-  dirtyID: NoteID | null;
   setTitle: (id: NoteID, title: string) => void;
-  setDirty: (id: NoteID | null) => void;
   close: (id: NoteID) => void;
 }
 
@@ -67,11 +62,9 @@ export function recentsForScope(recent: NoteTab[], scope: string): NoteTab[] {
 // ponytail: sentinel ids, revisit if slugs ever collide.
 export const GRAPH_TAB_ID = "graph";
 export const CALENDAR_TAB_ID = "calendar";
-export const MARKDOWN_TAB_ID = "markdown";
-const VIEW_TABS: Record<string, { to: "/graph" | "/calendar" | "/markdown"; label: string }> = {
+const VIEW_TABS: Record<string, { to: "/graph" | "/calendar"; label: string }> = {
   [GRAPH_TAB_ID]: { to: "/graph", label: "Graph" },
   [CALENDAR_TAB_ID]: { to: "/calendar", label: "Calendar" },
-  [MARKDOWN_TAB_ID]: { to: "/markdown", label: "Markdown viewer" },
 };
 
 // isViewTab tells a view tab (graph/calendar) apart from a note tab, e.g. to skip note-only actions.
@@ -115,10 +108,9 @@ export function noteIDFromPath(pathname: string): NoteID | null {
   const path = pathname.replace(/\/$/, "") || "/";
   // On the static site "/" is the start page (the root note), so give it the root note's tab — the tab
   // exists from the first render and the brand button (which navigates to "/") keeps it active.
-  if (path === "/" && STATIC_MODE && START_PAGE_ID) return START_PAGE_ID;
+  if (path === "/" && START_PAGE_ID) return START_PAGE_ID;
   if (path === "/graph") return GRAPH_TAB_ID;
   if (path === "/calendar") return CALENDAR_TAB_ID;
-  if (path === "/markdown") return MARKDOWN_TAB_ID;
   const match = path.match(/^\/notes\/([^/]+)$/);
   return match ? match[1] : null;
 }
@@ -145,7 +137,6 @@ export function TabsProvider({ children }: { children: ReactNode }) {
   // restored in a mount effect below instead.
   const [tabs, setTabs] = useState<NoteTab[]>([]);
   const [recent, setRecent] = useState<NoteTab[]>([]);
-  const [dirtyID, setDirtyID] = useState<NoteID | null>(null);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const navigate = useNavigate();
   const activeID = noteIDFromPath(pathname);
@@ -236,35 +227,27 @@ export function TabsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setDirty = useCallback<TabsApi["setDirty"]>((id) => {
-    setDirtyID(id);
-  }, []);
-
   const close = useCallback<TabsApi["close"]>(
     (id) => {
       const index = tabs.findIndex((tab) => tab.id === id);
       if (index < 0) return;
-      // Confirm before changing the strip: a canceled close must retain both the draft and its tab.
-      if (id === activeID && (window.__trackNativeEditorState?.() ?? id === dirtyID) &&
-          !window.confirm(unsavedChangesMessage)) return;
       const next = tabs.filter((tab) => tab.id !== id);
       setTabs(next);
-      if (id === dirtyID) setDirtyID(null);
       // Closing the active tab moves to a neighbor (the one that slides into its slot, else the tab to
       // its left) — in a most-recent-first strip the active tab is the first, so that is the note
       // visited before it. With none left, fall back home: the empty state on the static site (whose
       // "/" is the start page), or "/" (the heatmap home) on the live workspace.
       if (id === activeID) {
         const target = next[index] ?? next[index - 1] ?? null;
-        void navigate({ ...(target ? tabRoute(target.id) : { to: STATIC_MODE ? "/empty" : "/" }), ignoreBlocker: true });
+        void navigate({ ...(target ? tabRoute(target.id) : { to: "/empty" }), ignoreBlocker: true });
       }
     },
-    [tabs, activeID, dirtyID, navigate],
+    [tabs, activeID, navigate],
   );
 
   const api = useMemo<TabsApi>(
-    () => ({ tabs, recent, activeID, dirtyID, setTitle, setDirty, close }),
-    [tabs, recent, activeID, dirtyID, setTitle, setDirty, close],
+    () => ({ tabs, recent, activeID, setTitle, close }),
+    [tabs, recent, activeID, setTitle, close],
   );
 
   return <TabsContext.Provider value={api}>{children}</TabsContext.Provider>;

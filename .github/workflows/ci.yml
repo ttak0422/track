@@ -38,19 +38,10 @@ jobs:
           # PR runs stay read-only even after a GITHUB_TOKEN repair or human rerun.
           authToken: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
 
-      - name: Dependency automation policy tests
-        run: python3 -B -m unittest discover -s tests/dependency_bot -v
-
-      - name: Frontend dependency synchronization tests
-        run: python3 -B -m unittest discover -s tests/web_dependencies -v
-
-      - name: Desktop build identity tests
-        run: python3 -B -m unittest discover -s tests/desktop_build_info -v
-
       - name: Flake checks
         run: nix flake check
 
-      - name: Build Nix package with pinned npm dependencies
+      - name: Build CLI and language server
         run: nix build --no-link .#track-cli
 
       # -coverpkg=./... credits a package for the lines any test reaches, not just its own tests.
@@ -58,12 +49,6 @@ jobs:
       # than the code is actually exercised.
       - name: Go tests
         run: nix develop --command go test -coverpkg=./... -coverprofile=coverage.out ./...
-
-      - name: Bound native read transport process sentinels
-        timeout-minutes: 3
-        run: |
-          nix develop --command go build -o "$RUNNER_TEMP/track-bound-read" ./cmd/track
-          python3 -B tests/canonical_read_only/bound_launch.py --binary "$RUNNER_TEMP/track-bound-read"
 
       # The comment on a PR reports per package; the per-function table has no other home, so it goes
       # to the job summary.
@@ -91,11 +76,16 @@ jobs:
           path: coverage.out
           if-no-files-found: error
 
-      # The frontend's vitest net (ADR 0017) runs in jsdom, so it needs no browser and fits in this
-      # job. Node comes from the dev shell — the same one `make site` builds the frontend with, so
-      # there is no second place declaring a Node version.
-      - name: Web tests
-        run: nix develop --command bash -euo pipefail -c 'cd web && npm ci && npm test'
+      - name: Web reader tests and subpath export
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            (cd web && npm ci && touch node_modules/.track-deps-ready && npm test)
+            make site SITE_BASE=/guide/help/ SITE_ORIGIN=https://example.org/guide/help
+            node web/scripts/verify-static-help.mjs _site /guide/help/ https://example.org/guide/help
+          '
+      - name: Neovim read-only Web reader
+        timeout-minutes: 2
+        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_web_reader.lua
 
       - name: Neovim task timeline adapter test
         timeout-minutes: 2
@@ -120,6 +110,10 @@ jobs:
       - name: Neovim goda title and rename E2E
         timeout-minutes: 3
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_goda_rename.lua
+
+      - name: Neovim passage comments and record editing
+        timeout-minutes: 2
+        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_passages.lua
 
       - name: Neovim action-link E2E
         run: |
@@ -193,40 +187,6 @@ jobs:
           export TRACK_CACHE_DIR="$(mktemp -d)"
           nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_title_virtline.lua'
 
-      # The launcher resolves a symlinked vault_dir before comparing it to the note's own vault, so
-      # the browser must open the note being read even when TRACK_VAULT goes through a link.
-      - name: Neovim web launcher E2E
-        run: |
-          export TRACK_VAULT="$(mktemp -d)"
-          export TRACK_CACHE_DIR="$(mktemp -d)"
-          ln -s "$TRACK_VAULT" "$TRACK_VAULT-link"
-          export TRACK_VAULT="$TRACK_VAULT-link"
-          nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_web_launcher.lua'
-
-      - name: Neovim external Markdown E2E
-        run: |
-          fixture="$(mktemp -d)"
-          trap 'rm -rf "$fixture"' EXIT
-          export TRACK_VAULT="$fixture/vault"
-          export TRACK_CACHE_DIR="$fixture/cache"
-          export TRACK_CONFIG="$fixture/config.yml"
-          export TRACK_MARKDOWN_FIXTURE="$fixture/source"
-          mkdir -p "$TRACK_VAULT"
-          printf 'vault_dir: %s\ncache_dir: %s\n' "$TRACK_VAULT" "$TRACK_CACHE_DIR" > "$TRACK_CONFIG"
-          nix run .#test-nvim -- --headless '+lua local ok, err = pcall(dofile, "scripts/e2e/nvim_markdown.lua"); if not ok then print(err); vim.cmd("cquit 1") end'
-
-      - name: Neovim web stop E2E
-        run: |
-          fixture="$(mktemp -d)"
-          trap 'rm -rf "$fixture"' EXIT
-          export TRACK_WEB_STOP_FIXTURE="$fixture"
-          export TRACK_VAULT="$fixture/vault"
-          export TRACK_CACHE_DIR="$fixture/cache"
-          export TRACK_CONFIG="$fixture/config.yml"
-          mkdir -p "$TRACK_VAULT"
-          printf 'vault_dir: %s\ncache_dir: %s\n' "$TRACK_VAULT" "$TRACK_CACHE_DIR" > "$TRACK_CONFIG"
-          nix run .#test-nvim -- --headless '+lua local ok, err = pcall(dofile, "scripts/e2e/nvim_web_stop.lua"); if not ok then print(err); vim.cmd("cquit 1") end'
-
       - name: Neovim task conceal E2E
         run: |
           export TRACK_VAULT="$(mktemp -d)"
@@ -250,63 +210,6 @@ jobs:
           export TRACK_VAULT="$(mktemp -d)"
           export TRACK_CACHE_DIR="$(mktemp -d)"
           nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_include_cr.lua'
-
-  desktop:
-    name: macOS desktop
-    runs-on: macos-15
-    timeout-minutes: 30
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@v31.11.3
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-
-      # Resolve the host Xcode before entering Nix, whose SDK is not the AppKit toolchain.
-      # Existing desktop overrides also work with the Command Line Tools locally.
-      - name: Check Apple toolchain and GUI session
-        run: |
-          developer_dir="$(/usr/bin/xcode-select -p)"
-          sdk_root="$(env -u SDKROOT DEVELOPER_DIR="$developer_dir" /usr/bin/xcrun --sdk macosx --show-sdk-path)"
-          swift_bin="$(DEVELOPER_DIR="$developer_dir" /usr/bin/xcrun --find swift)"
-          test -d "$sdk_root"
-          "$swift_bin" --version
-          /bin/launchctl print "gui/$(id -u)" >/dev/null
-          {
-            echo "DESKTOP_DEVELOPER_DIR=$developer_dir"
-            echo "DESKTOP_SDKROOT=$sdk_root"
-            echo "DESKTOP_SWIFT_BIN=$(dirname "$swift_bin")"
-          } >>"$GITHUB_ENV"
-
-      - name: Build desktop and verify lifecycle
-        run: |
-          nix develop --command bash -euo pipefail -c '
-            export PATH="$DESKTOP_SWIFT_BIN:$PATH"
-            make desktop-verify
-          '
-
-      # Reuse the bundle: each Python runner creates private config/vault/cache fixtures,
-      # requires positive UI/API results, and fails on timeout or surviving listeners.
-      - name: WKWebView smoke and server recovery
-        timeout-minutes: 5
-        run: |
-          python3 scripts/drawio-layout-smoke.py
-          python3 scripts/desktop-smoke.py build/desktop/Track.app/Contents/MacOS/Track
-          python3 scripts/desktop-smoke.py build/desktop/Track.app/Contents/MacOS/Track --recovery-test
-          python3 scripts/desktop-editor-recovery.py build/desktop/Track.app/Contents/Resources/track
-          python3 desktop/search-smoke.py build/desktop/Track.app/Contents/MacOS/Track
-
-      - name: Clean and dirty native termination
-        timeout-minutes: 5
-        run: |
-          python3 -B -m unittest discover -s tests/desktop_termination -v
-          python3 scripts/desktop-clean-termination.py build/desktop/Track.app/Contents/Resources/track
 
   # Reads this run's coverage profile and the one from the last main run, and comments the per-package
   # table and the change against main. Forks and Dependabot get no token that can comment, so they are

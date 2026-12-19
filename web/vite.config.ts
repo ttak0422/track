@@ -6,12 +6,11 @@ import react from "@vitejs/plugin-react";
 // globals into the app's type surface); the Node runtime that runs Vite provides them.
 declare const process: { env: Record<string, string | undefined> };
 // @ts-expect-error node builtin — no @types/node installed on purpose
-import { cpSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 // @ts-expect-error node builtin — no @types/node installed on purpose
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-const staticBuild = process.env.VITE_TRACK_STATIC === "1";
-const siteBase = staticBuild ? (process.env.SITE_BASE || "/").replace(/\/*$/, "/") : "/";
+const siteBase = (process.env.SITE_BASE || "/").replace(/\/*$/, "/");
 const siteBasePath = siteBase === "/" ? "" : siteBase.slice(0, -1);
 
 // Make passes SITE_OUT as an absolute path; direct `cd web && npm run dev` keeps the historical _site
@@ -205,34 +204,6 @@ function exportedPageValue(name: string): string {
   return new RegExp(`${name}\\s*=\\s*"([^"]*)"`).exec(readFileSync(page, "utf8"))?.[1] ?? "";
 }
 
-// The static-site export build (VITE_TRACK_STATIC=1) is path-routed and prerendered, so it needs a known
-// absolute base (SITE_BASE, default "/") baked into the bundle: import.meta.env.BASE_URL then drives both
-// the router basepath and asset URLs, keeping the prerender and the hydrating client in agreement. Set
-// SITE_BASE=/repo/ when deploying under a GitHub Pages project subpath. The live server build serves from
-// root.
-// bundlePdfjsAssets copies pdf.js' render-time asset directories — cmaps (CID-keyed fonts, i.e. most
-// CJK PDFs) and standard_fonts (the standard 14 fonts PDFs may reference without embedding) — into
-// the live build under pdfjs/, so `track web` renders such PDFs offline (ADR 0029: app surfaces
-// bundle everything). The static-site build skips the ~2.5 MB and loads them from jsDelivr instead,
-// pinned to the bundled pdfjs-dist version (see PdfDeck's pdfjsAssetBase).
-function bundlePdfjsAssets(): PluginOption {
-  let outDir = "dist";
-  return {
-    name: "track-bundle-pdfjs-assets",
-    apply: "build",
-    configResolved(config) {
-      outDir = config.build.outDir;
-    },
-    closeBundle() {
-      for (const dir of ["cmaps", "standard_fonts"]) {
-        cpSync(join("node_modules", "pdfjs-dist", dir), join(outDir, "pdfjs", dir), {
-          recursive: true,
-        });
-      }
-    },
-  };
-}
-
 export default defineConfig({
   // LikeC4's browser parser/layout worker loads its bundled Graphviz WASM lazily.
   worker: { format: "es" },
@@ -242,12 +213,12 @@ export default defineConfig({
   plugins: [
     react(),
     stripServerPlaceholders(),
-    ...(staticBuild ? [serveExportedData(), serveExportedApps()] : [bundlePdfjsAssets()]),
+    serveExportedData(), serveExportedApps(),
   ],
   // A literal boolean the bundler folds at build time, so code gated on `!__TRACK_STATIC__` (e.g. the
   // BudouX word-break model) is dead-code-eliminated from the static build rather than merely unused.
   define: {
-    __TRACK_STATIC__: JSON.stringify(staticBuild),
+    __TRACK_STATIC__: true,
   },
   build: {
     manifest: true,
@@ -276,29 +247,6 @@ export default defineConfig({
           }
         },
       },
-    },
-  },
-  server: {
-    proxy: {
-      // The track server guards Host and Origin on API requests, so a proxied request has to arrive
-      // wearing the server's own address rather than the dev server's. Rewriting Origin is limited to
-      // this trusted local proxy; direct browser requests from the static app origin remain refused.
-      "/api": {
-        target: "http://127.0.0.1:8765",
-        changeOrigin: true,
-        headers: { origin: "http://127.0.0.1:8765" },
-      },
-      // Static app launches are workspace routes too. Keep the request on the Go workspace so a missing
-      // slash can redirect through Vite and the following absolute Location can reach the adjacent port.
-      ...(!staticBuild
-        ? {
-            "/apps": {
-              target: "http://127.0.0.1:8765",
-              changeOrigin: true,
-              headers: { origin: "http://127.0.0.1:8765" },
-            },
-          }
-        : {}),
     },
   },
   test: {

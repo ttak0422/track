@@ -611,7 +611,7 @@ func (s *Server) canonicalDocumentPath(uri string) (string, error) {
 		return "", err
 	}
 	kind := filepath.Base(filepath.Dir(path))
-	if kind != config.KindNote && kind != config.KindJournal {
+	if kind != config.KindNote && kind != config.PageDirName && kind != config.RecordDirName && kind != config.KindJournal {
 		return "", fmt.Errorf("not a canonical vault note")
 	}
 	vault := canonicalPath(s.cfg.VaultDir)

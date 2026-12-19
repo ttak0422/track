@@ -254,77 +254,6 @@ export interface HierarchyResponse {
   hierarchy: HierarchyNode[];
 }
 
-export interface SaveNoteRequest {
-  body: string;
-  etag: string;
-}
-
-export interface SaveNoteResponse {
-  note_id: NoteID;
-  etag: string;
-  saved: boolean;
-}
-
-export interface DeleteNoteResponse {
-  note_id: NoteID;
-  deleted: boolean;
-}
-
-// A note's editable sidecar metadata as the dialog's typed fields: title, tags, description, cover
-// image (an assets/<file> reference), and typed props. Built-in fields get dedicated controls; props
-// stays free-form — a YAML "key: value" block the engine parses and validates. The frontend never
-// assembles YAML: it sends these fields and the engine composes/validates the document.
-export interface NoteMetaResponse {
-  etag?: string;
-  title: string;
-  // The note's file kind ("note" | "journal"). Journal titles are date-derived, so the editor
-  // disables title editing for them.
-  kind: string;
-  tags: string[];
-  description: string;
-  image: string;
-  // Per-note icon (an emoji) shown beside the title; empty falls back to the config tag/kind mapping.
-  icon: string;
-  // The note's author-assigned flags (ADR 0074): a sorted list from the closed set
-  // {DEPRECATED, CONFIDENTIAL}. The dialog edits them as checkboxes; the engine rejects anything
-  // outside the set.
-  flags: string[];
-  props: string;
-}
-
-// A save request replaces the whole editable metadata; a rejected edit changes nothing. tags is the
-// comma-split list (the engine dedups/normalizes); props is the free-form block, parsed server-side.
-export interface SaveNoteMetaRequest {
-  etag?: string;
-  title: string;
-  tags: string[];
-  description: string;
-  image: string;
-  icon: string;
-  flags: string[];
-  props: string;
-}
-
-// The vault reference returned after uploading a cover image, e.g. "assets/cover.png".
-export interface AssetUploadResponse {
-  ref: string;
-}
-
-export interface FollowState {
-  note_id: NoteID;
-  file_kind: FileKind;
-  path?: string;
-  line: number;
-  top_line: number;
-  line_count: number;
-  updated_at: string;
-}
-
-export interface FollowResponse {
-  active: boolean;
-  state?: FollowState;
-}
-
 export interface GraphNode {
   note_id: NoteID;
   file_kind: FileKind;
@@ -367,21 +296,6 @@ export interface DrawioFence {
   xml: string;
 }
 
-export interface RenderResponse {
-  // Attached by the client to bind debounced/placeholder renders to their exact draft.
-  sourceBody?: string;
-  drawio_fences?: DrawioFence[];
-  markdown: string;
-  includes?: NoteInclude[];
-}
-
-// ViewSpecResponse carries the server-resolved ECharts option for a fenced ```viewspec chart block.
-export interface ViewSpecResponse {
-  echarts: Record<string, unknown>;
-}
-
-// SiteResponse describes the published static site: which note is the entry page, its public URL, and
-// the opt-in surfaces enabled by export-site. It only exists in the static export bundle (data/site.json).
 export interface SiteResponse {
   root: NoteID;
   title: string;

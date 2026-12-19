@@ -14,12 +14,13 @@ The default location is `~/.config/track/config.yml` on XDG-style systems, `~/Li
 
 With a `vaults:` registry, the active vault is named rather than pathed: `default_vault: <name>` picks one of the registered vaults, and `vault_dir` is refused — the path is written once, under `vaults:`. Without a registry there are no names, so `vault_dir` gives the path directly and must be absolute (or start with `~/`). When neither sets a vault, track defaults to `$HOME/track` (ADR 0015). Precedence is `TRACK_VAULT` > `default_vault`/`vault_dir` > `$HOME/track`. The fixed, conventional default is low-risk; tests must still set `TRACK_VAULT` (or `HOME`) to a temp path so they never write to a real `$HOME/track`.
 
-Only `track init` creates the vault skeleton. The normal vault-opening path, including `track web`, refuses a missing directory and refuses a populated directory that is not a vault (ADR 0063), so a typo or an unmounted path is not scaffolded implicitly. `track init` creates `note/`, `journal/`, `assets/`, `template/`, `data/`, and `.track/notes/`; it is idempotent. Other kind directories are created lazily inside an existing vault as notes are written.
+Only `track init` creates the vault skeleton. The normal vault-opening path refuses a missing directory and refuses a populated directory that is not a vault (ADR 0063), so a typo or an unmounted path is not scaffolded implicitly. `track init` creates `page/`, `record/`, `journal/`, `assets/`, `template/`, `data/`, and `.track/notes/`; it is idempotent. Other kind directories are created lazily inside an existing vault as notes are written.
 
 Notes are markdown files under managed vault directories and are named by note id:
 
 ```text
-<vault>/note/<id>.md
+<vault>/page/<id>.md
+<vault>/record/<id>.md
 ```
 
 The first supported extension is `.md`; newly created notes use that extension.
@@ -30,7 +31,7 @@ Regular note ids are `Unix seconds * 1000 + same-second sequence`, preserving ch
 <vault>/journal/yyyyMMdd.md
 ```
 
-A day with note activity always has a journal, unless the vault turns journals off (`journal: false`, see below): indexing a note (creating or editing it through the CLI, the editor LSP, or the web workspace) ensures that day's journal exists, so the journal is the day's aggregation hub. The auto-created journal uses the configured journal template (`journal_template`, builtin `journal` when unset). Journals roll up into `journal/<yyyyMM>.md` and `journal/<yyyy>.md` summaries, and are excluded from activity tracking (see `note_days` below).
+A day with note activity always has a journal, unless the vault turns journals off (`journal: false`, see below): indexing a note (creating or editing it through the CLI or editor LSP) ensures that day's journal exists, so the journal is the day's aggregation hub. The auto-created journal uses the configured journal template (`journal_template`, builtin `journal` when unset). Journals roll up into `journal/<yyyyMM>.md` and `journal/<yyyy>.md` summaries, and are excluded from activity tracking (see `note_days` below).
 
 Template files live under `template/` and use a template-specific extension:
 
@@ -38,15 +39,15 @@ Template files live under `template/` and use a template-specific extension:
 <vault>/template/<id>.template.md
 ```
 
-A file path is derived from its kind and id, so paths are not stored in the SQLite cache. The current file kinds are `note`, `journal`, and `template`; the note index currently scans `note/` and `journal/` only.
+A file path is derived from its kind and id, so paths are not stored in the SQLite cache. Pages and records share the logical file kind `note`. Their directories distinguish them. Legacy vaults continue to use `note/` until migrated with `track migrate-v1`. Mixing layouts is invalid. See [ADR 0087](../adr/0087-v1-documents-and-workspace.md).
 
-Media for every note kind lives in a single top-level `assets/` directory, and a note references it with the relative path `assets/<file>`:
+Media for every note kind lives in a single top-level `assets/` directory, and a note references it with the document-relative path `../assets/<file>`. Metadata uses `assets/<file>`. Readable aliases have a sibling assets link to the same directory. The canonical layout is
 
 ```text
 <vault>/assets/<file>
 ```
 
-Assets are part of the authoritative vault (back them up like note bodies), but they are not notes: the note scanner walks only `note/` and `journal/`, so the sibling `assets/` directory is never indexed or flagged by `track doctor`. `track asset import`/`track asset dir` and the `internal/track/asset` engine package manage this storage; see ADR 0016.
+Assets are part of the authoritative vault (back them up like note bodies), but they are not notes: the note scanner walks only the document directories and `journal/`, so the sibling `assets/` directory is never indexed or flagged by `track doctor`. `track asset import`/`track asset dir` and the `internal/track/asset` engine package manage this storage; see ADR 0016.
 
 Templates are not notes and must not appear in note search or link resolution. When template expansion gains executable substitutions, track will validate the template content and require a first-use trust step keyed by the template content hash, similar to `mise trust`.
 
@@ -99,7 +100,7 @@ The rebuildable SQLite index is a cache outside the vault. By default it lives u
 <user-cache>/track/<vault-key>/index-v<schema>.db
 ```
 
-`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: frontends (the Neovim plugin, the web workspace) never compute or export their own cache directory, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v11.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a live native/web server's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
+`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: the Neovim plugin never computes its own cache directory, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v11.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a newer CLI's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
 
 Every configuration key can be overridden from the environment by one rule: `TRACK_` plus the key in upper snake case. `TRACK_CACHE_DIR` sets `cache_dir`, `TRACK_GEN_KEEP` sets `gen_keep`, `TRACK_CAPTURE_INBOX` sets `capture_inbox`, and `TRACK_VAULTS_<NAME>` sets one entry of the `vaults:` registry. Each variable sets exactly the thing it names — a `TRACK_VAULTS_` entry adds one vault, or replaces the same-named one, and never displaces the rest of the registry. The rule spans both config files, which works because their key namespaces are disjoint by construction: a key in the wrong file is a hard error (ADR 0050).
 
@@ -113,7 +114,7 @@ There is no key for the database path itself. The index is derived from the vaul
 
 Cross-vault references live in each source vault's own index as `ext_links` rows. Legacy title targets use `(vault name, title)`; explicit ID targets in `id-v1` use `(vault name, target_id)` with an empty title. An ID is never treated as globally unique: its vault namespace remains part of every external edge. Inbound cross-vault backlinks scan the other registered vaults' databases for rows naming this vault and either its note title or its typed ID.
 
-Configuration ownership is split (ADR 0050): the machine config file can also set `cache_dir` and the local web workspace's `web.theme`/`web.colors_path` (see [web.md](web.md)); everything about note semantics — `extensions`, `date_format`, `journal_date_format`, and the rest — lives in the vault config `<vault>/.track/config.yml`. Both files reject keys that belong to the other, so a synced vault can never redirect where this machine reads and writes. Environment values override the matching file values, but normal configuration should live in the files.
+Configuration ownership is split (ADR 0050): the machine config file can also set `cache_dir` and accepts the ignored legacy keys `web.theme` and `web.colors_path`; everything about note semantics — `extensions`, `date_format`, `journal_date_format`, and the rest — lives in the vault config `<vault>/.track/config.yml`. Both files reject keys that belong to the other, so a synced vault can never redirect where this machine reads and writes. Environment values override the matching file values, but normal configuration should live in the files.
 
 The vault path is canonicalized (symlinks resolved, made absolute) before use. A symlinked vault — for example `~/track` pointing at a cloud-synced `~/OneDrive/track` — therefore resolves to one stable path, so the `<vault-key>` cache key stays the same no matter which path the CLI is invoked through.
 
@@ -146,7 +147,7 @@ identity. See [links.md](links.md) for the namespace and compatibility contract.
 Metadata is separate from the markdown note body. Paths are derived from file kind and id rather than stored in the SQLite cache. A regular note, a journal, and a template use these forms:
 
 ```text
-<vault>/note/1000.md
+<vault>/page/1000.md
 <vault>/journal/20260811.md
 <vault>/template/1000.template.md
 ```
@@ -178,7 +179,7 @@ Fields:
 - `created`: creation date string. The current format is `YYYY-MM-DD`.
 - `slug`: pins this note's published address. The static export normally derives a slug from the note id, so a note that already has a public URL under a different id — one imported from a published directory — would move; setting `slug` freezes the address it is already reachable at. Empty (the usual case) derives it as before.
 - `days`: sorted, deduplicated set of local calendar days the note was created or updated on (`YYYY-MM-DD`). A day is stamped whenever the note is touched: a track mutation command stamps it via single-note reindex, and a direct editor/external edit is stamped during the mtime-divergence scan in `RefreshIfStale`. This is the authoritative activity record used by `track agenda` to answer "which notes were worked on that day". Sidecars predating the field have no `days`; the index then falls back to `created` so the note still appears on the day it was made.
-- `seen_at` / `read_at`: the shared reading milestones (RFC 3339 timestamps, ADR 0072) — when the note was first opened in the web workspace, and when viewing time there first crossed its read threshold. The web workspace is their only writer (reading in Neovim reports nothing); both are monotonic firsts, so whichever device reaches a milestone first wins. They are what moves the NEW/read badges from per-browser state onto vault metadata that syncs across devices; the accumulated viewing seconds between the milestones stay local. The published bundle carries neither field: a public site's badges stay per-visitor.
+- `seen_at` / `read_at` preserve legacy reading timestamps. Opening Markdown in Neovim leaves them unchanged.
 - `flags`: author-assigned markers from the implementation-defined closed set (ADR 0074), stored normalized — trimmed, uppercased, deduplicated, and sorted. The set is strictly closed; an unknown value is rejected at write time. The two v1 flags are `DEPRECATED` (red stamp, list badge, and a search-rank demotion) and `CONFIDENTIAL` (red stamp and list badge; display-only).
 
 Readers reject unsupported metadata versions.
@@ -192,7 +193,7 @@ A rename rewrites every `[[old title]]` in the vault as part of the operation, s
 
 The SQLite index is derived state.
 It can be rebuilt from markdown note files and sidecar metadata.
-The indexer scans the top-level `note/` and `journal/` directories only, matching the file-kind rules above.
+The indexer scans the top-level document directories and `journal/` directories only, matching the file-kind rules above.
 Bulk indexing skips invalid note filenames (including sync conflict copies), malformed sidecar or
 legacy metadata, and unsupported metadata versions while continuing with valid files. Each skipped
 file emits a warning to stderr with its path and reason; `track reindex` also includes a `skipped`
@@ -200,7 +201,7 @@ count when nonzero. Conflict copies are never imported automatically. A present 
 parse keeps any previously indexed row and links until it can be read again; a fresh index omits it.
 Skipped files are not rewritten. `track doctor` provides read-only diagnosis of stray files and
 unreadable sidecars. Filesystem access, directory, database, and metadata write failures remain fatal;
-the lazy absence of `note/` or `journal/` is still allowed. The CLI and web workspace share this policy
+the lazy absence of a document directory or `journal/` is still allowed. The CLI applies this policy
 through `Full` and `RefreshIfStale`; an explicit single-note read or update still returns parse errors.
 SQLite `PRAGMA user_version` stores the database schema version and is independent from sidecar metadata versions.
 
@@ -214,7 +215,7 @@ The exact columns, indexes, foreign keys, and virtual-table definition live in [
 
 The index uses WAL mode and foreign keys on every pooled connection, with a five-second busy timeout so concurrent openers and writers can wait for the current transaction. Note paths are never cached — they are derived from file kind plus note id — but note bodies are cached in `notes_fts` for body search; terms too short to form a trigram fall back to a per-file scan.
 
-Because the index is a rebuildable cache, a schema bump normally selects a fresh versioned filename and needs no migration. For a directly opened older database, when `Open` finds an older `user_version`, it drops the existing tables and views and re-applies the schema in place. Before an index-dependent CLI, LSP or web operation uses a fresh cache, initialization checks for the completed `index_state.link_format` row and performs a full rebuild when it is absent. Cold builders serialize through a schema-scoped initialization lock. This also finishes an interrupted initial build without stamping historical notes as newly edited. Later `RefreshIfStale` calls reconcile changes normally.
+Because the index is a rebuildable cache, a schema bump normally selects a fresh versioned filename and needs no migration. For a directly opened older database, when `Open` finds an older `user_version`, it drops the existing tables and views and re-applies the schema in place. Before an index-dependent CLI or LSP operation uses a fresh cache, initialization checks for the completed `index_state.link_format` row and performs a full rebuild when it is absent. Cold builders serialize through a schema-scoped initialization lock. This also finishes an interrupted initial build without stamping historical notes as newly edited. Later `RefreshIfStale` calls reconcile changes normally.
 
 ## Deletion
 

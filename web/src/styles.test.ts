@@ -13,11 +13,8 @@ const railSources: Record<string, string> = Object.fromEntries(
   [
     "Shell",
     "SidebarSearch",
-    "SidebarNew",
     "SidebarHistory",
     "HierarchyMenu",
-    "NoteRailControls",
-    "NoteActionsMenu",
     "ThemeMenu",
   ].map((name) => [name, readFileSync(`src/components/${name}.tsx`, "utf8")]),
 );
@@ -468,8 +465,7 @@ describe("rail labels", () => {
   it("gives the rail's panel-less controls a RailTip instead", () => {
     // The mark and the follow toggle open nothing of their own, so they say their name the way the
     // journal, Calendar, Tasks and the full graph already do.
-    expect(shell).toMatch(/<RailTip label=\{STATIC_MODE \? "Start page" : "track home"\}>/);
-    expect(railSources.NoteRailControls).toMatch(/<RailTip label=\{followLabel\}>/);
+    expect(shell).toMatch(/<RailTip label="Start page">/);
   });
 });
 

@@ -124,14 +124,14 @@ describe("TabsProvider", () => {
     });
   });
 
-  it("falls back home when the last tab is closed", () => {
+  it("falls back to the empty view when the last tab is closed", () => {
     window.localStorage.setItem("track.tabs", JSON.stringify([{ id: "a", title: "" }]));
     routerMock.pathname = "/notes/a";
     const { result } = renderHook(() => useTabs(), { wrapper });
 
     act(() => result.current.close("a"));
     expect(result.current.tabs).toEqual([]);
-    expect(routerMock.navigate).toHaveBeenCalledWith({ to: "/", ignoreBlocker: true });
+    expect(routerMock.navigate).toHaveBeenCalledWith({ to: "/empty", ignoreBlocker: true });
   });
 
   it("opens the full graph as a tab labelled Graph", () => {
@@ -240,20 +240,5 @@ describe("recentsForScope", () => {
 
   it("returns the empty list for empty history", () => {
     expect(recentsForScope([], "work")).toEqual([]);
-  });
-});
-
-describe("external Markdown view tab", () => {
-  it("keeps the viewer separate from vault note recents and preserves note navigation", () => {
-    window.localStorage.clear();
-    routerMock.pathname = "/markdown";
-    const { result, rerender } = renderHook(() => useTabs(), { wrapper });
-    expect(result.current.tabs).toEqual([{ id: "markdown", title: "Markdown viewer" }]);
-    expect(result.current.recent).toEqual([]);
-    expect(result.current.activeID).toBe("markdown");
-    routerMock.pathname = "/notes/123";
-    rerender();
-    expect(result.current.tabs.map((tab) => tab.id)).toEqual(["123", "markdown"]);
-    expect(result.current.recent.map((tab) => tab.id)).toEqual(["123"]);
   });
 });

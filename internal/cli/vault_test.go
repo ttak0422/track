@@ -482,7 +482,7 @@ func TestVaultFlagRefusesMissingVaultDir(t *testing.T) {
 		"--vault", "work", "init"); code != 0 {
 		t.Fatal("track init --vault work should create the vault explicitly")
 	}
-	if _, err := os.Stat(filepath.Join(missing, "note")); err != nil {
+	if _, err := os.Stat(filepath.Join(missing, "page")); err != nil {
 		t.Fatalf("init should have laid down the skeleton: %v", err)
 	}
 }

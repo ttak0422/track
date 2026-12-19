@@ -3,7 +3,6 @@ import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useResolveQuery, useSiteQuery } from "../../queries";
 import { pointerCanHover, previewOpenDelay } from "../preview/stack";
 import { NoteKindContext, NoteVaultContext } from "./context";
-import { STATIC_MODE } from "../../runtime";
 import { appHref, assetHref, noteCandidateFromHref, webHref } from "./urls";
 
 interface ExternalLinkProps {
@@ -18,7 +17,7 @@ export function ExternalLink({ href, children }: ExternalLinkProps) {
   const kind = useContext(NoteKindContext);
   const vault = useContext(NoteVaultContext);
   const site = useSiteQuery();
-  const app = appHref(href, { vault, staticMode: STATIC_MODE, appsBaseURL: site.data?.apps_base_url });
+  const app = appHref(href, { appsBaseURL: site.data?.apps_base_url });
   const asset = app ? null : assetHref(href, kind, vault);
   const noteCandidate = asset || app ? "" : noteCandidateFromHref(href);
   const resolved = useResolveQuery(noteCandidate, vault);

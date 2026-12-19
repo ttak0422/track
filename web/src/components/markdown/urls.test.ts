@@ -19,25 +19,12 @@ import {
 } from "./urls";
 
 describe("appHref", () => {
-  it("maps root and vault-relative app links to live top-level launch URLs", () => {
-    expect(appHref("/apps/weekly/", { vault: "work", staticMode: false })).toBe(
-      "/apps/weekly/?__track_vault=work",
-    );
-    expect(appHref("apps/weekly?tab=2#summary", { vault: "work", staticMode: false })).toBe(
-      "/apps/weekly/?tab=2&__track_vault=work#summary",
-    );
-    expect(appHref("./apps/weekly/?vault=app-value", { staticMode: false })).toBe(
-      "/apps/weekly/?vault=app-value",
-    );
-  });
-
   it("anchors static links to the site subpath or external apps base", () => {
-    expect(appHref("apps/weekly/?q=a%2Fb#result", { staticMode: true, baseURL: "/manual/" })).toBe(
+    expect(appHref("apps/weekly/?q=a%2Fb#result", { baseURL: "/manual/" })).toBe(
       "/manual/apps/weekly/?q=a%2Fb#result",
     );
     expect(
       appHref("/apps/weekly/", {
-        staticMode: true,
         baseURL: "/manual/",
         appsBaseURL: "https://tools.example/base/",
       }),
@@ -45,11 +32,11 @@ describe("appHref", () => {
   });
 
   it("does not reinterpret non-app links or paths with traversal", () => {
-    expect(appHref("../apps/weekly/", { staticMode: false })).toBeNull();
-    expect(appHref("apps/../secret/", { staticMode: false })).toBeNull();
-    expect(appHref("apps/weekly/%2e%2e/secret", { staticMode: false })).toBeNull();
-    expect(appHref("apps/weekly/file%2fother.js", { staticMode: false })).toBeNull();
-    expect(appHref("https://example.com/apps/weekly/", { staticMode: false })).toBeNull();
+    expect(appHref("../apps/weekly/")).toBeNull();
+    expect(appHref("apps/../secret/")).toBeNull();
+    expect(appHref("apps/weekly/%2e%2e/secret")).toBeNull();
+    expect(appHref("apps/weekly/file%2fother.js")).toBeNull();
+    expect(appHref("https://example.com/apps/weekly/")).toBeNull();
   });
 });
 
@@ -81,9 +68,11 @@ describe("noteCandidateFromHref", () => {
 });
 
 describe("assetHref", () => {
-  it("maps an assets/ reference to the per-kind asset endpoint", () => {
-    expect(assetHref("assets/a.png", "note")).toBe("/api/asset?kind=note&name=a.png");
-    expect(assetHref("./assets/a.png", "journal")).toBe("/api/asset?kind=journal&name=a.png");
+  it("resolves document-relative and legacy assets inside the published site", () => {
+    expect(assetHref("../assets/a.png", "note", "docs")).toBe("/assets/a.png");
+    expect(assetHref("../../assets/a.png", "note")).toBeNull();
+    expect(assetHref("assets/a.png", "note")).toBe("/assets/a.png");
+    expect(assetHref("./assets/a.png", "journal")).toBe("/assets/a.png");
   });
   it("returns null for non-asset references", () => {
     expect(assetHref("http://x/assets/a", "note")).toBeNull();

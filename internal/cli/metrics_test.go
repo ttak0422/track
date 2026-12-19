@@ -74,7 +74,7 @@ func TestMetricsAlertCapturesToNote(t *testing.T) {
 	if raw["count"] != float64(1) {
 		t.Fatalf("want 1 firing, got %v", raw)
 	}
-	matches, err := filepath.Glob(filepath.Join(vault, "note", "*.md"))
+	matches, err := filepath.Glob(filepath.Join(vault, "page", "*.md"))
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("want 1 note, got %v %v", matches, err)
 	}
