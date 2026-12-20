@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type CSSProperties, type FocusEvent } from "react";
 import { useVaultScope } from "../vaultScope";
-import { recentsForScope, useTabs } from "./tabs/tabsStore";
+import { recentsForScope, useRecentNotes } from "../recentNotes";
 import { hoverOpen } from "./hoverOpen";
 import { railAnchor } from "./railAnchor";
 import { IconHistory, RailIcon } from "./icons";
@@ -12,7 +12,7 @@ import { IconHistory, RailIcon } from "./icons";
 // menu rendered inside it could never rise above those previews. When the working vault is set, the
 // list narrows to that vault's notes; un-attributed history (bare ids) stays visible either way.
 export function SidebarHistory() {
-  const { recent } = useTabs();
+  const { recent } = useRecentNotes();
   const { scope } = useVaultScope();
   const history = recentsForScope(recent, scope);
   const [open, setOpen] = useState(false);
@@ -37,10 +37,7 @@ export function SidebarHistory() {
     closeTimer.current = window.setTimeout(() => setOpen(false), 160);
   }
 
-  // Keyboard focus opens the panel. The focus a tap or a click also gives the button does not: that
-  // focus has a click on its way, and the click toggles — so on a phone the panel opened under the
-  // finger and was shut again by the tap that opened it. :focus-visible is the browser's own answer
-  // to "did this focus come from the keyboard", the distinction the tab strip's popup draws too.
+  // Keyboard focus opens the panel. A tap also fires a click, so let that click handle the toggle.
   function focusPanel(event: FocusEvent<HTMLButtonElement>) {
     if (event.target.matches(":focus-visible")) showPanel();
   }
@@ -87,9 +84,7 @@ export function SidebarHistory() {
       ) : (
         <ul className="history-list">
           {history.map((note) => {
-            // History is title-based: a note whose title has not resolved yet (a deleted note, or
-            // one hopped away from before the query returned) reads as the same "Untitled" the tab
-            // strip uses, never as a bare internal id — a timestamp or slug is not a label.
+            // A note may still be loading when the reader opens History.
             const label = note.title || "Untitled";
             return (
               <li key={note.id}>

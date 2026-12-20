@@ -36,16 +36,17 @@ import { MermaidDiagram } from "./markdown/MermaidDiagram";
 import { MapFence, parseMapFence } from "./markdown/MapFence";
 import { MindmapDiagram } from "./markdown/MindmapDiagram";
 import {
-remarkAlert,
-remarkBreakHTML,
-remarkBlockEmbed,
-remarkBlockID,
-remarkEmbedOptions,
-remarkInclude,
-remarkHeadingID,
-rehypeCopyLine,
-remarkWikiLink,
-spliceIncludeTokens,
+  remarkAlert,
+  remarkBreakHTML,
+  remarkBlockEmbed,
+  remarkBlockID,
+  remarkEmbedOptions,
+  remarkInclude,
+  remarkHeadingID,
+  remarkNoteTitle,
+  rehypeCopyLine,
+  remarkWikiLink,
+  spliceIncludeTokens,
 } from "./markdown/plugins";
 import { tocEntries } from "./markdown/toc";
 import { EChartsFence } from "./markdown/EChartsBlock";
@@ -68,9 +69,7 @@ interface MarkdownViewProps {
   // External files are untrusted, read-only documents, never vault notes. The separate renderer
   // deliberately omits note resolution and active embeds.
   external?: true | ExternalMarkdownOptions;
-  // The canonical note title is the chrome h1 above the body in full-page readers. The body renders
-  // as-is: a note whose leading h1 repeats the title keeps both, and that body h1 is an ordinary
-  // heading (an outline entry like any other).
+  // A matching plain first h1 doubles as the canonical title in full-page readers.
   title?: string;
   // Popup chrome owns the title row, so the title h1 is not rendered here; the body still renders
   // fully, including a leading h1 that echoes the title.
@@ -229,6 +228,7 @@ function VaultMarkdownView({
         includes.map((inc) => inc.line),
       )
     : markdown;
+  const pageTitle = title && showTitle ? { title, copy: Boolean(noteId) } : null;
   const remarkPlugins = [
     remarkGfm,
     remarkBreakHTML,
@@ -245,6 +245,7 @@ function VaultMarkdownView({
     // token, so running this first would spend a real heading's id on a token and shift every
     // heading below an include onto the wrong one. remarkInclude has replaced them by now.
     [remarkHeadingID, headingIDs] as [typeof remarkHeadingID, string[]],
+    ...(pageTitle ? [[remarkNoteTitle, pageTitle] as [typeof remarkNoteTitle, typeof pageTitle]] : []),
   ];
   // BudouX (Japanese word-break) is gated behind __TRACK_STATIC__, a build-time literal, so the static
   // help site tree-shakes its ~190KB model away (English content is never segmented) while the live
@@ -262,19 +263,18 @@ function VaultMarkdownView({
         <IncludesContext.Provider value={includes ?? []}>
         <MarkdownSourceContext.Provider value={markdown}>
           <div ref={markdownRef} className="markdown-view">
-            {title && showTitle ? (
-              <h1 className="note-title">
-                {title}
-                {noteId ? <TitleCopyButton title={title} /> : null}
-              </h1>
-            ) : null}
-            {markdown.trim() === "" ? <p className="muted">Empty note.</p> : null}
             {mathFailed ? <p className="muted">Math rendering is unavailable; formulas remain as source. <button type="button" className="note-recovery-action" onClick={()=>setMathAttempt((n)=>n+1)}>Retry math</button></p> : null}
-            <FeatureBoundary key={documentIdentity} resetKey={source} name="Note preview" fallback={<div><p className="muted">Preview is unavailable. Showing the note source.</p><pre><code>{source}</code></pre></div>}>
-            <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents}>
-              {source}
-            </Markdown>
+            <FeatureBoundary key={documentIdentity} resetKey={source} name="Note preview" fallback={
+              <>
+                {pageTitle && <NoteTitle {...pageTitle} />}
+                <div><p className="muted">Preview is unavailable. Showing the note source.</p><pre><code>{source}</code></pre></div>
+              </>
+            }>
+              <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents}>
+                {source}
+              </Markdown>
             </FeatureBoundary>
+            {markdown.trim() === "" ? <p className="muted">Empty note.</p> : null}
             {copyPath && copyRange ? (
               <SelectionCopyPopover
                 path={copyPath}
@@ -445,7 +445,17 @@ function copyLineProperties(node?: Element): CopyLineProperties {
     : {};
 }
 
+function NoteTitle({ title, copy, id, node }: ElementProps & { title: string; copy: boolean; id?: string }) {
+  return (
+    <h1 className="note-title" id={id} {...copyLineProperties(node)}>
+      {title}
+      {copy && <TitleCopyButton title={title} />}
+    </h1>
+  );
+}
+
 const markdownComponents = {
+  tracktitle: NoteTitle,
   a: ({ node, href, children }: ElementProps & { href?: string; children?: ReactNode }) => {
     // GFM footnote anchors (reference ↔ back-link) must keep their generated ids so the jumps land;
     // ExternalLink would drop them, and a footnote href is a pure in-page hash anyway.

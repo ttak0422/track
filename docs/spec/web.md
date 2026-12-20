@@ -30,10 +30,48 @@ including search data and attachments. The data format provides no access contro
 Changing the source vault has no effect on a deployed snapshot until the site is rebuilt
 and deployed again. No Track process needs to run on the public host.
 
-The interactive reader supports search, tabs, tags, hierarchy, backlinks, graph navigation,
-hover previews, diagrams and optional activity calendars. A calendar groups notes by creation
-and edit dates. It excludes independent events and task deadlines. Checkbox lines remain
-Markdown. Legacy query and executable fences display their source. View Spec charts and metrics
-dashboards are resolved when Track builds the snapshot. Reader preferences, tabs and copying
-text stay in the browser. [ADR 0088](../adr/0088-markdown-in-neovim.md)
+## Reader navigation
+
+The URL identifies the current view. Following a link updates the page and the browser’s
+navigation history. Back and Forward revisit previous routes. A floating preview leaves
+the route unchanged. **Recently opened notes** lists notes once each, most recent first.
+Opening a missing note removes it from that list and leaves the navigation controls
+available. The reader keeps preferences and recent notes in the browser.
+
+The desktop rail keeps navigation and Settings available while the page scrolls.
+On narrow screens and devices without hover, tap the draggable site mark for the menu.
+When enabled, Calendar groups notes by creation and edit dates. It excludes independent
+events and task deadlines.
+
+## Reading a note
+
+Breadcrumbs and properties appear above the title. If the first Markdown block is a
+plain-text level-one heading identical to the note title, the reader displays it once.
+Its anchor, source lines and title copy button remain available. All other headings
+retain their original rendering. This rule leaves the Markdown source untouched.
+
+For notes with at least two ATX headings, **Contents** links to each heading and
+highlights the current section as the page scrolls. On wide screens it sits beside the
+article with related links and the local graph. The links can scroll independently of
+the article. On narrow screens these sections follow the note. See the
+[reader layout](design.md#sidebar-and-rail) for breakpoints and focus behavior.
+
+## Floating previews
+
+Hover over a resolved wiki link to preview the note. Move or resize a wiki-link
+preview to keep it open, or pin it to keep it across page changes. Floating notes
+show the complete body under their own title bar.
+
+Click ordinary text or empty space in the main note to move kept or pinned note and
+media windows aside. Each window leaves a handle on the left or right edge. Activate
+a handle to restore that window to its previous position. Links, text selection and
+controls keep their usual behavior. Hover-only previews still close when the pointer
+leaves both the link and the preview.
+
+## Read-only content
+
+Checkbox lines remain Markdown. Legacy query and executable fences display their source.
+View Spec charts and metrics dashboards are resolved when Track builds the snapshot.
+Copying text stays in the browser.
+[ADR 0088](../adr/0088-markdown-in-neovim.md)
 describes the editing workflow.

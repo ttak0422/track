@@ -17,8 +17,7 @@ const baseFontSize = 16;
 // The range a typed size is held to. The floor is set by the chrome rather than by the prose: the
 // sheet's smallest scaled text is calc(10px * --font-scale), so 13 puts list metadata at 8.1px and
 // the mono section labels at 8.9px — about where uppercase small-caps stop resolving, and just under
-// the old S step. The ceiling is twice the base, past which the settings panel's own 214px frame and
-// the tab strip's fixed 336px tab wrap and ellipsise away what they are labelling.
+// the old S step. The ceiling is twice the base so labels still fit the settings panel.
 const minFontSize = 13;
 const maxFontSize = 32;
 // Reading-column max width, applied through --content-width on .note-reader and the prose measure via

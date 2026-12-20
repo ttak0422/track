@@ -1,7 +1,8 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgendaQuery, useLocalGraphQuery } from "../queries";
 import { dateKey } from "./activityDates";
+import { useActiveHeading } from "./useActiveHeading";
 import { applyListCaps } from "./asideSpace";
 import { GraphCanvas } from "./GraphCanvasLazy";
 import { headingElementID, tocEntries } from "./markdown/toc";
@@ -46,9 +47,6 @@ export function NoteBreadcrumbs({ trail }: { trail: NoteRef[] }) {
           <Link to="/notes/$noteId" params={{ noteId: String(ref.note_id) }}>
             {ref.title}
           </Link>
-          <span className="note-crumb-sep" aria-hidden="true">
-            ›
-          </span>
         </span>
       ))}
     </nav>
@@ -106,7 +104,7 @@ export function useScrollToHash(ready: boolean) {
     const el = document.getElementById(rawID) ?? document.getElementById(headingElementID(rawID));
     if (!el) return;
     el.classList.add("block-target");
-    el.scrollIntoView({ block: "center" });
+    el.scrollIntoView({ block: el.id.startsWith("h-") ? "start" : "center" });
     return () => el.classList.remove("block-target");
   }, [ready, hash]);
 }
@@ -186,6 +184,7 @@ export function NoteAside({
   // A single heading is not an outline — it is the note's own title restated — so the section only
   // appears once there is somewhere to navigate between.
   const toc = useMemo(() => tocEntries(markdown), [markdown]);
+  const activeHeading = useActiveHeading(railRef, toc, noteID);
   // Indentation is measured from the outline's own shallowest heading, not from h1: a note whose
   // title is its metadata starts its body at "##", and that "##" is the top of this outline rather
   // than one level into a heading the note does not have.
@@ -199,143 +198,142 @@ export function NoteAside({
 
   return (
     <div className="note-aside" ref={railRef}>
-      {tags.length > 0 ? (
-        <section className="backlinks note-aside-tags" aria-labelledby="tags-heading">
-          <h3 id="tags-heading">Tags</h3>
-          <div className="tag-list">
-            {tags.map((tag) => (
-              <Link key={tag} to="/tags/$" params={{ _splat: tag }}>
-                #{tag}
-              </Link>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <div className="note-aside-sections">
+        {toc.length > 1 ? (
+          <section className="backlinks note-toc" aria-labelledby="contents-heading">
+            <h3 id="contents-heading">Contents</h3>
+            <div className="backlink-list">
+              {toc.map((entry) => (
+                <a
+                  className="backlink note-toc-entry"
+                  key={entry.id}
+                  href={`#${headingElementID(entry.id)}`}
+                  aria-current={activeHeading === entry.id ? "location" : undefined}
+                  style={{ "--depth": entry.level - topLevel } as CSSProperties}
+                >
+                  {entry.text}
+                </a>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        {tags.length > 0 ? (
+          <section className="backlinks note-aside-tags" aria-labelledby="tags-heading">
+            <h3 id="tags-heading">Tags</h3>
+            <div className="tag-list">
+              {tags.map((tag) => (
+                <Link key={tag} to="/tags/$" params={{ _splat: tag }}>
+                  #{tag}
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
-      {toc.length > 1 ? (
-        <section className="backlinks note-toc" aria-labelledby="contents-heading">
-          <h3 id="contents-heading">Contents</h3>
-          <div className="backlink-list">
-            {toc.map((entry) => (
-              <a
-                className="backlink note-toc-entry"
-                key={entry.id}
-                href={`#${headingElementID(entry.id)}`}
-                style={
-                  entry.level > topLevel
-                    ? { paddingLeft: `${(entry.level - topLevel) * 2}em` }
-                    : undefined
-                }
-              >
-                {entry.text}
-              </a>
-            ))}
-          </div>
-        </section>
-      ) : null}
-      {childNotes.length > 0 ? (
-        <section className="backlinks" aria-labelledby="children-heading">
-          <h3 id="children-heading">Children</h3>
-          <div className="backlink-list">
-            {childNotes.map((child) => (
-              <Link
-                className="backlink"
-                key={child.note_id}
-                to="/notes/$noteId"
-                params={{ noteId: String(child.note_id) }}
-              >
-                {child.title}
-              </Link>
-            ))}
-          </div>
-        </section>
-      ) : null}
+        {childNotes.length > 0 ? (
+          <section className="backlinks" aria-labelledby="children-heading">
+            <h3 id="children-heading">Children</h3>
+            <div className="backlink-list">
+              {childNotes.map((child) => (
+                <Link
+                  className="backlink"
+                  key={child.note_id}
+                  to="/notes/$noteId"
+                  params={{ noteId: String(child.note_id) }}
+                >
+                  {child.title}
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
-      <section className="backlinks" aria-labelledby="backlinks-heading">
-        {/* The count rides the heading rather than the note's meta strip: backlinks have a display of
-            their own here, and saying "6" twice on one screen is one place too many to keep true. */}
-        <h3 id="backlinks-heading">
-          Backlinks
-          {backlinks.length > 0 ? (
-            <span className="backlinks-count">{String(backlinks.length).padStart(2, "0")}</span>
-          ) : null}
-        </h3>
-        {backlinks.length === 0 ? (
-          <p className="muted">No backlinks.</p>
-        ) : (
-          // Cap the height so a heavily linked note does not push the rest of the page away; the list
-          // scrolls past that point.
-          <div className="backlink-list">
-            {backlinks.map((backlink) => (
-              <Link
-                className="backlink"
-                key={backlink.note_id}
-                to="/notes/$noteId"
-                params={{ noteId: String(backlink.note_id) }}
-              >
-                {backlink.title}
-                <NoteFlagBadges flags={backlink.flags} />
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {external.length > 0 || unavailable.length > 0 ? (
-        <section className="backlinks" aria-labelledby="external-backlinks-heading">
-          <h3 id="external-backlinks-heading">From other vaults</h3>
-          <div className="backlink-list">
-            {external.map((ref) => (
-              <Link
-                className="backlink"
-                key={`${ref.vault}/${ref.note_id}`}
-                to="/notes/$noteId"
-                params={{ noteId: String(ref.note_id) }}
-              >
-                <span className="tab-vault">{ref.vault}</span>
-                {ref.title}
-              </Link>
-            ))}
-          </div>
-          {unavailable.map((vault) => (
-            <p key={vault.name} className="muted">
-              ⚠ vault “{vault.name}” could not be checked{vault.error ? `: ${vault.error}` : ""}
-            </p>
-          ))}
-        </section>
-      ) : null}
-
-      {journalDate !== "" ? (
-        <section className="backlinks" aria-labelledby="on-this-day-heading">
-          <h3 id="on-this-day-heading">On this day</h3>
-          {agendaQuery.isPending ? (
-            <p className="muted">Loading...</p>
+        <section className="backlinks" aria-labelledby="backlinks-heading">
+          {/* The count rides the heading rather than the note's meta strip: backlinks have a display of
+              their own here, and saying "6" twice on one screen is one place too many to keep true. */}
+          <h3 id="backlinks-heading">
+            Backlinks
+            {backlinks.length > 0 ? (
+              <span className="backlinks-count">{String(backlinks.length).padStart(2, "0")}</span>
+            ) : null}
+          </h3>
+          {backlinks.length === 0 ? (
+            <p className="muted">No backlinks.</p>
           ) : (
-            (() => {
-              // Exclude the journal itself so the section lists the other notes touched that day.
-              const items = (agendaQuery.data?.notes ?? []).filter((item) => item.note_id !== noteID);
-              if (items.length === 0) {
-                return <p className="muted">No notes were worked on this day.</p>;
-              }
-              return (
-                <div className="backlink-list">
-                  {items.map((item) => (
-                    <Link
-                      className="backlink"
-                      key={item.note_id}
-                      to="/notes/$noteId"
-                      params={{ noteId: String(item.note_id) }}
-                    >
-                      {item.title}
-                      <NoteFlagBadges flags={item.flags} />
-                    </Link>
-                  ))}
-                </div>
-              );
-            })()
+            // Cap the height so a heavily linked note does not push the rest of the page away; the list
+            // scrolls past that point.
+            <div className="backlink-list">
+              {backlinks.map((backlink) => (
+                <Link
+                  className="backlink"
+                  key={backlink.note_id}
+                  to="/notes/$noteId"
+                  params={{ noteId: String(backlink.note_id) }}
+                >
+                  {backlink.title}
+                  <NoteFlagBadges flags={backlink.flags} />
+                </Link>
+              ))}
+            </div>
           )}
         </section>
-      ) : null}
+
+        {external.length > 0 || unavailable.length > 0 ? (
+          <section className="backlinks" aria-labelledby="external-backlinks-heading">
+            <h3 id="external-backlinks-heading">From other vaults</h3>
+            <div className="backlink-list">
+              {external.map((ref) => (
+                <Link
+                  className="backlink"
+                  key={`${ref.vault}/${ref.note_id}`}
+                  to="/notes/$noteId"
+                  params={{ noteId: String(ref.note_id) }}
+                >
+                  <span className="backlink-vault">{ref.vault}</span>
+                  {ref.title}
+                </Link>
+              ))}
+            </div>
+            {unavailable.map((vault) => (
+              <p key={vault.name} className="muted">
+                ⚠ vault “{vault.name}” could not be checked{vault.error ? `: ${vault.error}` : ""}
+              </p>
+            ))}
+          </section>
+        ) : null}
+
+        {journalDate !== "" ? (
+          <section className="backlinks" aria-labelledby="on-this-day-heading">
+            <h3 id="on-this-day-heading">On this day</h3>
+            {agendaQuery.isPending ? (
+              <p className="muted">Loading...</p>
+            ) : (
+              (() => {
+                // Exclude the journal itself so the section lists the other notes touched that day.
+                const items = (agendaQuery.data?.notes ?? []).filter((item) => item.note_id !== noteID);
+                if (items.length === 0) {
+                  return <p className="muted">No notes were worked on this day.</p>;
+                }
+                return (
+                  <div className="backlink-list">
+                    {items.map((item) => (
+                      <Link
+                        className="backlink"
+                        key={item.note_id}
+                        to="/notes/$noteId"
+                        params={{ noteId: String(item.note_id) }}
+                      >
+                        {item.title}
+                        <NoteFlagBadges flags={item.flags} />
+                      </Link>
+                    ))}
+                  </div>
+                );
+              })()
+            )}
+          </section>
+        ) : null}
+      </div>
 
       {/* The always-on local graph. A lone unlinked node says nothing the note itself doesn't, so
           the section only appears once the note connects somewhere. It is labelled like the lists

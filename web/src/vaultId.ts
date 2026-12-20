@@ -9,7 +9,7 @@ import type { NoteID } from "./types";
 // The separator is "~", not the ":" that link syntax uses, because the id travels through the URL.
 // ":" is URI-reserved: a route param interpolates it to "%3A", and the router decodes a pathname
 // with decodeURI (which keeps "%3A") but a param with decodeURIComponent (which restores ":"), so
-// the tab strip — which reads location.pathname — and the reader would disagree on every qualified
+// search (which reads location.pathname) and the reader would disagree on every qualified
 // id. "~" is unreserved, so it survives both decoders unchanged, and it can appear in neither half:
 // vault names are [a-z0-9-] and ids are digits or a base62 slug.
 const SEPARATOR = "~";
@@ -21,8 +21,8 @@ export interface VaultRef {
   id: string;
 }
 
-// qualify builds the id the router, tab strip, and query cache key notes by. A note from an unnamed
-// vault keeps its bare id, so a single-vault workspace's URLs and stored tabs are unchanged.
+// qualify builds the id the router and query cache key notes by. A note from an unnamed
+// vault keeps its bare id, so a single-vault workspace's URLs and recent notes are unchanged.
 export function qualify(vault: string | undefined, id: string | number): NoteID {
   const raw = String(id);
   return vault ? `${vault}${SEPARATOR}${raw}` : raw;
@@ -39,7 +39,7 @@ export function split(noteID: NoteID): VaultRef {
   return { vault: raw.slice(0, at), id: raw.slice(at + 1) };
 }
 
-// vaultOf is split(id).vault, for the places that only need the label (a tab badge, a graph colour).
+// vaultOf is split(id).vault, for the places that only need the label (history and graph colours).
 export function vaultOf(noteID: NoteID): string {
   return split(noteID).vault;
 }

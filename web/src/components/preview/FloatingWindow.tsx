@@ -1,5 +1,6 @@
+import { createPortal } from "react-dom";
 import { ReadingPositionBoundary } from "../ReadingPositionBoundary";
-import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   clamp,
   constrainPreviewBounds,
@@ -16,6 +17,8 @@ import { TitleCopyButton } from "../TitleCopyButton";
 import {
   IconArrowsLeftRight,
   IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
   IconExternalLink,
   IconPin,
   IconX,
@@ -28,6 +31,7 @@ export interface FloatingWindowControls {
   // While unpinned, re-place the window when its source link's rect changes (a fresh hover).
   reanchor?: PreviewAnchor;
   pinned: boolean;
+  parked?: { left: HTMLElement | null; right: HTMLElement | null };
   initialCollapsed?: boolean;
   stackOrder: number;
   onActivate: () => void;
@@ -81,6 +85,7 @@ export function FloatingWindow({
   initialBounds,
   reanchor,
   pinned,
+  parked,
   initialCollapsed = false,
   stackOrder,
   onActivate,
@@ -244,9 +249,24 @@ export function FloatingWindow({
     onLeave?.();
   }
 
-  return (
+  // Hide the frame in place. Unmounting the body would lose scroll, media and chart state.
+  const side = parked && (bounds.left + bounds.width / 2 < window.innerWidth / 2 ? "left" : "right");
+  const edge = side && parked?.[side];
+  const wasParked = useRef(false);
+  useLayoutEffect(() => {
+    if (wasParked.current && !side) {
+      // The viewport may have shrunk while the preview was at the edge.
+      setBounds(constrainPreviewBounds);
+      asideRef.current?.querySelector<HTMLButtonElement>(".wiki-preview-toggle")?.focus({ preventScroll: true });
+    }
+    wasParked.current = !!side;
+  }, [side]);
+
+  const frame = (
     <aside
       ref={asideRef}
+      inert={!!side}
+      data-parked={side}
       className={`wiki-preview${pinned ? " pinned" : ""}${collapsed ? " collapsed" : ""}${onJump ? " with-jump" : ""}${onSwap ? " with-swap" : ""}`}
       onFocusCapture={onActivate}
       onMouseEnter={onHold}
@@ -354,6 +374,25 @@ export function FloatingWindow({
             />
           ))}
     </aside>
+  );
+
+  return (
+    <>
+      {frame}
+      {edge && createPortal(
+        <button
+          className="preview-restore"
+          type="button"
+          title={`Restore ${title}`}
+          aria-label={`Restore ${title}`}
+          onClick={onActivate}
+        >
+          <RailIcon Icon={side === "left" ? IconChevronRight : IconChevronLeft} size={14} />
+          <span>{title}</span>
+        </button>,
+        edge,
+      )}
+    </>
   );
 }
 

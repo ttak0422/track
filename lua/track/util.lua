@@ -15,7 +15,7 @@ local uv = vim.uv or vim.loop
 -- `vim.fn.system` — this runs from ensure_client on every BufEnter.
 --
 -- The registry is still what gives a vault a *name*, which is what every surface that reports or
--- accepts one needs — cross-vault links, --vault, the workspace's tabs — so an unregistered vault
+-- accepts one needs — cross-vault links and --vault — so an unregistered vault
 -- gets the whole per-vault experience and none of the cross-vault one.
 --
 -- Both the per-vault LSP (one client per vault, rooted at its own directory) and the web follow

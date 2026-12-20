@@ -12,31 +12,40 @@ import {
 import { useNoteQuery, useSiteQuery } from "../queries";
 import { APIError } from "../api";
 import { Link } from "@tanstack/react-router";
-import { useTabs } from "./tabs/tabsStore";
-import { useEffect } from "react";
+import { useRecentNotes } from "../recentNotes";
+import { useEffect, type MouseEvent } from "react";
+import { useFloating } from "./preview/floatingStore";
 import type { NoteID } from "../types";
 import { ShareActions } from "./ShareActions";
 
 // Local and published pages share a single read-only view.
 export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
+  const { moveAside } = useFloating();
   const noteQuery = useNoteQuery(noteID);
   const siteQuery = useSiteQuery();
-  const { setTitle: setTabTitle, forgetMissing } = useTabs();
+  const { remember, forgetMissing } = useRecentNotes();
   const note = noteQuery.data?.note;
   const missing = noteQuery.error instanceof APIError && noteQuery.error.status === 404;
   useEffect(() => {
     if (missing) forgetMissing(noteID);
-  }, [missing, noteID, forgetMissing]);
-
-  // Keep the tab strip's label in sync once the note resolves.
-  const noteTitle = note?.title;
-  useEffect(() => {
-    if (noteTitle) setTabTitle(noteID, noteTitle);
-  }, [noteID, noteTitle, setTabTitle]);
+    else remember(noteID, note?.title);
+  }, [missing, noteID, note?.title, remember, forgetMissing]);
 
   // A [[Note#^block]] link arrives with the block's element id as the URL hash; scroll to it once
   // the body has rendered.
   useScrollToHash(!!note);
+
+  function onReadingClick(event: MouseEvent<HTMLElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.altKey ||
+        event.ctrlKey || event.shiftKey || window.getSelection()?.isCollapsed === false) return;
+    const target = event.target;
+    if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
+    if (target.closest(
+      "a, button, input, label, select, textarea, summary, dialog, audio, video, iframe, canvas, " +
+      "[contenteditable], [role=button], [role=link], .map-fence, .viewspec-chart, .media-frame",
+    )) return;
+    moveAside();
+  }
 
   if (noteQuery.isPending) {
     return <LoadingIndicator label="Loading note" />;
@@ -56,9 +65,11 @@ export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
   return (
     <article className="note-reader">
       <div className="note-layout">
-        <div className="note-main">
-          <NoteBreadcrumbs trail={data.trail ?? []} />
-          <NoteProperties props={data.note.props ?? []} created={data.note.created} updated={data.note.updated} />
+        <div className="note-main" onClick={onReadingClick}>
+          <header className="note-context">
+            <NoteBreadcrumbs trail={data.trail ?? []} />
+            <NoteProperties props={data.note.props ?? []} created={data.note.created} updated={data.note.updated} />
+          </header>
 
           <section className="note-preview" aria-label="Rendered note">
             <div className="note-surface">
@@ -86,6 +97,7 @@ export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
         </div>
 
         <NoteAside
+          key={noteID}
           tags={data.note.tags ?? []}
           markdown={body}
           backlinks={data.backlinks}

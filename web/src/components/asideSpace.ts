@@ -61,7 +61,11 @@ export function applyListCaps(rail: HTMLElement): void {
   const base = sizes.reduce((total, size) => total + Math.min(size.content, baseListCap), 0);
   // Everything in the rail that is not a list: the headings, the tags, the graph's fixed height, the
   // padding. Taken as it stands, so nothing here has to know the stylesheet's numbers.
-  const chrome = rail.scrollHeight - shown;
+  // A docked graph has its own row. Include any rows clipped by the section scroller
+  // when calculating spare room, even if the outer rail itself fits.
+  const sections = rail.querySelector<HTMLElement>(".note-aside-sections");
+  const clipped = sections ? Math.max(0, sections.scrollHeight - sections.clientHeight) : 0;
+  const chrome = rail.scrollHeight + clipped - shown;
   const caps = listCaps(rail.clientHeight - chrome + pushedRoom(rail) - base, sizes);
   lists.forEach((list, index) => {
     // Back to the stylesheet's own cap when there is nothing to add, rather than restating it.

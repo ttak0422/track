@@ -51,22 +51,13 @@ describe("draw.io editing dialog", () => {
   });
 });
 
-describe("special-page layering", () => {
-  it("keeps tabbar popups above the full-bleed graph view", () => {
-    const tabstripZ = zIndex(".tabstrip");
-    const graphZ = zIndex(".graph-full");
-
-    expect(tabstripZ).toBeDefined();
-    expect(graphZ).toBeDefined();
-    expect(tabstripZ).toBeGreaterThan(graphZ!);
-  });
-
-  it("keeps ordinary special-page content below the tab strip", () => {
-    const tabstripZ = zIndex(".tabstrip")!;
-
-    for (const selector of [".calendar-full", ".day-view", ".home-hero"]) {
-      expect(zIndex(selector) ?? Number.NEGATIVE_INFINITY).toBeLessThan(tabstripZ);
-    }
+describe("reader shell", () => {
+  it("gives the reader the viewport beside the navigation rail", () => {
+    expect(shell).not.toMatch(/TabBar|TabsProvider/);
+    expect(css).not.toMatch(/\.tabstrip|\.tabbar|--tabstrip-bottom/);
+    expect(ruleBody(".workspace")).toMatch(/padding-inline-start:\s*var\(--rail-width\)/);
+    expect(zIndex(".sidebar")).toBeGreaterThan(zIndex(".graph-full")!);
+    expect(ruleBody(".rail-scroll")).toMatch(/overflow-y:\s*auto/);
   });
 });
 
@@ -90,71 +81,9 @@ describe("transient layer ordering", () => {
   });
 });
 
-describe("tab strip", () => {
-  it("reserves one font-scaled row instead of adding placeholder padding around an empty strip", () => {
-    expect(ruleBody(".tabbar")).toMatch(/font-size:\s*calc\(14px \* var\(--font-scale, 1\)\)/);
-    expect(ruleBody(".tabbar")).toMatch(/min-height:\s*calc\(1lh \+ 16px\)/);
-    expect(ruleBody(".reader-pane")).not.toMatch(/padding-top:/);
-  });
-  // A tab sized to its own title puts the close button somewhere different on every one, which is what
-  // made closing a run of them a chase.
-  it("gives every tab the same frame", () => {
-    const tab = ruleBody(".tab");
-
-    expect(tab).toMatch(/flex:\s*0\s+0\s+\d+px/);
-    expect(tab).not.toMatch(/max-width:/);
-    // The basis alone does not hold it: a flex item's automatic minimum size is its content's, so an
-    // unbreakable title (a Japanese one has no spaces) stretched the tab past the basis.
-    expect(tab).toMatch(/min-width:\s*0/);
-    const title = css.match(/\n\.tab-title\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(title).toMatch(/text-overflow:\s*ellipsis/);
-  });
-
-  // The tab being read is the one whose title matters, so it takes twice the frame; closing it hands
-  // the wide frame to the next active tab, keeping the close button's landing spot stable.
-  it("gives the active tab twice the frame, except on a phone", () => {
-    expect(ruleBody(".tab.active")).toMatch(/flex:\s*0\s+0\s+336px/);
-    const phone = mediaBody("(max-width: 540px)");
-    expect(phone).toMatch(/\.tab\.active\s*\{[^}]*flex:\s*1\s+0\s+100%/);
-  });
-
-  // The strip is read by finding the one title that is not faded, so the gap between the tab being
-  // read and the rest is wider than chrome's usual muted/ink pair. It is carried by the type, not by
-  // a second dot: the strip already has one, and it means unsaved changes.
-  it("stands the active tab out by ink against faint, with no dot of its own", () => {
-    expect(ruleBody(".tab")).toMatch(/color:\s*var\(--faint\)/);
-    expect(ruleBody(".tab.active")).toMatch(/color:\s*var\(--text\)/);
-    expect(css).not.toMatch(/\.tab\.active[^{]*::before/);
-  });
-
-  // A vault name is free-form; the title it annotates is the point of the tab.
-  it("keeps the vault name to a corner of the frame", () => {
-    const layout = ruleBody(".tab-label .tab-vault");
-
-    expect(layout).toMatch(/max-width:\s*40%/);
-    expect(layout).toMatch(/text-overflow:\s*ellipsis/);
-  });
-
-  // The button stands on the tail of the title it closes. Without a fill arriving alongside it, the
-  // glyph is drawn straight onto the letters and neither can be read.
-  it("gives the close glyph an opaque ground as it appears", () => {
-    const revealed = css.match(/\.tab:hover \.tab-close,\s*\.tab-close:focus-visible\s*\{([^}]*)\}/)?.[1] ?? "";
-
-    expect(revealed).toMatch(/background:\s*var\(--panel-soft\)/);
-    expect(css).toMatch(/\.tab:hover \.tab-close-glyph/);
-  });
-
-  // The vault a note came from names the tab, it does not control anything: it joins the shared
-  // section label recipe (design.md variant 6) and keeps only its own spacing. The switcher toggle
-  // wears the same label, with its own spacing reset.
-  it("writes the vault name as a section label, not a filled badge", () => {
-    const rules = [...css.matchAll(/\.tab-vault[^{]*\{([^}]*)\}/g)].map((m) => m[1]);
-
-    expect(rules).toHaveLength(4);
-    expect(rules[0]).toMatch(/text-transform:\s*uppercase/);
-    for (const rule of rules.slice(1)) {
-      expect(rule).not.toMatch(/background|border-radius|padding/);
-    }
+describe("cross-vault links", () => {
+  it("keeps the vault name in the shared section label style", () => {
+    expect(ruleBody(".backlink-vault")).toMatch(/text-transform:\s*uppercase/);
   });
 });
 
@@ -269,26 +198,10 @@ describe("content width", () => {
     expect(css).not.toMatch(/\.markdown-view > \.mermaid-diagram\s*\{[^}]*width:\s*100vw/);
   });
 
-  it("pins the aside to the full reader width while centering a capped main column", () => {
+  it("centers the selected column width and reserves room for a sticky outline", () => {
     const docked = mediaBody("(min-width: 1100px)");
-    const aside = docked.match(/> \.note-aside \{([^}]*)\}/)?.[1] ?? "";
-
-    expect(docked).toMatch(/\.note-reader:not\(:has\(\.note-editor textarea\)\) \{\s*max-width:\s*none/);
     expect(docked).toMatch(/> \.note-main \{[^}]*max-width:\s*var\(--content-width, 880px\);[^}]*margin-inline:\s*auto/);
-    expect(aside).toMatch(/background:\s*var\(--panel\)/);
-    expect(aside).toMatch(/padding:\s*var\(--aside-pad\)/);
-    // Ground flush with a glyph is not ground: it has to reach past the words, by the measure the
-    // rest of the page keeps.
-    expect(aside).toMatch(/--aside-pad:\s*16px/);
-    // It grows outward only — added to the column's width, taken back off its margins — so neither
-    // the words nor the row move.
-    expect(aside).toMatch(/flex:\s*0 0 calc\(clamp\(240px, 24vw, 380px\) \+ var\(--aside-pad\) \* 2\)/);
-    expect(aside).toMatch(/margin-inline:\s*calc\(-1 \* var\(--aside-pad\)\)/);
-    expect(aside).toMatch(/margin-top:\s*calc\(-1 \* var\(--aside-pad\)\)/);
-    expect(aside).toMatch(/top:\s*calc\(32px - var\(--aside-pad\)\)/);
-    // The ground carries text over a diagram; it does not draw a box around the column.
-    expect(aside).not.toMatch(/border(?!-)/);
-    expect(aside).not.toMatch(/border-radius/);
+    expect(docked).toMatch(/> \.note-aside \{[^}]*position:\s*sticky/);
   });
 
   it("clips full-bleed diagrams without taking ownership of vertical reading scroll", () => {
@@ -407,27 +320,11 @@ describe("modal layout stability", () => {
 });
 
 describe("sidebar at short viewport heights", () => {
-  it("centers the dock in the full viewport rather than below the tab row", () => {
-    const sidebar = ruleBody(".sidebar");
-    expect(sidebar).toMatch(/top:\s*0/);
-    expect(sidebar).toMatch(/bottom:\s*0/);
-    expect(sidebar).toMatch(/align-items:\s*center/);
-    expect(sidebar).toMatch(/pointer-events:\s*none/);
-    expect(ruleBody(".activity-rail")).toMatch(/pointer-events:\s*auto/);
-  });
-
-  it("caps the centered rail symmetrically below the measured tab strip", () => {
-    expect(ruleBody(".workspace")).toMatch(/--rail-clearance:\s*calc\(var\(--tabstrip-bottom, 33px\) \+ 8px\)/);
-    expect(ruleBody(".activity-rail")).toMatch(/max-height:\s*calc\(100dvh - 2 \* var\(--rail-clearance\)\)/);
-    expect(ruleBody(".rail-scroll")).toMatch(/min-height:\s*0/);
-    expect(ruleBody(".rail-scroll")).toMatch(/overflow-y:\s*auto/);
-  });
-
-  it("centers the empty state's guides with the rail and preserves its row rhythm", () => {
-    expect(ruleBody(".empty-guides")).toMatch(/top:\s*50dvh/);
-    expect(ruleBody(".empty-guides")).toMatch(/translate:\s*0 -50%/);
-    expect(ruleBody(".empty-guides")).toMatch(/max-height:\s*calc\(100dvh - 2 \* var\(--rail-clearance\) - 2px\)/);
-    expect(ruleBody(".empty-guide")).toMatch(/flex:\s*none/);
+  it("aligns empty-page hints with the fixed rail and its bottom control", () => {
+    expect(ruleBody(".sidebar")).toMatch(/position:\s*fixed/);
+    expect(ruleBody(".activity-rail")).toMatch(/padding-block:\s*var\(--rail-inset\)/);
+    expect(css).toMatch(/\.empty-guides \{\s*position: fixed;\s*inset: var\(--rail-inset\)/);
+    expect(ruleBody(".empty-guide-settings")).toMatch(/margin-top:\s*auto/);
   });
 
   it("keeps Settings outside the scrolling group so it remains reachable", () => {
@@ -463,8 +360,6 @@ describe("rail labels", () => {
   });
 
   it("gives the rail's panel-less controls a RailTip instead", () => {
-    // The mark and the follow toggle open nothing of their own, so they say their name the way the
-    // journal, Calendar and the full graph already do.
     expect(shell).toMatch(/<RailTip label="Start page">/);
   });
 });
@@ -532,10 +427,9 @@ describe("phone width", () => {
     }
   });
 
-  // A full-width frame settles TabBar's own measuring pass on one tab: the leftmost, which is always
-  // the note being read. Everything behind it waits in the +N menu instead of splitting the strip.
-  it("gives the strip to the tab being read", () => {
-    expect(phone).toMatch(/\.tab\s*\{[^}]*flex:\s*1\s+0\s+100%/);
+  it("returns the side lane to narrow readers", () => {
+    expect(footDock).toMatch(/--rail-width:\s*0px/);
+    expect(phone).toMatch(/\.reader\s*\{[^}]*padding:/);
   });
 
   // 100vh on a phone is the height with the toolbars retracted, so the foot of the workspace — and
@@ -546,26 +440,17 @@ describe("phone width", () => {
 });
 
 describe("docked aside", () => {
-  // The rail starts at tabstrip + reader breathing room + sticky offset on every note (its sticky
-  // constraint always binds — breadcrumbs and properties render inside the main column), and ends
-  // 32px above the viewport foot (the reader's own bottom padding) so it never rides up with the
-  // row at the very end: no dead scroll tail on short notes, and the rail never shifts.
-  it("pins the rail without ever shifting it", () => {
-    const rule = mediaBody("(min-width: 1100px)");
-    expect(rule).toMatch(/> \.note-aside \{[^}]*height:\s*calc\(100dvh - 38px - 32px - 16px - 32px/);
+  it("keeps the link scroller and graph in separate rows", () => {
+    const pinned = mediaBody("(min-width: 1100px) and (min-height: 600px)");
+    expect(pinned).toMatch(/\.note-aside-sections\s*\{[^}]*overflow-y:\s*auto/);
+    expect(pinned).toMatch(/\.note-aside-graph\s*\{[^}]*margin-top:\s*auto/);
+    expect(pinned).not.toContain("position: sticky");
   });
 
-  // Pushed to the foot when the sections above come up short, held there when they overflow. The
-  // ground is what keeps the rows from reading through it; the rule is the edge they vanish under.
-  it("holds the graph at the rail's foot, on ground of its own", () => {
-    const pinned = mediaBody("(min-width: 1100px) and (min-height: 600px)");
-
-    expect(pinned).toMatch(/margin-top:\s*auto/);
-    expect(pinned).toMatch(/position:\s*sticky/);
-    expect(pinned).toMatch(/bottom:\s*0/);
-    expect(pinned).toMatch(/background:\s*var\(--panel\)/);
-    // A short window keeps none of it: 280px of graph is the whole rail there.
-    expect(mediaBody("(min-width: 1100px)")).not.toMatch(/position:\s*sticky[^}]*bottom:\s*0/);
+  it("distinguishes the current section by both type weight and position", () => {
+    const selector = '.note-toc-entry[aria-current="location"]';
+    expect(ruleBody(selector)).toMatch(/font-weight:\s*500/);
+    expect(ruleBody(selector + "::before")).toMatch(/background:\s*currentColor/);
   });
 });
 
@@ -573,7 +458,6 @@ describe("pointers that cannot hover", () => {
   const touch = mediaBody("(hover: none)");
 
   it("opens none of the surfaces hover opens", () => {
-    expect(touch).toMatch(/\.tab-tools\s*\{[^}]*display:\s*none/);
     expect(touch).toMatch(/\.rail-tip\s*\{[^}]*display:\s*none/);
     expect(touch).toMatch(/\.media-preview\s*\{[^}]*display:\s*none/);
     expect(touch).toMatch(/\.result-float\s*\{[^}]*display:\s*none/);
@@ -581,10 +465,7 @@ describe("pointers that cannot hover", () => {
     expect(previewStack).toMatch(/matchMedia\?\.\("\(hover: none\)"\)/);
   });
 
-  // A reveal that never fires leaves a control that cannot be found: close is the only way out of a
-  // tab, and the media chips are the only way into the lightbox.
   it("settles the states a hover would have revealed", () => {
-    expect(touch).toMatch(/\.tab-close-glyph\s*\{[^}]*opacity:\s*1/);
     expect(touch).toMatch(/\.media-controls\s*\{[^}]*opacity:\s*1/);
   });
 });

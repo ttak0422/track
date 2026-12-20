@@ -22,7 +22,7 @@ class Observer {
 
 afterEach(() => { vi.unstubAllGlobals(); charts.clear(); Observer.all = []; });
 describe("dashboard chart lifecycle", () => {
-  it("reuses charts on refresh, handles narrow/wide resize, and disposes on repeated tab close", async () => {
+  it("reuses charts on refresh, handles narrow/wide resize, and disposes on repeated unmounts", async () => {
     vi.stubGlobal("ResizeObserver",Observer);
     for (let navigation = 0; navigation < 3; navigation++) {
       const view = render(<EChartsBlock option={{title:{text:"Level"},series:[]}} />);
