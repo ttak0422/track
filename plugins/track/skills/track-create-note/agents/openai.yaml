@@ -1,0 +1,4 @@
+interface:
+  display_name: "Track Create Note"
+  short_description: "track のノートとジャーナルを作成する"
+  default_prompt: "$track-create-note を使って、track ボールトにリンク付き Markdown ノートを作成する。"

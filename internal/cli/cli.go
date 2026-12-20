@@ -49,6 +49,8 @@ func Run(args []string) int {
 	case "dump":
 		fmt.Printf("{\n  \"version\": %q,\n  \"entries\": []\n}\n", Version)
 		return 0
+	case "skills":
+		return cmdSkills(rest)
 	case "migrate-v1":
 		return cmdMigrateV1(rest)
 	case "init":
@@ -174,6 +176,7 @@ Usage:
   track vault list                      list registered vaults, marking the active one (JSON)
   track vault current                   print the active vault's name (empty when unregistered) and path (JSON)
   track vault which <name>              resolve a registered vault name to its path (JSON)
+  track skills [--out NEW_DIRECTORY]   list bundled agent skills or export them without opening a vault (JSON)
   track migrate-v1 [--records ID,ID] [--out NEW_DIRECTORY]   verify a copy or preview migration without writing
   track new --title <t> [--kind page|record] [--id <id>] [--template <s>] [--body <s>] [--tag <s>] [--parent-path P]
                                         create a note (fails if the title exists); --body is saved

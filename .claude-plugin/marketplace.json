@@ -1,0 +1,19 @@
+{
+  "name": "track",
+  "owner": {
+    "name": "ttak0422"
+  },
+  "plugins": [
+    {
+      "name": "track",
+      "version": "1.0.0",
+      "description": "Use Track v1 to create pages, retain records, find notes, write Markdown, manage sources and comments, and migrate a vault.",
+      "author": {
+        "name": "ttak0422"
+      },
+      "skills": "./skills/",
+      "source": "./plugins/track",
+      "category": "Productivity"
+    }
+  ]
+}
