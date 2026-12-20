@@ -119,6 +119,18 @@ jobs:
         timeout-minutes: 2
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l tests/nagi_markdown.lua
 
+      - name: Neovim passage tags in Nagi
+        timeout-minutes: 2
+        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l tests/nagi_passages.lua
+
+      - name: Neovim note header in Nagi
+        timeout-minutes: 2
+        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l tests/nagi_header.lua
+
+      - name: Neovim query and task previews
+        timeout-minutes: 2
+        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l tests/note_preview.lua
+
       - name: Neovim action-link E2E
         run: |
           export TRACK_VAULT="$(mktemp -d)"
