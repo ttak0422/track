@@ -19,41 +19,17 @@ ready-to-host HTML site, so we target HTML directly.
 
 ## Decision
 
-Add `track export-site`, backed by the `internal/track/site` package. **The published site is the React
-web frontend running in a static mode against a pre-generated JSON bundle** — not bespoke HTML. This
-keeps track's real reading experience (sidebar, graph, hover previews, mermaid, media) in the output
-instead of a second, lower-fidelity renderer.
+Publish a selection from one vault with `track export-site`. Reindex first so that
+the graph includes backlinks to notes created after their referring documents.
+Resolve links within the selection and copy only the referenced assets.
 
-> An earlier iteration generated plain HTML in Go via goldmark. It was replaced because it lost the
-> features that make track worth reading; reusing the frontend is the only way to keep them without a
-> parallel UI to maintain. The goldmark dependency was removed.
-
-- **The frontend has a static mode** (build flag `VITE_TRACK_STATIC=1`). In static mode `web/src/api.ts`
-  reads `./data/*.json` instead of the `/api/*` server, runs read-only (no editing, follow, live
-  updates), uses hash routing (GitHub Pages has no SPA fallback), redirects the home route to the entry
-  note, and is built with a relative base so it works under any Pages subpath. The live `track web`
-  build is unchanged (flag off).
-- **The exporter emits a JSON bundle mirroring the server's `/api/*` shapes** under `<out>/data`:
-  `notes.json`, `note/<id>.json` (sanitized body + backlinks), `graph.json`, `resolve.json`, and
-  `site.json` (the entry note). It then copies the static frontend build (passed as `--frontend <dir>`)
-  and referenced assets into the output.
-- **One bundle writer, two input front-ends.** `Build` publishes a vault selection (`--root <id>
-  [--id ...]`) read through the index/store; `BuildDir` publishes a directory of plain Markdown files
-  (`--src <dir>`) for repo-mounted help/docs outside any vault, assigning ids in name
-  order and resolving wiki links by file base name or first H1 title. Both reduce to the same
-  `doc`/`edge` model.
-- **Note bodies are sanitized with `export.NewWebRenderer`** — the same transform the live `/api/render`
-  applies — so wiki links stay for the frontend to resolve and a published note reads identically.
-- **Vault export does a full reindex first**, so the published link graph includes edges to notes that
-  were created after their linker (which a partial index would miss).
+By default the exporter writes standalone HTML. With `--frontend` the exporter
+ships the same read-only client used by `track web` and a [versioned data bundle](0070-published-data-lives-at-a-content-addressed-path.md).
+The [help site](0059-help-site-is-a-vault-directory-mode-removed.md) uses this path
+and prerenders routes for static hosting.
 
 ## Consequences
 
-- The static build is a second Vite build of the same app; CI builds it (`VITE_TRACK_STATIC=1`) and
-  passes it to `track export-site --frontend`. The bundle is heavier than plain HTML (it ships the SPA),
-  but fidelity matches the live app.
-- The goldmark dependency was removed, reverting the Nix `vendorHash` to its pre-goldmark value.
-- Links to notes outside the published set are not in `resolve.json`/`graph.json`, so the frontend
-  leaves them unresolved (inert) — the site has no dangling navigation.
-- OGP link cards degrade to bare cards (no network at view time); editing, follow, and the heatmap home
-  are intentionally absent in the published site.
+Both local reading and static publication work without a live vault API. The published
+graph and link resolver only include selected documents. See the
+[export specification](../spec/export.md#static-site-export) for the build steps.

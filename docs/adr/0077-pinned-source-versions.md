@@ -1,4 +1,4 @@
-# 0077: Preserve source versions outside vault generations
+# 0077: Preserve source versions for citations
 
 ## Decision
 
@@ -39,14 +39,12 @@ directory cannot be detected by this scan; old citations still fail explicitly.
 
 Properties and links describe provenance, but both properties and note bodies are
 mutable. They neither deduplicate a processing recipe nor pin its evidence. `export`
-renders the working note. Vault generations are bounded, reversible snapshots of
-many notes and exclude attachments; their pruning and undo semantics do not identify
-external document versions. The existing asset importer adds a suffix on collisions
+renders the working note. The existing asset importer adds a suffix on collisions
 and therefore does not identify immutable original files either.
 
 The new directory is authoritative vault data, backed up alongside note bodies and
 sidecars. SQLite schema and note metadata schema stay unchanged; no migration is
-required. Reindexing, generation pruning and undo do not alter preserved versions.
+required. Reindexing leaves preserved versions intact.
 There is no automatic expiry or garbage collection. Deleting or moving the owning
 note makes ID-based evidence resolution fail explicitly; it does not silently resolve
 a different document. Moving source records between vaults is outside this initial

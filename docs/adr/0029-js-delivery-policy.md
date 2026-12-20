@@ -6,8 +6,8 @@ Status: Accepted
 
 track emits JavaScript-running pages on three kinds of surface:
 
-- the **live web workspace** (`track web`), a Vite-built React frontend embedded in the Go binary;
-- the **static site** (`track export-site`), the same frontend in static mode copied into the export;
+- the **local reader** (`track web`) with the Vite-built React frontend,
+- the **static site** (`track export-site`) with the same reader,
 - **standalone render artifacts** (`track render`): a single-chart HTML page and the composed
   article, generated as one self-contained file.
 
@@ -19,9 +19,9 @@ from where, and how versions stay in step.
 
 ## Decision
 
-- **App surfaces bundle everything.** The web workspace and the static export load all JavaScript
+- **App surfaces bundle everything.** The local reader and the static export load all JavaScript
   from the Vite build: heavy libraries are lazily loaded, content-hashed chunks (pages that never
-  show a chart/diagram/PDF never fetch those chunks). No CDN scripts. The workspace works offline
+  show a chart/diagram/PDF never fetch those chunks). No CDN scripts. The reader works offline
   and the exported site has no third-party runtime dependency. The one exception is a third-party
   *service* script that cannot be self-hosted — Twitter's `widgets.js` for tweet embeds (and service
   iframes like YouTube); notes without such embeds load nothing remote.
@@ -39,7 +39,7 @@ major-version pin (`marked@12`) with nothing to unify against.
 
 ## Consequences
 
-- The workspace and exported sites keep working with no network beyond their own origin; artifact
+- The reader and exported sites keep working with no network beyond their own origin; artifact
   pages still need network access at view time (already documented in the visualization spec).
 - ECharts upgrades are atomic across surfaces: `web/package.json` and `echartsCDN` move together or
   the render tests fail.

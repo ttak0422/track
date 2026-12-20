@@ -47,15 +47,14 @@ credentials, fragments, loopback hosts and query keys before offering a one-moun
 for that exact URL/origin. No request/iframe exists before the click. Changing the definition or
 navigating away removes admission; disconnect removes the iframe and reconnect replaces it. Admission is keyed by the document/vault identity tree and fence text, so cached note switches and included-note changes cannot carry a live frame into another document.
 
-The frame sandbox admits scripts and same-origin for Grafana's own API/storage, but neither top
-navigation, popups, forms, downloads nor a native bridge. Same-origin and loopback starting URLs are
+The iframe sandbox allows scripts and same-origin access for Grafana's own API and storage.
+It blocks top navigation, popups, forms and downloads. Same-origin and loopback starting URLs are
 rejected. This is an explicit trust boundary to an existing server, not a claim to constrain every
 subresource or redirect controlled by an admitted server. No Track proxy, service account, credential
-injection, anonymous mode or sharing setting is added. The native URL policy still applies.
+injection, anonymous mode or sharing setting is added.
 Grafana X-Frame-Options/frame-ancestors, server permissions and
 cookie restrictions can still prevent use. Cross-origin load events cannot prove readiness; a visible
-external fallback is always offered. Authenticated Grafana and manual WKWebView QA require a known
-server and are not inferred from mocked iframe tests.
+external fallback is always offered. Verifying authenticated access requires a real Grafana server.
 
 Official references: [sharing](https://grafana.com/docs/grafana/latest/visualizations/dashboards/share-dashboards-panels/),
 [framing configuration](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/#allow_embedding).

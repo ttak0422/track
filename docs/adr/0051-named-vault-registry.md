@@ -21,7 +21,7 @@ vault to the *same* database file, so two vaults would silently overwrite each o
 
 Separately, the index's deletion reconciliation used to move the sidecar of a vanished note into
 `.track/trash` — and reconciliation runs as a *read-path* side effect (`RefreshIfStale` → `Full`
-before search/query/tasks). A read command that relocates files turns every staleness check into a
+before a search). A read command that relocates files turns every staleness check into a
 potential mutation, which multiplies risk as soon as maintenance sweeps several vaults, some of
 them unmounted cloud storage.
 

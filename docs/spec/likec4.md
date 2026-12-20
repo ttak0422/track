@@ -1,8 +1,8 @@
 # LikeC4 note diagrams
 
 The `likec4` Markdown fence and `.c4` / `.likec4` text attachments describe one self-contained
-architecture model with multiple explicit views. The same React renderer is used by the live Web
-workspace, the native WKWebView frontend, and the public static site.
+architecture model with multiple explicit views. The [Web reader](web.md) uses the same React
+renderer for local and published snapshots.
 
 ## Runtime boundary
 
@@ -29,7 +29,6 @@ workspace, the native WKWebView frontend, and the public static site.
 View buttons use text controls (design variant 1). Selecting a view remounts the shared
 `DiagramFrame`, so initial fit, pan, zoom, Reset and popup behavior stay consistent with other note
 diagrams. The full source is available from Copy source and is retained alongside error messages.
-The selected view survives source edits when its identifier still exists.
 
 The renderer is the official Graphviz exporter, not the full LikeC4 React application. Some shapes
 and layout differ, and icons, custom CSS/HTML, clickable links, node navigation and manual layouts

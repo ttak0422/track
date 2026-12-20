@@ -45,12 +45,6 @@ Concretely, for the first slice:
 
 ## Alternatives considered
 
-- **Embed View Specs in notes (Babel code blocks), with live re-render.** The web reader already has the
-  machinery for this (fsnotify + SSE; see ADR 0019 / `internal/track/webui`), so note-embedded specs
-  could update in place as a note (or its data) is saved. We deferred it: the standalone-spec path is
-  simpler, testable without the server, and keeps track's single source of truth in one place. The View
-  Spec struct is the same unit a Babel path would parse, so this remains a pure addition later — no model
-  change required.
 - **Import canonical data into SQLite.** Rejected for the MVP as premature; JSONL files are enough to get
   data → spec → chart working, and the model is storage-agnostic if a query layer is added later.
 - **Bundle Chart.js into the output.** Rejected for now in favor of a CDN reference to keep output simple;

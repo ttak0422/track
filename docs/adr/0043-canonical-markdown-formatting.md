@@ -11,8 +11,7 @@ files, duplicate titles) — but it makes diffs noisy and notes inconsistent.
 
 Prior art: `gofmt`, Prettier, and org-mode's built-in indentation all establish that a *canonical*
 formatter earns its keep by being small, opinionated, and idempotent, so it can run unattended and in
-CI without a human weighing each change. Notes carry executable fenced code blocks (see
-`docs/adr/0018`-era babel work), which a formatter must never disturb.
+CI without a human weighing each change. The formatter must preserve code fences and their contents verbatim.
 
 ## Decision
 

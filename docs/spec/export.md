@@ -58,11 +58,11 @@ A labeled action link is flattened to its label; a bare angle-bracketed action w
 Export preserves fenced code verbatim, including the full opening line and its language or
 other arguments. A matching close uses the same marker and at least as many backticks or
 tildes as the opening fence. A longer outer fence protects shorter examples inside it.
-Track never evaluates the code or inserts stored output. A `track-query` fence remains source.
+Track never evaluates the code or inserts stored output.
 
-**Review older notes before sharing.** Export now includes the full source even if a legacy
+**Review older notes before sharing.** Export includes the full source even if a legacy
 block specifies `:exports none` or `:exports results`. Remove sensitive content from the copy
-before publishing. The `--exports-default` option has been retired.
+before publishing.
 
 ### Legacy footmatter
 
@@ -118,7 +118,7 @@ Go renderer produces standalone HTML, relative navigation and content-addressed 
 The landing page and note pages use the same published keys as the optional bundle format.
 Markdown raw HTML is disabled. View Spec image attachments are rendered as SVG.
 The home dashboard uses only the published notes. The interactive frontend also draws resolved
-`viewspec` charts and `metrics-dashboard` panels. Old query and execution examples remain code.
+`viewspec` charts and `metrics-dashboard` panels.
 The vault keys `web.home` and `web.icon` still select a landing page and favicon.
 
 Use repeated `--id` for a selection. The root is always included and `--all` excludes journals.

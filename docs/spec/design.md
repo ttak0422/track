@@ -1,6 +1,6 @@
-> Apply the reader styles to local and published pages. Editing controls are historical. See [ADR 0088](../adr/0088-markdown-in-neovim.md).
-
 # Web Design Master
+
+These rules apply to the [Web reader](web.md) on local and published snapshots.
 
 The reference for styling web UI (`web/src/styles.css`). When adding or
 restyling a control, pick exactly one variant below and follow its recipe. If
@@ -84,7 +84,7 @@ The default categorical strokes must clear 3:1 on `--bg`, `--panel`, and `--pane
 custom palettes remain the author's responsibility.
 
 Non-color tokens: `--font-sans` (IBM Plex Sans JP for the reading surface),
-`--font-mono` (the one mono stack: code, the editor, section labels),
+`--font-mono` (code and section labels),
 `--measure` (the prose column), `--radius-sm` (4px, badges and inline chips),
 `--radius` (6px, controls and inputs), `--radius-lg` (8px, panels and
 floating layers). Those three are the whole radius scale — a control that
@@ -178,8 +178,7 @@ inset. Hover moves the thumb to `--muted`. Scrollers whose chrome would compete
 with the content — code blocks, the rail and preview panes — may
 keep their bars hidden.
 
-The ordinary read-only note uses the reader's visible scrollbar; its thumb
-belongs to the reading surface rather than to the surrounding workspace chrome.
+The note's scrollbar belongs to the reading surface. Keep its thumb visible.
 
 ### Search matches
 
@@ -272,13 +271,12 @@ Single-line fields carry editability with a bottom hairline, not a box.
 
 - `border: 0; border-bottom: 1px solid var(--line);` transparent background;
   focus moves the line to `--mark`.
-- Canonical: `.home-hero .searchbox input`, `input.modal-input`.
+- Use `.search-popup .searchbox input` as the reference.
 - A numeric setting is the same field with `type="number"` and `min`/`max`/`step`,
   so the native spinner and the arrow keys do the stepping and nothing has to be
   drawn for them. It is sized to the digits it holds rather than to its container,
   and its unit stands beside it as plain text — a field with no box has nowhere to
   put a suffix. Canonical: `.size-input` (Settings > Text size).
-- Exception: the multi-line editor textarea keeps a boxed `--panel-soft` field.
 
 ### 6. Section label — the caption naming a region
 
@@ -413,9 +411,8 @@ Dates written inside a checkbox line stay in the body and never create calendar 
 - The aside's graph draws its centre node filled with `--mark`, its other
   nodes filled with `--bg` and outlined 1px in `--line-node`, and its edges in
   `--line-strong`. Node size carries outgoing-link count relative to the median
-  positive count across the authorized vault, computed before authenticated view
-  filters or caps. Published sites instead use only published nodes and in-set
-  links; they never inherit private-vault counts or statistics. For count `c`
+  positive count in the snapshot. Count only links between included nodes so
+  published sites reveal no statistics about excluded notes. For count `c`
   and median `m`, the engine adds `area_score = 1 + 4q/(1+q)`, where
   `q = (c/(2m))²`; calling that score `s`, the canvas draws
   `r = sqrt(4² + (s-1)/4 * (17²-4²))` CSS pixels. Zero links stay at 4px;
@@ -507,16 +504,7 @@ Dates written inside a checkbox line stay in the body and never create calendar 
 
 ## Trying a restyle
 
-A candidate design is a token set, not a branch (ADR 0068):
-
-- Write each candidate as a `[data-theme-variant="…"]` block in
-  `web/src/dev/candidates.css` — dev-only, never bundled. Because everything
-  reads tokens, charts and diagrams follow automatically.
-- Preview on the dev server (`make site-dev`) at `/gallery`: the variants above
-  rendered under any candidate, and all candidates side by side. Any dev URL
-  accepts `?variant=…&theme=…`.
-- `make design-shots` screenshots candidates × light/dark into
-  `_design-shots/index.html` for a one-page comparison.
-- Adopting a candidate edits **this document first** (tokens, principles), then
-  `styles.css` follows. Candidates never merge as-is.
-
+Record changes to tokens and control variants here first, then update
+`web/src/styles.css`. Build a local snapshot with `nix develop --command make site`.
+Run `make site-serve` to compare the reader in light and dark themes at wide
+and narrow widths. Check charts, diagrams, navigation and previews alongside text.

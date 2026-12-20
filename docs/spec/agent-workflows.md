@@ -1,6 +1,9 @@
 # Agent Workflow Specification
 
-This document is a tool-neutral guide for agents that use track through the CLI.
+Agents use Track through the CLI. Save findings and work logs as
+[linked pages and records](#choosing-where-to-write) and keep checklists in Markdown.
+To adapt existing scripts and hooks for v1, see
+[Upgrading older workflows](../help/note/1785024003000.md#upgrading-older-workflows).
 
 ## Installing skills
 
@@ -103,7 +106,7 @@ use `ref` for Markdown and `vault_ref` for the cover image.
 
 ## CLI Contract
 
-Normal commands return one compact JSON object on stdout. Check the exit code and the JSON `error` field. Invalid commands can print usage on stderr. `dump` returns placeholder JSON for debugging. `version` and help print text. `export` writes Markdown to stdout or, with `--out`, returns a JSON path. Review exports before sharing them because code blocks include their source, even with legacy `:exports` options.
+Normal commands return one compact JSON object on stdout. Check the exit code and the JSON `error` field. Invalid commands can print usage on stderr. `dump` returns placeholder JSON for debugging. `version` and help print text. `export` writes Markdown to stdout or, with `--out`, returns a JSON path. Review [exported code fences](export.md#code-fences) before sharing a document.
 
 `track export-site` writes its static HTML site under `--out` and, when `--base-url` is supplied, also
 writes `<out>/sitemap.xml` and `<out>/robots.txt`. The sitemap contains only the pages emitted by that

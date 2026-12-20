@@ -70,7 +70,7 @@ The following top-level directories, recursively, are included:
 | `data/` | Canonical observations / JSONL data |
 | `calendar/` | Archived event records, revisions and deleted content |
 | `apps/` | Vault-local static app files; browser localStorage is outside the vault |
-| `.track/` | Configuration, note sidecars, comments, trash, source versions and retained history such as `gen/`, `requests/` and `timelines/` |
+| `.track/` | Configuration, note sidecars, comments, trash, source versions and [retained history](storage.md#compatibility-with-earlier-vaults) |
 
 A v1 vault requires `page/` and `record/`. Legacy vaults use `note/`. Both layouts also
 require `journal/`, `template/`, `assets/`, `data/` and `.track/notes/` as real directories.
@@ -82,11 +82,10 @@ explicitly excluded; unexpected directories, links or special entries named `.DS
 cause an error. The check also prevents accidentally backing up an arbitrary personal
 directory with a partial Track layout.
 
-The configured machine file itself is not included (placing that file or a hard link to
-it inside an included directory causes an error): it can contain retired agent
-credentials, local paths, cache locations, and display settings. The vault's config
-schema has no credential fields, so `.track/config.yml` is preserved byte for byte
-without parsing or rewriting it. This is not content scanning or redaction: independent
+The machine configuration may contain credentials, local paths, cache locations and
+display settings. Backup excludes this file and fails if an included directory contains
+it or a hard link to it. The vault's config schema has no credential fields. Track preserves
+`.track/config.yml` byte for byte without parsing or rewriting it. This is not content scanning or redaction: independent
 copies of machine configuration and any secrets written in vault files remain included.
 Review vault content and protect the resulting archive accordingly. No external paths,
 environment values, machine-owned palette, SQLite databases, WAL/SHM files or caches are

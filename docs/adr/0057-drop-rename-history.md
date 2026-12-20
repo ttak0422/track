@@ -19,20 +19,11 @@ it, or documenting it.
 The cost is out of proportion to that. `renames.yaml` is an **append-only record
 of every title the vault has ever used**, kept forever, inside the vault. A vault
 checked into a repository or published therefore ships the titles its author
-renamed away from — which is often exactly why they renamed. It is the same class
-of leak as the journal tree recording which days someone worked and `.track/gen/`
-keeping every past state (ADR 0055), except those are useful enough to earn a
-switch. A quickfix suggestion is not.
-
-It also has to be carried: generations snapshot it as a special-cased single file
-alongside the directories they copy.
+renamed away from — which is often exactly why they renamed.
 
 ## Decision
 
-Remove the rename history: the `.track/renames.yaml` file, the `rename` package's
-history type and its `Append`/`LatestReachable`, `Config.RenamesPath`, the
-generation snapshot's single-file special case, and the LSP code action that read
-it.
+Remove the rename history file and the LSP code action that depended on it.
 
 Renames keep doing the part that matters — the in-vault backlink rewrite — which
 was always where the guarantee lived.
@@ -47,8 +38,6 @@ was always where the guarantee lived.
   source), just now with nothing to contradict it.
 - A vault checked into a repository no longer carries the titles its author
   renamed away from.
-- Generations snapshot only directories (`note/`, `journal/`, `.track/notes/`);
-  the single-file copy path is gone.
 - Cross-vault `[[vault:title]]` references were never repaired by the history
   (it is vault-local, and ADR 0053 accepts that a rename breaks inbound qualified
   references). That is unchanged.

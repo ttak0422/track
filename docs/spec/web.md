@@ -40,8 +40,7 @@ available. The reader keeps preferences and recent notes in the browser.
 
 The desktop rail keeps navigation and Settings available while the page scrolls.
 On narrow screens and devices without hover, tap the draggable site mark for the menu.
-When enabled, Calendar groups notes by creation and edit dates. It excludes independent
-events and task deadlines.
+When enabled, [Calendar](design.md#activity-calendar) groups notes by creation and edit dates.
 
 ### Search results
 
@@ -83,8 +82,9 @@ leaves both the link and the preview.
 
 ## Read-only content
 
-Checkbox lines remain Markdown. Legacy query and executable fences display their source.
-View Spec charts and metrics dashboards are resolved when Track builds the snapshot.
+Checkboxes are read-only. Track displays unrecognized code fences as source and resolves
+[ViewSpec charts](visualization.md) and [metrics dashboards](metrics-dashboards.md) when
+it builds the snapshot.
 Copying text stays in the browser.
 [ADR 0088](../adr/0088-markdown-in-neovim.md)
 describes the editing workflow.

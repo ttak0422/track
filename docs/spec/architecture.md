@@ -5,7 +5,7 @@ track is a journal and Zettelkasten note tool built around a Go engine and a thi
 ## Source of Truth
 
 The Go engine is the source of truth for note parsing, metadata loading, indexing, search, and link resolution.
-The CLI and LSP server are frontends over the same engine packages.
+The CLI, LSP server and goda.vim host share these engine packages.
 The Neovim plugin delegates persistent behavior to those Go frontends instead of implementing state management itself.
 
 Reusable engine code lives under `internal/track/*`:
@@ -31,18 +31,18 @@ The editor opens ordinary Markdown files. A GUI such as nagi can resolve local i
 2. Per-note metadata is written under `.track/notes/`.
 3. The indexer parses note bodies and metadata.
 4. The SQLite cache index under the user cache directory is updated.
-5. Neovim commands fetch keywords, resolve terms, and open paths through the CLI or LSP server.
+5. Neovim uses goda.vim for title lookup, the CLI for document creation and the LSP server for navigation and rename.
 
 ## Neovim Frontend
 
 The Lua plugin is intentionally thin:
 
-- It resolves the `track` and `track-lsp` binaries.
+- It resolves the `track`, `track-lsp` and `track-goda` binaries.
 - It resolves the vault from the user config file or `setup({ vault_dir = ... })`, defaulting to `$HOME/track` when neither is set (ADR 0015); `TRACK_VAULT=<path>` selects the active vault by path, which is how an unregistered vault is addressed (ADR 0061).
 - It registers the `:Track` dispatcher command with subcommands such as `:Track open`, `:Track follow`, and `:Track journal`.
 - Markdown display, wrapping and conceal follow Neovim and its GUI.
 - It starts `track-lsp` for markdown buffers under the vault.
-- It renders resolved `textDocument/documentLink` results as underlined ranges and highlights unresolved `[[...]]` distinctly.
+- It underlines resolved links. The LSP server reports unresolved links through diagnostics.
 - It follows links through `textDocument/definition` and completes titles inside `[[` through `textDocument/completion`.
 
 Persistent behavior should stay in the Go engine unless there is a clear reason to duplicate it in Lua.
