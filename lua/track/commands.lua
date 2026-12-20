@@ -107,6 +107,10 @@ function M.setup()
       require("track.web").open(opts.fargs)
    end, { nargs = "*", desc = "Open the read-only local Web reader" })
 
+   register("webSplit", function(opts)
+      require("track.web").open(opts.fargs, true)
+   end, { nargs = "*", desc = "Open or refresh the read-only Web reader in a Nagi split" })
+
    register("webStop", function()
       require("track.web").stop()
    end, { desc = "Stop the Web reader started by this editor" })
