@@ -6,8 +6,8 @@ This document is a tool-neutral guide for agents that use track through the CLI.
 
 The official plugin lives in [plugins/track](../../plugins/track/skills/). The CLI embeds
 the contents of its `skills/` directory at build time. Choose one owner for each installed
-name. [Track Lab](https://github.com/ttak0422/track-lab) can add research, writing and
-task workflows independently. Neither repository needs the other to build its skill package.
+name. [Track Lab](https://github.com/ttak0422/track-lab) provides optional Markdown
+authoring, research, writing and task workflows. Each repository builds its own package.
 
 ### Without Nix
 

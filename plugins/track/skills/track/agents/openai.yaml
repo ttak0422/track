@@ -1,4 +1,4 @@
 interface:
   display_name: "Track"
-  short_description: "リンク付き Markdown vault を保守する"
-  default_prompt: "$track を使って、私の track vault 内のリンク付き Markdown ノートを保守してください。"
+  short_description: "Maintain a Track vault and its links"
+  default_prompt: "Use $track to inspect my vault and explain any issues before making repairs."

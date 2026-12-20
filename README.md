@@ -42,9 +42,9 @@ flake.nix                # Go CLI + Vim plugin packaging
 ## Agent skills
 
 The [Track plugin](plugins/track/skills/) ships with the CLI. It covers choosing a page, record
-or journal, creating and finding notes, Markdown, comments, versioned sources, vault maintenance
-and v0 migration. [Track Lab](https://github.com/ttak0422/track-lab) adds optional research,
-writing and project workflows.
+or journal, creating and finding notes, comments, versioned sources, vault maintenance and
+v0 migration. [Track Lab](https://github.com/ttak0422/track-lab) adds optional Markdown
+authoring, research, writing and project workflows.
 
 ```sh
 track skills                         # list the bundled names
@@ -55,9 +55,6 @@ Use the exported directories, the Codex or Claude Code plugin in this checkout, 
 `nix build .#track-skills`. They contain the same skill files. See
 [installation and updates](docs/spec/agent-workflows.md#installing-skills) for a local install
 and a Home Manager example with optional Lab skills.
-
-`track-markdown` is adapted from Steph Ango's
-[obsidian-skills](https://github.com/kepano/obsidian-skills) (MIT).
 
 ## Data safety
 

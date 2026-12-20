@@ -1,7 +1,7 @@
 {
   "name": "track",
-  "version": "1.0.0",
-  "description": "Use Track v1 to create pages, retain records, find notes, write Markdown, manage sources and comments, and migrate a vault.",
+  "version": "1.0.1",
+  "description": "Use Track v1 to create and find notes, manage a vault, review passages, cite saved sources and migrate from v0.",
   "author": {
     "name": "ttak0422"
   },

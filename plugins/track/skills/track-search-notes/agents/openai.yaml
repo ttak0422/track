@@ -1,4 +1,4 @@
 interface:
   display_name: "Track Search Notes"
-  short_description: "track ノートの検索と閲覧"
-  default_prompt: "$track-search-notes を使って、私の track ボールト内のノートを探す。"
+  short_description: "Find and read notes in a Track vault"
+  default_prompt: "Use $track-search-notes to find the notes about my current project."
