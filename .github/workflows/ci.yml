@@ -103,6 +103,10 @@ jobs:
         timeout-minutes: 2
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -l scripts/e2e/nvim_editor_view_guard.lua
 
+      - name: Neovim note commands E2E
+        timeout-minutes: 2
+        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_note_commands.lua
+
       - name: Neovim goda title and rename E2E
         timeout-minutes: 3
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_goda_rename.lua
