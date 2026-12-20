@@ -68,7 +68,7 @@ func TestLaunchManifestStableAndContextBound(t *testing.T) {
 	if _, e := VerifyReadOnlyLaunchManifest(context.Background(), m.Selector, f.private, m.Revision); e != nil {
 		t.Fatal(e)
 	}
-	t.Setenv("TRACK_GEN_KEEP", "11")
+	t.Setenv("TRACK_CAPTURE_INBOX", "Updated inbox")
 	if e := verifyManifestInputs(context.Background(), m); !errors.Is(e, ErrLaunchManifestChanged) {
 		t.Fatalf("context changed: %v", e)
 	}

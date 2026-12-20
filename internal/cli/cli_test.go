@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ttak0422/track/internal/track/config"
-	"github.com/ttak0422/track/internal/track/note"
 	_ "modernc.org/sqlite"
 )
 
@@ -106,6 +104,38 @@ func TestUnknownCommand(t *testing.T) {
 	_, code := capture(t, func() int { return Run([]string{"bogus"}) })
 	if code != 1 {
 		t.Fatalf("expected exit 1 for unknown command, got %d", code)
+	}
+}
+
+func TestRetiredCommandsRejectBeforeOpeningVault(t *testing.T) {
+	// An empty vault makes even initialization or a new index visible.
+	vault := t.TempDir()
+	t.Setenv("TRACK_VAULT", vault)
+	t.Setenv("TRACK_CACHE_DIR", filepath.Join(vault, "cache"))
+	t.Setenv("TRACK_CONFIG", filepath.Join(t.TempDir(), "missing.yml"))
+	for _, args := range [][]string{
+		{"gen", "increment"}, {"event", "list"}, {"agent", "list"}, {"task", "cycle", "--id", "100", "--line", "1"},
+		{"tasks"}, {"toggle", "--id", "100", "--line", "1"}, {"timeline", "--id", "100"},
+		{"babel", "tangle", "--id", "100"}, {"query", "TABLE title"},
+	} {
+		out, code := capture(t, func() int { return Run(args) })
+		if code != 1 || out != "" {
+			t.Fatalf("%v still handled: code=%d stdout=%q", args, code, out)
+		}
+	}
+	for _, args := range [][]string{
+		{"graph", "--orphans"}, {"agenda", "--mode", "planning"}, {"export", "--exports-default", "both", "--id", "100"},
+	} {
+		out, code := runIn(t, vault, args...)
+		if code != 1 || out["error"] == nil {
+			t.Fatalf("%v accepted: code=%d out=%v", args, code, out)
+		}
+	}
+	if out, code := runIn(t, vault, "dump"); code != 0 || out["version"] != Version {
+		t.Fatalf("dump failed: code=%d out=%v", code, out)
+	}
+	if entries, err := os.ReadDir(vault); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected writes: %v (%v)", entries, err)
 	}
 }
 
@@ -332,6 +362,11 @@ func TestAgendaListsNotesByDay(t *testing.T) {
 		t.Fatalf("unexpected agenda note: %v", first)
 	}
 
+	active, code := runIn(t, vault, "agenda", "--mode", "activity", "--date", out["date"].(string))
+	if code != 0 || len(active["notes"].([]any)) != 1 || active["notes"].([]any)[0].(map[string]any)["title"] != "Today A" {
+		t.Fatalf("activity agenda lost today's note: %v", active)
+	}
+
 	// A day with no activity returns an empty list rather than an error.
 	empty, code := runIn(t, vault, "agenda", "--date", "2020-01-01")
 	if code != 0 {
@@ -342,56 +377,6 @@ func TestAgendaListsNotesByDay(t *testing.T) {
 	}
 	if list, _ := empty["notes"].([]any); len(list) != 0 {
 		t.Fatalf("agenda for empty day = %v, want none", empty["notes"])
-	}
-}
-
-func TestAgendaPlanningModeCrossSectionsOpenDatedTasks(t *testing.T) {
-	vault := t.TempDir()
-	// Two notes carry open tasks in every planning bucket: overdue, scheduled on the planning day, due
-	// soon (within the 7-day horizon), and decoys that must stay out — done, undated, and due far out.
-	if _, code := runIn(t, vault, "new", "--title", "Planning A", "--body", strings.Join([]string{
-		"- [ ] Overdue A [#A] [due:2026-07-09]",
-		"- [ ] Scheduled today [sched:2026-07-11] [due:2026-07-20]",
-		"- [ ] Due soon [due:2026-07-15]",
-		"- [x] Done overdue [due:2026-07-01]",
-		"- [ ] Far future [due:2026-07-30]",
-		"- [ ] Undated",
-	}, "\n")); code != 0 {
-		t.Fatalf("new Planning A failed: %v", code)
-	}
-	if _, code := runIn(t, vault, "new", "--title", "Planning B", "--body", "- [ ] Overdue plain [due:2026-07-10]\n"); code != 0 {
-		t.Fatalf("new Planning B failed: %v", code)
-	}
-
-	out, code := runIn(t, vault, "agenda", "--mode", "planning", "--date", "2026-07-11")
-	if code != 0 {
-		t.Fatalf("agenda --mode planning failed: %v", out)
-	}
-	if out["date"] != "2026-07-11" || out["mode"] != "planning" {
-		t.Fatalf("agenda echoed wrong envelope: %v", out)
-	}
-	tasks, ok := out["tasks"].([]any)
-	if !ok {
-		t.Fatalf("agenda planning tasks = %v, want a list", out["tasks"])
-	}
-	// Urgency order: nearest due first, then priority on ties. The scheduled-today task sorts by its
-	// deadline (2026-07-20), after the due-soon one (2026-07-15); the overdue [#A] leads the overdue
-	// plain one, and every decoy stays out.
-	want := []string{"Overdue A", "Overdue plain", "Due soon", "Scheduled today"}
-	if len(tasks) != len(want) {
-		t.Fatalf("planning tasks = %v, want %d: %v", tasks, len(want), want)
-	}
-	for i, text := range want {
-		got := tasks[i].(map[string]any)["text"]
-		if got != text {
-			t.Errorf("planning task %d = %v, want %q", i, got, text)
-		}
-	}
-
-	// An invalid mode is a hard error, not a silent fallback to the activity view.
-	bad, code := runIn(t, vault, "agenda", "--mode", "bogus")
-	if code == 0 {
-		t.Fatalf("agenda --mode bogus should fail, got %v", bad)
 	}
 }
 
@@ -884,271 +869,6 @@ func TestSearchBodyFTSReindexAndFallback(t *testing.T) {
 	// term routes the whole query through the scan fallback, which honours the same OR grouping.
 	if got := bodyHitIDs("世界 OR servicemesh"); func() bool { slices.Sort(got); return !slices.Equal(got, []int64{800, 801}) }() {
 		t.Fatalf("OR across both notes should match both, got %v", got)
-	}
-}
-
-func TestBabelExecRunsAndStores(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("sh not available")
-	}
-	vault := t.TempDir()
-	t.Setenv("TRACK_BABEL_SH", "sh {{file}}")
-
-	if _, code := runIn(t, vault, "new", "--title", "Demo", "--id", "500"); code != 0 {
-		t.Fatal("new failed")
-	}
-	body := "# Demo\n\n```sh :name hi :results output\necho hello\n```\n"
-	if err := os.WriteFile(filepath.Join(vault, "note", "500.md"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	out, code := runIn(t, vault, "babel", "exec", "--id", "500", "--name", "hi")
-	if code != 0 {
-		t.Fatalf("babel exec failed: %v", out)
-	}
-	if out["status"] != "success" || out["stdout"] != "hello\n" || out["stored"] != true {
-		t.Fatalf("unexpected result: %v", out)
-	}
-
-	metaContent, err := os.ReadFile(vault + "/.track/notes/500.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Fresh Babel results carry validated input hashes and execution keys (sidecar version 12).
-	if !strings.Contains(string(metaContent), "version: 12") || !strings.Contains(string(metaContent), "hi:") {
-		t.Fatalf("sidecar should store the block result: %q", metaContent)
-	}
-
-	restored, code := runIn(t, vault, "babel", "restore", "--id", "500")
-	if code != 0 {
-		t.Fatalf("babel restore failed: %v", restored)
-	}
-	restoredBlocks := restored["blocks"].([]any)
-	if len(restoredBlocks) != 1 {
-		t.Fatalf("expected one restored block, got %v", restoredBlocks)
-	}
-	restoredBlock := restoredBlocks[0].(map[string]any)
-	if restoredBlock["id"] != "hi" || restoredBlock["stdout"] != "hello\n" || restoredBlock["restored"] != true {
-		t.Fatalf("unexpected restored block: %v", restoredBlock)
-	}
-	if int(restoredBlock["end_line"].(float64)) != 4 {
-		t.Fatalf("expected restored end_line 4, got %v", restoredBlock["end_line"])
-	}
-
-	if err := os.WriteFile(filepath.Join(vault, "note", "500.md"), []byte("# Demo\n\n```sh :name hi :results output\necho changed\n```\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	stale, code := runIn(t, vault, "babel", "restore", "--id", "500")
-	if code != 0 {
-		t.Fatalf("babel restore after edit failed: %v", stale)
-	}
-	if got := len(stale["blocks"].([]any)); got != 0 {
-		t.Fatalf("stale result should not be restored, got %v", stale["blocks"])
-	}
-}
-
-func TestBabelExecResolvesJournalID(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("sh not available")
-	}
-	vault := t.TempDir()
-	t.Setenv("TRACK_BABEL_SH", "sh {{file}}")
-
-	body := "# Journal\n\n```sh :name hi :results output\necho journal\n```\n"
-	created, code := runIn(t, vault, "journal", "--body", body)
-	if code != 0 {
-		t.Fatalf("journal failed: %v", created)
-	}
-	id := strconv.FormatInt(int64(created["id"].(float64)), 10)
-
-	out, code := runIn(t, vault, "babel", "exec", "--id", id, "--name", "hi")
-	if code != 0 {
-		t.Fatalf("babel exec journal by id failed: %v", out)
-	}
-	if out["status"] != "success" || out["stdout"] != "journal\n" {
-		t.Fatalf("unexpected result: %v", out)
-	}
-}
-
-func TestBabelExecByLine(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("sh not available")
-	}
-	vault := t.TempDir()
-	t.Setenv("TRACK_BABEL_SH", "sh {{file}}")
-
-	runIn(t, vault, "new", "--title", "Demo", "--id", "502")
-	// Two blocks; the cursor row (0-based) lands inside the second one.
-	body := "# Demo\n\n```sh\necho first\n```\n\n```sh\necho second\n```\n"
-	if err := os.WriteFile(filepath.Join(vault, "note", "502.md"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	out, code := runIn(t, vault, "babel", "exec", "--id", "502", "--line", "7")
-	if code != 0 {
-		t.Fatalf("babel exec by line failed: %v", out)
-	}
-	if out["stdout"] != "second\n" {
-		t.Fatalf("expected the second block to run, got %v", out)
-	}
-	if int(out["end_line"].(float64)) != 8 {
-		t.Fatalf("expected end_line 8, got %v", out["end_line"])
-	}
-}
-
-func TestBabelExecCanUseStdinBody(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("sh not available")
-	}
-	vault := t.TempDir()
-	t.Setenv("TRACK_BABEL_SH", "sh {{file}}")
-
-	runIn(t, vault, "new", "--title", "Demo", "--id", "503")
-	if err := os.WriteFile(filepath.Join(vault, "note", "503.md"), []byte("# Demo\n\n```sh\necho saved\n```\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	unsaved := "# Demo\n\n```sh\necho unsaved\n```\n"
-
-	out, code := runInWithStdin(t, vault, unsaved, "babel", "exec", "--id", "503", "--line", "3", "--body-stdin")
-	if code != 0 {
-		t.Fatalf("babel exec with stdin body failed: %v", out)
-	}
-	if out["stdout"] != "unsaved\n" {
-		t.Fatalf("expected stdin body to run, got %v", out)
-	}
-}
-
-func TestBabelExecRefusesEvalNo(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("sh not available")
-	}
-	vault := t.TempDir()
-	t.Setenv("TRACK_BABEL_SH", "sh {{file}}")
-
-	runIn(t, vault, "new", "--title", "D", "--id", "501")
-	if err := os.WriteFile(filepath.Join(vault, "note", "501.md"), []byte("# D\n\n```sh :name x :eval no\necho hi\n```\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	out, code := runIn(t, vault, "babel", "exec", "--id", "501", "--name", "x")
-	if code != 1 {
-		t.Fatalf("expected refusal exit 1, got %d (%v)", code, out)
-	}
-	if msg, _ := out["error"].(string); !strings.Contains(msg, "eval no") {
-		t.Fatalf("expected :eval no error, got %v", out)
-	}
-}
-
-func TestBabelRunVarsAndBlockReferences(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("sh not available")
-	}
-	vault := t.TempDir()
-	t.Setenv("TRACK_BABEL_SH", "sh {{file}}")
-
-	runIn(t, vault, "new", "--title", "Vars", "--id", "510")
-	body := "# Vars\n\n" +
-		"```sh :name base\necho 21\n```\n\n" +
-		"```sh :name double :var n=base\necho $((n * 2))\n```\n\n" +
-		"```sh :name greet :var who=note\necho \"hello $who\"\n```\n"
-	if err := os.WriteFile(filepath.Join(vault, "note", "510.md"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// :var greeting literal, overridable from the CLI.
-	out, code := runIn(t, vault, "babel", "run", "--id", "510", "--name", "greet")
-	if code != 0 || out["stdout"] != "hello note\n" {
-		t.Fatalf("literal :var run: %v", out)
-	}
-	out, code = runIn(t, vault, "babel", "run", "--id", "510", "--name", "greet", "--var", "who=cli")
-	if code != 0 || out["stdout"] != "hello cli\n" {
-		t.Fatalf("--var override: %v", out)
-	}
-
-	// A block-reference var needs a stored result first.
-	out, code = runIn(t, vault, "babel", "run", "--id", "510", "--name", "double")
-	if code != 1 || !strings.Contains(out["error"].(string), "no stored result") {
-		t.Fatalf("expected missing-result error, got code=%d out=%v", code, out)
-	}
-	if out, code = runIn(t, vault, "babel", "exec", "--id", "510", "--name", "base"); code != 0 {
-		t.Fatalf("exec base: %v", out)
-	}
-	out, code = runIn(t, vault, "babel", "run", "--id", "510", "--name", "double")
-	if code != 0 || out["stdout"] != "42\n" {
-		t.Fatalf("block-reference var: %v", out)
-	}
-}
-
-func TestBabelExecExpandsNoweb(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("sh not available")
-	}
-	vault := t.TempDir()
-	t.Setenv("TRACK_BABEL_SH", "sh {{file}}")
-
-	runIn(t, vault, "new", "--title", "Noweb", "--id", "511")
-	body := "# Noweb\n\n" +
-		"```sh :name lib\necho from-lib\n```\n\n" +
-		"```sh :name main :noweb yes\n<<lib>>\necho from-main\n```\n"
-	if err := os.WriteFile(filepath.Join(vault, "note", "511.md"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	out, code := runIn(t, vault, "babel", "exec", "--id", "511", "--name", "main")
-	if code != 0 || out["stdout"] != "from-lib\nfrom-main\n" {
-		t.Fatalf("noweb exec: %v", out)
-	}
-}
-
-func TestBabelTangleWritesPlansAndRefusesEscapes(t *testing.T) {
-	vault := t.TempDir()
-
-	runIn(t, vault, "new", "--title", "Tangle", "--id", "512")
-	body := "# Tangle\n\n" +
-		"```sh :name head :tangle scripts/build.sh\necho one\n```\n\n" +
-		"```sh :tangle scripts/build.sh\necho two\n```\n"
-	if err := os.WriteFile(filepath.Join(vault, "note", "512.md"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// Dry run: plan only, nothing on disk.
-	out, code := runIn(t, vault, "babel", "tangle", "--id", "512", "--out-dir", filepath.Join(vault, "note"), "--dry-run")
-	if code != 0 || out["dry_run"] != true {
-		t.Fatalf("tangle dry-run: %v", out)
-	}
-	targets := out["targets"].([]any)
-	if len(targets) != 1 {
-		t.Fatalf("expected one target, got %v", targets)
-	}
-	target := targets[0].(map[string]any)
-	if int(target["blocks"].(float64)) != 2 {
-		t.Fatalf("expected 2 blocks including the overridden block, got %v", target)
-	}
-	outFile := filepath.Join(vault, "note", "scripts", "build.sh")
-	if _, err := os.Stat(outFile); !os.IsNotExist(err) {
-		t.Fatalf("dry-run must not write files: %v", err)
-	}
-
-	// Real run writes only the last block inside the vault.
-	if out, code = runIn(t, vault, "babel", "tangle", "--id", "512", "--out-dir", filepath.Join(vault, "note")); code != 0 {
-		t.Fatalf("tangle: %v", out)
-	}
-	content, err := os.ReadFile(outFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(content) != "echo two\n" {
-		t.Fatalf("tangled content: %q", content)
-	}
-
-	// A target escaping the vault is refused before anything is written.
-	escape := "# T\n\n```sh :tangle ../../outside.sh\necho x\n```\n"
-	if err := os.WriteFile(filepath.Join(vault, "note", "512.md"), []byte(escape), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, code = runIn(t, vault, "babel", "tangle", "--id", "512", "--out-dir", filepath.Join(vault, "note"))
-	if code != 1 || !strings.Contains(out["error"].(string), "outside the output directory") {
-		t.Fatalf("expected escape refusal, got code=%d out=%v", code, out)
 	}
 }
 
@@ -1695,211 +1415,6 @@ func TestBuiltinDefaultProvidedAndOverridden(t *testing.T) {
 	}
 }
 
-func TestToggleCheckbox(t *testing.T) {
-	vault := t.TempDir()
-	body := "# Tasks\n\n- [ ] first\n- [x] second\n- not a checkbox\n"
-	if _, code := runInWithStdin(t, vault, body, "new", "--title", "Tasks", "--id", "500"); code != 0 {
-		t.Fatalf("new failed")
-	}
-	path := filepath.Join(vault, "note", "500.md")
-
-	// Toggle the unchecked item on; the JSON reports the new state and the file is rewritten.
-	res, code := runIn(t, vault, "toggle", "--id", "500", "--line", "3")
-	if code != 0 {
-		t.Fatalf("toggle failed: %v", res)
-	}
-	if res["checked"] != true || res["changed"] != true {
-		t.Fatalf("expected checked+changed, got %v", res)
-	}
-	if got := readFileString(t, path); !strings.Contains(got, "- [x] first") {
-		t.Fatalf("first item should be checked: %q", got)
-	}
-
-	// --state uncheck is idempotent: re-running reports no change.
-	if res, code := runIn(t, vault, "toggle", "--id", "500", "--line", "4", "--state", "uncheck"); code != 0 || res["checked"] != false {
-		t.Fatalf("uncheck failed: %v", res)
-	}
-	again, _ := runIn(t, vault, "toggle", "--id", "500", "--line", "4", "--state", "uncheck")
-	if again["checked"] != false || again["changed"] != false {
-		t.Fatalf("uncheck should be idempotent, got %v", again)
-	}
-
-	// A non-checkbox line is rejected without touching the file.
-	if out, code := runIn(t, vault, "toggle", "--id", "500", "--line", "5"); code == 0 || out["error"] == nil {
-		t.Fatalf("expected error toggling a non-checkbox line, got %v", out)
-	}
-	if out, code := runIn(t, vault, "toggle", "--id", "500", "--line", "99"); code == 0 || out["error"] == nil {
-		t.Fatalf("expected error for out-of-range line, got %v", out)
-	}
-}
-
-func TestTaskWriteRefusesUnexpectedState(t *testing.T) {
-	vault := t.TempDir()
-	body := "# Tasks\n\n- [ ] first\n"
-	if _, code := runInWithStdin(t, vault, body, "new", "--title", "Tasks", "--id", "510"); code != 0 {
-		t.Fatalf("new failed")
-	}
-	path := filepath.Join(vault, "note", "510.md")
-
-	// The line is TODO, so asserting DONE refuses the write — and leaves the file alone.
-	out, code := runIn(t, vault, "task", "set", "--id", "510", "--line", "3", "--state", "DOING", "--expect", "DONE")
-	if code == 0 || out["error"] == nil {
-		t.Fatalf("expected a state mismatch, got %v", out)
-	}
-	if got := readFileString(t, path); !strings.Contains(got, "- [ ] first") {
-		t.Fatalf("a refused write must not touch the file: %q", got)
-	}
-
-	// A typo in the state name is its own error, not a silent always-fails mismatch.
-	if out, code := runIn(t, vault, "task", "set", "--id", "510", "--line", "3", "--state", "DOING", "--expect", "DONEE"); code == 0 || out["error"] == nil {
-		t.Fatalf("expected an unknown-state error, got %v", out)
-	}
-
-	// The matching assertion goes through.
-	if out, code := runIn(t, vault, "task", "set", "--id", "510", "--line", "3", "--state", "DOING", "--expect", "TODO"); code != 0 {
-		t.Fatalf("expected the matching assertion to succeed: %v", out)
-	}
-	if got := readFileString(t, path); !strings.Contains(got, "- [/] first") {
-		t.Fatalf("state should be DOING now: %q", got)
-	}
-
-	// toggle asserts the state it read, so its own read-then-write window is closed too.
-	if out, code := runIn(t, vault, "toggle", "--id", "510", "--line", "3", "--expect", "TODO"); code == 0 || out["error"] == nil {
-		t.Fatalf("expected toggle to refuse a stale expectation, got %v", out)
-	}
-}
-
-func TestTaskCycleRefusesStaleNoteETag(t *testing.T) {
-	vault := t.TempDir()
-	body := "# Tasks [0/2]\n\n- [ ] alpha\n- [ ] beta\n"
-	if _, code := runInWithStdin(t, vault, body, "new", "--title", "Tasks", "--id", "511"); code != 0 {
-		t.Fatalf("new failed")
-	}
-	path := filepath.Join(vault, "note", "511.md")
-	original := []byte(readFileString(t, path))
-	etag := note.ContentETag(original)
-
-	shifted := "# Tasks [0/3]\n\n- [ ] inserted\n- [ ] alpha\n- [ ] beta\n"
-	if err := os.WriteFile(path, []byte(shifted), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out, code := runIn(t, vault, "task", "cycle", "--path", path, "--line", "3", "--etag", etag)
-	errMessage, _ := out["error"].(string)
-	if code == 0 || !strings.Contains(errMessage, "note changed on disk") {
-		t.Fatalf("expected stale-etag conflict, got code=%d out=%v", code, out)
-	}
-	if got := readFileString(t, path); got != shifted {
-		t.Fatalf("refused cycle touched the note: %q", got)
-	}
-}
-
-func TestTaskSetAndTasks(t *testing.T) {
-	vault := t.TempDir()
-	body := "# Sprint [0/3]\n\n- [ ] alpha [#B] [due:2000-01-02]\n- [ ] beta [#A] [due:2999-12-31]\n- [ ] gamma\n"
-	if _, code := runInWithStdin(t, vault, body, "new", "--title", "Board", "--id", "700"); code != 0 {
-		t.Fatalf("new failed")
-	}
-	path := filepath.Join(vault, "note", "700.md")
-
-	// Move alpha into DOING: no completion stamp, but the transition is logged in the sidecar.
-	res, code := runIn(t, vault, "task", "set", "--id", "700", "--line", "3", "--state", "doing")
-	if code != 0 {
-		t.Fatalf("task set failed: %v", res)
-	}
-	if res["state"] != "DOING" || res["from"] != "TODO" || res["changed"] != true || res["done"] != false {
-		t.Fatalf("unexpected task set result: %v", res)
-	}
-	if got := readFileString(t, path); !strings.Contains(got, "- [/] alpha [#B] [due:2000-01-02]") {
-		t.Fatalf("state marker not rewritten: %q", got)
-	}
-
-	// Completing beta stamps [done:...] and recomputes the heading cookie.
-	if res, code := runIn(t, vault, "task", "set", "--id", "700", "--line", "4", "--state", "DONE"); code != 0 || res["done"] != true {
-		t.Fatalf("task set done failed: %v", res)
-	}
-	got := readFileString(t, path)
-	if !strings.Contains(got, "- [x] beta [#A] [due:2999-12-31] [done:") {
-		t.Fatalf("completion stamp missing: %q", got)
-	}
-	if !strings.Contains(got, "# Sprint [1/3]") {
-		t.Fatalf("progress cookie not recomputed: %q", got)
-	}
-	sidecar := readFileString(t, filepath.Join(vault, ".track", "notes", "700.yaml"))
-	if !strings.Contains(sidecar, "task_log:") || !strings.Contains(sidecar, "to: DONE") || !strings.Contains(sidecar, "to: DOING") {
-		t.Fatalf("sidecar should log both transitions: %q", sidecar)
-	}
-
-	// An unknown state is rejected without touching the file.
-	if out, code := runIn(t, vault, "task", "set", "--id", "700", "--line", "3", "--state", "bogus"); code == 0 || out["error"] == nil {
-		t.Fatalf("expected unknown-state error, got %v", out)
-	}
-
-	// tasks lists everything; --state filters; --overdue keeps only the past-due open task; --sort
-	// priority puts open [#B] alpha before unprioritized gamma and done beta last.
-	list, code := runIn(t, vault, "tasks")
-	if code != 0 {
-		t.Fatalf("tasks failed: %v", list)
-	}
-	if all := list["tasks"].([]any); len(all) != 3 {
-		t.Fatalf("expected 3 tasks, got %v", list)
-	}
-	list, _ = runIn(t, vault, "tasks", "--state", "DOING")
-	if rows := list["tasks"].([]any); len(rows) != 1 || rows[0].(map[string]any)["text"] != "alpha" {
-		t.Fatalf("state filter failed: %v", list)
-	}
-	list, _ = runIn(t, vault, "tasks", "--overdue")
-	if rows := list["tasks"].([]any); len(rows) != 1 || rows[0].(map[string]any)["due"] != "2000-01-02" {
-		t.Fatalf("overdue filter failed: %v", list)
-	}
-	list, _ = runIn(t, vault, "tasks", "--due", "2999-12-31")
-	if rows := list["tasks"].([]any); len(rows) != 1 || rows[0].(map[string]any)["text"] != "alpha" {
-		t.Fatalf("due filter should keep open tasks due by the date: %v", list)
-	}
-	list, _ = runIn(t, vault, "tasks", "--sort", "priority")
-	rows := list["tasks"].([]any)
-	if len(rows) != 3 || rows[0].(map[string]any)["text"] != "alpha" || rows[2].(map[string]any)["text"] != "beta" {
-		t.Fatalf("priority sort failed: %v", list)
-	}
-
-	// Reopening beta clears the stamp.
-	if res, code := runIn(t, vault, "task", "set", "--id", "700", "--line", "4", "--state", "TODO"); code != 0 || res["completed"] != "" {
-		t.Fatalf("reopen should clear completion: %v", res)
-	}
-	if got := readFileString(t, path); strings.Contains(got, "[done:") || !strings.Contains(got, "# Sprint [0/3]") {
-		t.Fatalf("stamp/cookie not reverted: %q", got)
-	}
-}
-
-func TestTaskCycle(t *testing.T) {
-	vault := t.TempDir()
-	body := "# T\n\n- [ ] alpha\n\nprose\n"
-	if _, code := runInWithStdin(t, vault, body, "new", "--title", "Cycle", "--id", "710"); code != 0 {
-		t.Fatalf("new failed")
-	}
-
-	steps := []struct{ from, to string }{
-		{"TODO", "DOING"},
-		{"DOING", "WAITING"},
-		{"WAITING", "DONE"},
-		{"DONE", "CANCELLED"},
-		{"CANCELLED", "TODO"},
-	}
-	for _, step := range steps {
-		res, code := runIn(t, vault, "task", "cycle", "--id", "710", "--line", "3")
-		if code != 0 || res["from"] != step.from || res["state"] != step.to {
-			t.Fatalf("cycle %s→%s failed: %v", step.from, step.to, res)
-		}
-	}
-	// Wrapping past the last state lands back on a clean open line, stamp removed.
-	if got := readFileString(t, filepath.Join(vault, "note", "710.md")); !strings.Contains(got, "- [ ] alpha") || strings.Contains(got, "[done:") {
-		t.Fatalf("wrap should return to a clean TODO line: %q", got)
-	}
-
-	if out, code := runIn(t, vault, "task", "cycle", "--id", "710", "--line", "5"); code == 0 || out["error"] == nil {
-		t.Fatalf("expected error cycling a non-task line, got %v", out)
-	}
-}
-
 func TestInitScaffoldsVault(t *testing.T) {
 	vault := t.TempDir()
 	res, code := runIn(t, vault, "init")
@@ -2276,39 +1791,6 @@ func openDB(t *testing.T, vault string) *sql.DB {
 	}
 	t.Cleanup(func() { db.Close() })
 	return db
-}
-
-func TestTaskDate(t *testing.T) {
-	vault := t.TempDir()
-	body := "# Plan\n\n- [ ] ship it\n"
-	if _, code := runInWithStdin(t, vault, body, "new", "--title", "Plan", "--id", "520"); code != 0 {
-		t.Fatalf("new failed")
-	}
-	path := filepath.Join(vault, "note", "520.md")
-
-	out, code := runIn(t, vault, "task", "date", "--id", "520", "--line", "3", "--due", "2026-08-01")
-	if code != 0 || out["due"] != "2026-08-01" {
-		t.Fatalf("set due failed: %v", out)
-	}
-	if got := readFileString(t, path); !strings.Contains(got, "- [ ] ship it [due:2026-08-01]") {
-		t.Fatalf("due token not written: %q", got)
-	}
-
-	// An empty value clears the token — distinguishable from not passing the flag at all.
-	if out, code := runIn(t, vault, "task", "date", "--id", "520", "--line", "3", "--due", ""); code != 0 || out["due"] != "" {
-		t.Fatalf("clear due failed: %v", out)
-	}
-	if got := readFileString(t, path); strings.Contains(got, "due:") {
-		t.Fatalf("due token should be gone: %q", got)
-	}
-
-	// Neither flag is an error, not a silent no-op.
-	if out, code := runIn(t, vault, "task", "date", "--id", "520", "--line", "3"); code == 0 || out["error"] == nil {
-		t.Fatalf("expected an error with no date flags, got %v", out)
-	}
-	if out, code := runIn(t, vault, "task", "date", "--id", "520", "--line", "3", "--sched", "nope"); code == 0 {
-		t.Fatalf("expected an invalid-date error, got %v", out)
-	}
 }
 
 func TestBracketedTitlesRoundTripAndRename(t *testing.T) {

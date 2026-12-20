@@ -10,7 +10,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/ttak0422/track/internal/track/babel"
 	"github.com/ttak0422/track/internal/track/config"
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/store"
@@ -26,10 +25,6 @@ func setupServer(t *testing.T) (*Server, string) {
 		Extensions:        []string{".md"},
 		DateFormat:        "2006-01-02",
 		JournalDateFormat: "20060102",
-		BabelLanguages: map[string]babel.Executor{
-			"lua":  {},
-			"viml": {},
-		},
 	}
 	s, err := store.Open(cfg.DBPath)
 	if err != nil {
@@ -838,199 +833,16 @@ func TestActionCompletion(t *testing.T) {
 	}
 }
 
-func TestBabelCompletionLanguage(t *testing.T) {
+func TestFencedCodeHasNoExecutionCompletionsOrDiagnostics(t *testing.T) {
 	srv, vault := setupServer(t)
 	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```l"
-
-	items, err := srv.completion(uri, newPosition(0, 4))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
+	srv.docs[uri] = "```lua :name hi\nprint(1)\n```\n```lua :name hi\nprint(2)\n```\n"
+	if diags, err := srv.diagnostics(uri); err != nil || len(diags) != 0 {
+		t.Fatalf("fence metadata caused diagnostics: %v %v", diags, err)
 	}
-	if !completionLabelsContain(items, "lua") {
-		t.Fatalf("expected lua language completion, got %+v", items)
-	}
-	edit := completionEdit(&items[0])
-	if edit == nil || edit.Range.Start.Character != 3 || edit.Range.End.Character != 4 {
-		t.Fatalf("unexpected language text edit: %+v", edit)
-	}
-}
-
-func TestBabelCompletionHeaderKeys(t *testing.T) {
-	srv, vault := setupServer(t)
-	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```lua :res"
-
-	items, err := srv.completion(uri, newPosition(0, 11))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
-	}
-	if !completionLabelsContain(items, ":results") {
-		t.Fatalf("expected :results header completion, got %+v", items)
-	}
-	item := completionItemByLabel(items, ":results")
-	edit := completionEdit(item)
-	if edit == nil || edit.NewText != ":results " || edit.Range.Start.Character != 7 || edit.Range.End.Character != 11 {
-		t.Fatalf("unexpected :results text edit: %+v", edit)
-	}
-}
-
-func TestBabelCompletionVisibleLinesHeader(t *testing.T) {
-	srv, vault := setupServer(t)
-	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```c :visible"
-
-	items, err := srv.completion(uri, newPosition(0, len("```c :visible")))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
-	}
-	item := completionItemByLabel(items, ":visible-lines")
-	if item == nil {
-		t.Fatalf("expected :visible-lines header completion, got %+v", items)
-	}
-	edit := completionEdit(item)
-	if edit == nil || edit.NewText != ":visible-lines " {
-		t.Fatalf("unexpected :visible-lines text edit: %+v", edit)
-	}
-	doc := completionDocumentation(item)
-	if !strings.Contains(doc, "execution still uses the full source block") {
-		t.Fatalf("expected :visible-lines documentation, got %q", doc)
-	}
-}
-
-func TestBabelCompletionHeaderKeysAtColon(t *testing.T) {
-	srv, vault := setupServer(t)
-	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```lua :"
-
-	items, err := srv.completion(uri, newPosition(0, 8))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
-	}
-	item := completionItemByLabel(items, ":eval")
-	if item == nil {
-		t.Fatalf("expected :eval header completion at colon, got %+v", items)
-	}
-	edit := completionEdit(item)
-	if edit == nil || edit.NewText != ":eval " || edit.Range.Start.Character != 7 || edit.Range.End.Character != 8 {
-		t.Fatalf("unexpected :eval text edit: %+v", edit)
-	}
-	doc := completionDocumentation(item)
-	if !strings.Contains(doc, "Controls whether the block may execute") {
-		t.Fatalf("expected :eval documentation, got %q", doc)
-	}
-}
-
-func TestBabelCompletionHeaderValueAfterKeySpace(t *testing.T) {
-	srv, vault := setupServer(t)
-	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```lua :eval "
-
-	items, err := srv.completion(uri, newPosition(0, 13))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
-	}
-	if !completionLabelsContain(items, "yes") || !completionLabelsContain(items, "no") {
-		t.Fatalf("expected eval value completions, got %+v", items)
-	}
-	if completionLabelsContain(items, ":eval") || completionLabelsContain(items, ":results") {
-		t.Fatalf("property completions should not appear before an eval value is chosen, got %+v", items)
-	}
-	item := completionItemByLabel(items, "no")
-	doc := completionDocumentation(item)
-	if !strings.Contains(doc, "Never execute this block") {
-		t.Fatalf("expected eval value documentation, got %q", doc)
-	}
-}
-
-func TestBabelCompletionHeaderValues(t *testing.T) {
-	srv, vault := setupServer(t)
-	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```lua :results o"
-
-	items, err := srv.completion(uri, newPosition(0, 17))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
-	}
-	if !completionLabelsContain(items, "output") {
-		t.Fatalf("expected output result completion, got %+v", items)
-	}
-	if completionLabelsContain(items, "verbatim") {
-		t.Fatalf("prefix should filter result completions, got %+v", items)
-	}
-}
-
-func TestBabelCompletionResultsOffersMoreValuesAfterValue(t *testing.T) {
-	srv, vault := setupServer(t)
-	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```lua :results output "
-
-	items, err := srv.completion(uri, newPosition(0, 23))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
-	}
-	if !completionLabelsContain(items, "replace") || !completionLabelsContain(items, "verbatim") {
-		t.Fatalf("expected more result value completions, got %+v", items)
-	}
-	if completionLabelsContain(items, "output") {
-		t.Fatalf("used result value should not appear again, got %+v", items)
-	}
-	if !completionLabelsContain(items, ":eval") {
-		t.Fatalf("expected header key completions alongside more result values, got %+v", items)
-	}
-}
-
-func TestBabelCompletionResultsFiltersUsedValues(t *testing.T) {
-	srv, vault := setupServer(t)
-	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```lua :results output replace "
-
-	items, err := srv.completion(uri, newPosition(0, 31))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
-	}
-	if completionLabelsContain(items, "output") || completionLabelsContain(items, "replace") {
-		t.Fatalf("used result values should not appear again, got %+v", items)
-	}
-	if !completionLabelsContain(items, "verbatim") || !completionLabelsContain(items, ":eval") {
-		t.Fatalf("expected unused result values and header keys, got %+v", items)
-	}
-}
-
-func TestBabelCompletionOffersOnlyHeaderKeysAfterValue(t *testing.T) {
-	srv, vault := setupServer(t)
-	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```lua :eval no "
-
-	items, err := srv.completion(uri, newPosition(0, 16))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
-	}
-	if !completionLabelsContain(items, ":results") {
-		t.Fatalf("expected header keys after eval value, got %+v", items)
-	}
-	if completionLabelsContain(items, ":eval") {
-		t.Fatalf("used header key should not appear again, got %+v", items)
-	}
-	if completionLabelsContain(items, "yes") || completionLabelsContain(items, "no") {
-		t.Fatalf("value completions should not appear after an eval value is chosen, got %+v", items)
-	}
-}
-
-func TestBabelCompletionOmitsUsedHeaderKeys(t *testing.T) {
-	srv, vault := setupServer(t)
-	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
-	srv.docs[uri] = "```lua :name test :eval query "
-
-	items, err := srv.completion(uri, newPosition(0, 30))
-	if err != nil {
-		t.Fatalf("completion: %v", err)
-	}
-	if completionLabelsContain(items, ":name") || completionLabelsContain(items, ":eval") {
-		t.Fatalf("used header keys should not appear again, got %+v", items)
-	}
-	if !completionLabelsContain(items, ":results") {
-		t.Fatalf("expected unused header key completion, got %+v", items)
+	items, err := srv.completion(uri, newPosition(0, 7))
+	if err != nil || len(items) != 0 {
+		t.Fatalf("unexpected fence suggestions: %v %v", items, err)
 	}
 }
 

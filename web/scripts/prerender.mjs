@@ -82,23 +82,13 @@ async function readData(name) {
 
 const site = await readData("site");
 const notes = (await readData("notes")).notes;
-// Dated tasks give the calendar days of their own: a day nothing was written on can still be a day
-// something is planned for, and its page has to exist for the calendar's link to land.
-const datedTasks = (await readData("tasks")).tasks ?? [];
 
 // route → output file (relative to siteDir). Every note gets its own directory index so path routing
 // resolves a real file on a fallback-less host.
 // The calendar is opt-in per site (export-site --calendar, carried in site.json). When on, every day
 // with note activity gets a real /day page file, so the calendar's day links survive a reload on a
 // fallback-less host.
-const dayDates = site.calendar
-  ? [
-      ...new Set([
-        ...notes.flatMap((n) => n.days ?? []),
-        ...datedTasks.flatMap((t) => [t.scheduled, t.due].filter(Boolean)),
-      ]),
-    ]
-  : [];
+const dayDates = site.calendar ? [...new Set(notes.flatMap((n) => n.days ?? []))] : [];
 
 // Every used tag gets a real /tags page file, plus each hierarchical ancestor ("a/b/c" also yields
 // "a/b" and "a") so prefix tag pages resolve too. Mirrors internal/track/site tagRoutes.
@@ -110,8 +100,6 @@ const tags = [
   ),
 ];
 
-// /tasks is deliberately absent: the bundle carries the dated listing alone, so the page has nothing
-// to read and neither it nor its rail button is shown on a published site.
 const targets = [
   { route: "/", out: "index.html" },
   { route: "/graph", out: "graph/index.html" },

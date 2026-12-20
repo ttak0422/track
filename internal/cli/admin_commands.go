@@ -204,7 +204,7 @@ func cmdReindex(args []string) int {
 // index so the cache reflects the repaired vault.
 func cmdDoctor(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	fix := fs.Bool("fix", false, "repair divergence by auto-numbered restore, then reindex. Irreversible and\nlossy: a missing sidecar comes back as \"Untitled N\" with its title, tags and\nprops gone, and duplicate titles are renumbered without rewriting backlinks.\nunreadable_sidecar, property_violation and shadowed_title are never fixed.\nRefused outright while a vaults: registry is in play - pass --vault NAME,\nwhich TRACK_VAULT does not substitute for. Read the plain report first, and\ntake a track gen increment before running it")
+	fix := fs.Bool("fix", false, "repair divergence by auto-numbered restore, then reindex. Irreversible and\nlossy: a missing sidecar comes back as \"Untitled N\" with its title, tags and\nprops gone, and duplicate titles are renumbered without rewriting backlinks.\nunreadable_sidecar, property_violation and shadowed_title are never fixed.\nRefused outright while a vaults: registry is in play - pass --vault NAME,\nwhich TRACK_VAULT does not substitute for. Read the plain report first, and\nmake a backup with track backup before running it")
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
 	}

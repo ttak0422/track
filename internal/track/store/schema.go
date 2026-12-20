@@ -17,6 +17,7 @@ import "github.com/ttak0422/track/internal/track/config"
 // 10: notes.flags carries the note's normalized flags (sidecar flags joined with char(31)), so search
 // can demote DEPRECATED notes and every listing can badge them from vault metadata.
 // 11: index_state records link format; ext_links separates typed IDs from legacy titles.
+// 12: retire the task table and reading milestones.
 const schemaVersion = config.IndexSchemaVersion
 
 // schemaSQL defines a rebuildable SQLite index, not the primary source of truth.
@@ -33,8 +34,6 @@ CREATE TABLE notes (
   mtime      INTEGER NOT NULL DEFAULT 0,
   meta_mtime INTEGER NOT NULL DEFAULT 0,
   icon       TEXT NOT NULL DEFAULT '',
-  seen_at    INTEGER NOT NULL DEFAULT 0,
-  read_at    INTEGER NOT NULL DEFAULT 0,
   flags      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_notes_kind_mtime ON notes(kind, mtime);
@@ -71,21 +70,6 @@ CREATE TABLE note_days (
   PRIMARY KEY (note_id, day)
 );
 CREATE INDEX idx_note_days_day ON note_days(day);
-
-CREATE TABLE tasks (
-  note_id   INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
-  line      INTEGER NOT NULL,
-  state     TEXT NOT NULL,
-  done      INTEGER NOT NULL DEFAULT 0,
-  priority  TEXT NOT NULL DEFAULT '',
-  scheduled TEXT NOT NULL DEFAULT '',
-  due       TEXT NOT NULL DEFAULT '',
-  completed TEXT NOT NULL DEFAULT '',
-  text      TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (note_id, line)
-);
-CREATE INDEX idx_tasks_state ON tasks(state);
-CREATE INDEX idx_tasks_due ON tasks(due);
 
 -- props holds a note's flattened typed properties: sidecar props (line = 0) and inline "key:: value"
 -- body fields (line = 1-based). A list value is one row per item; ord preserves flattened order so a

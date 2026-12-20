@@ -1,4 +1,6 @@
-> Historical reference for the retired client. See [ADR 0088](../adr/0088-markdown-in-neovim.md) for v1.
+> Historical reference for the retired client. The current [Web reader](web.md) serves
+> read-only files from a local snapshot. See [ADR 0088](../adr/0088-markdown-in-neovim.md)
+> and [ADR 0089](../adr/0089-focus-track-on-notes.md) for the v1 boundaries.
 
 # Read isolation and progressive startup
 
@@ -14,7 +16,7 @@ cleanup. Markdown protocol readiness does not assert PID-lease or storage readin
 
 Pure input operations run in the same executable's hidden read-worker mode, before CLI/config
 routing. Workers may read, enumerate, inspect, canonicalize, parse and verify versions. They cannot
-open an index, run Babel, migrate notes, record reading/activity dates, or perform deletions. Parsing
+open an index, execute note content, migrate notes, record activity dates or delete files. Parsing
 returns bounded, alias-free YAML nodes so unknown extension fields and integer/timestamp types
 survive parent reconstruction. File bytes are bound to descriptor and path identities before/after
 reading; this detects ordinary concurrent replacement, not an atomic whole-filesystem snapshot.

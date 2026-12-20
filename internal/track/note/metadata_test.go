@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ttak0422/track/internal/track/babel"
 	"github.com/ttak0422/track/internal/track/config"
 )
 
@@ -63,37 +62,25 @@ func TestNewIDUsesSecondBucketWithSequence(t *testing.T) {
 	}
 }
 
-func TestWriteReadMetadataV2RoundTrip(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".track", "notes", "1000.yaml")
-	in := Metadata{
-		Title: "Example",
-		Blocks: map[string]babel.BlockMeta{
-			"hello": {
-				Language:   "lua",
-				HeaderArgs: map[string][]string{"results": {"output", "verbatim"}},
-				BodyHash:   "sha256:abc",
-				LastRun: &babel.RunResult{
-					Status:   "success",
-					ExitCode: 0,
-					Stdout:   "1\n",
-				},
-			},
-		},
-	}
-	if err := WriteMetadata(path, in); err != nil {
-		t.Fatalf("write metadata: %v", err)
-	}
-
-	got, found, err := ReadMetadata(path)
-	if err != nil || !found {
-		t.Fatalf("read metadata: found=%v err=%v", found, err)
-	}
-	if got.Version != MetadataVersionV2 {
-		t.Fatalf("blocks should bump to version 2, got %d", got.Version)
-	}
-	in.Version = MetadataVersionV2
-	if !reflect.DeepEqual(got, in) {
-		t.Fatalf("v2 metadata mismatch:\n got %+v\nwant %+v", got, in)
+func TestLegacyBlockResultsSurviveMetadataEdits(t *testing.T) {
+	for _, version := range []string{"2", "12"} {
+		path := filepath.Join(t.TempDir(), "metadata.yaml")
+		raw := "version: " + version + "\ntitle: Before\nblocks:\n  hello:\n    language: lua\n    last_run:\n      stdout: '01'\n"
+		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, found, err := ReadMetadata(path)
+		if err != nil || !found || got.Extra["blocks"] == nil {
+			t.Fatalf("read old v%s sidecar: got=%+v found=%v err=%v", version, got, found, err)
+		}
+		got.Title = "After"
+		if err := WriteMetadata(path, got); err != nil {
+			t.Fatal(err)
+		}
+		reread, found, err := ReadMetadata(path)
+		if err != nil || !found || !reflect.DeepEqual(got, reread) {
+			t.Fatalf("v%s metadata after edit: got=%+v found=%v err=%v", version, reread, found, err)
+		}
 	}
 }
 
@@ -296,54 +283,6 @@ func TestParseFileWithoutSidecarDerivesNoTitle(t *testing.T) {
 	}
 }
 
-func TestApplyReadEvent(t *testing.T) {
-	at := time.Date(2026, 8, 22, 9, 30, 0, 0, time.FixedZone("JST", 9*3600))
-	want := at.Format(time.RFC3339)
-
-	var m Metadata
-	if !m.ApplyReadEvent("seen", at) {
-		t.Fatal("first seen should change the metadata")
-	}
-	if m.SeenAt != want || m.ReadAt != "" {
-		t.Fatalf("seen = %+v, want SeenAt=%q ReadAt empty", m, want)
-	}
-	// Milestones are monotonic firsts: neither a repeat nor an older device's report moves one.
-	if m.ApplyReadEvent("seen", at.Add(time.Minute)) {
-		t.Fatal("a repeat seen should be a no-op")
-	}
-	if !m.ApplyReadEvent("read", at) {
-		t.Fatal("first read should change the metadata")
-	}
-	if m.SeenAt != want || m.ReadAt != want {
-		t.Fatalf("read = %+v, want both stamps %q", m, want)
-	}
-	// Reading implies having seen: on a note nobody reported seen for, the read stamp covers it.
-	var fresh Metadata
-	if !fresh.ApplyReadEvent("read", at) || fresh.SeenAt != want || fresh.ReadAt != want {
-		t.Fatalf("read without seen = %+v, want both stamps %q", fresh, want)
-	}
-	// An unknown event changes nothing rather than guessing.
-	var other Metadata
-	if other.ApplyReadEvent("skimmed", at) || other.SeenAt != "" || other.ReadAt != "" {
-		t.Fatalf("unknown event = %+v, want no change", other)
-	}
-}
-
-func TestStampUnix(t *testing.T) {
-	if got := StampUnix(""); got != 0 {
-		t.Fatalf("StampUnix(\"\") = %d, want 0", got)
-	}
-	stamp := time.Date(2026, 8, 22, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
-	if got := StampUnix(stamp); got != time.Date(2026, 8, 22, 0, 0, 0, 0, time.UTC).Unix() {
-		t.Fatalf("StampUnix(%q) = %d, want the parsed second", stamp, got)
-	}
-	// A present but unparseable value (a hand-edited sidecar) still reads as "happened" so the
-	// milestone is not silently dropped.
-	if got := StampUnix("yesterday"); got != 1 {
-		t.Fatalf("StampUnix(unparseable) = %d, want 1", got)
-	}
-}
-
 func TestWriteReadMetadataFlagsBumpsVersion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".track", "notes", "1002.yaml")
 	in := Metadata{Title: "Alpha", Flags: []string{"CONFIDENTIAL", "DEPRECATED"}}
@@ -360,51 +299,5 @@ func TestWriteReadMetadataFlagsBumpsVersion(t *testing.T) {
 	in.Version = MetadataVersionV10
 	if !reflect.DeepEqual(got, in) {
 		t.Fatalf("flags metadata mismatch:\n got %+v\nwant %+v", got, in)
-	}
-}
-
-func TestWriteMetadataReadStateBumpsVersion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".track", "notes", "1001.yaml")
-	in := Metadata{Title: "Alpha", SeenAt: "2026-08-22T09:30:00+09:00"}
-	if err := WriteMetadata(path, in); err != nil {
-		t.Fatalf("write metadata: %v", err)
-	}
-	got, found, err := ReadMetadata(path)
-	if err != nil || !found {
-		t.Fatalf("read metadata: found=%v err=%v", found, err)
-	}
-	if got.Version < MetadataVersionV9 {
-		t.Fatalf("a seen_at sidecar is at least v%d, got %d", MetadataVersionV9, got.Version)
-	}
-	if got.SeenAt != in.SeenAt {
-		t.Fatalf("SeenAt = %q, want %q", got.SeenAt, in.SeenAt)
-	}
-}
-
-func TestWriteReadMetadataBabelHashesVersion(t *testing.T) {
-	for _, block := range []babel.BlockMeta{
-		{Language: "sh", InputHash: "sha256:inputs"},
-		{Language: "sh", ExecutionKey: "sha256:execution"},
-		{Language: "sh", InputHash: "sha256:inputs", ExecutionKey: "sha256:execution"},
-	} {
-		path := filepath.Join(t.TempDir(), "metadata.yaml")
-		in := Metadata{Version: MetadataVersionV2, Title: "Babel", Blocks: map[string]babel.BlockMeta{"main": block}}
-		if err := WriteMetadata(path, in); err != nil {
-			t.Fatal(err)
-		}
-		got, found, err := ReadMetadata(path)
-		in.Version = MetadataVersionV12
-		if err != nil || !found || !reflect.DeepEqual(got, in) {
-			t.Fatalf("v12 roundtrip: got=%+v found=%v err=%v", got, found, err)
-		}
-		// An existing v12 sidecar stays v12 even after the last hashed block is removed.
-		got.Blocks = nil
-		if err := WriteMetadata(path, got); err != nil {
-			t.Fatal(err)
-		}
-		reread, _, err := ReadMetadata(path)
-		if err != nil || reread.Version != MetadataVersionV12 {
-			t.Fatalf("version downgraded: %+v %v", reread, err)
-		}
 	}
 }

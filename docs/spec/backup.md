@@ -1,10 +1,8 @@
 # Local vault backup
 
 `track backup` writes a portable gzip-compressed tar archive of canonical vault files,
-with their bytes unchanged. It does not open or rebuild SQLite, render notes, save a
-generation, modify the source, or upload anything. The existing `export` command
-produces presentation Markdown; `gen` omits assets and data. Neither is a substitute for
-this backup.
+with their bytes unchanged. It leaves the vault and SQLite cache untouched and does
+not upload anything. Use [export](export.md) for presentation copies of individual notes.
 
 ```sh
 track backup --out /independent-backup/track-2026-11-01.tar.gz
@@ -66,18 +64,18 @@ The following top-level directories, recursively, are included:
 
 | Directory | Canonical state preserved |
 | --- | --- |
-| `note/`, `journal/` | Original bodies, including legacy embedded metadata and sync conflict copies |
+| `page/`, `record/`, `journal/`, legacy `note/` | Original bodies, including legacy embedded metadata and sync conflict copies |
 | `template/` | Template bodies and directives |
 | `assets/` | Images, PDFs, attachments and other assets |
 | `data/` | Canonical observations / JSONL data |
-| `calendar/` | Event records, revisions and deleted content |
+| `calendar/` | Archived event records, revisions and deleted content |
 | `apps/` | Vault-local static app files; browser localStorage is outside the vault |
-| `.track/` | All vault-owned state, including `config.yml`, authoritative `notes/` sidecars, `gen/` snapshots and cursor, `trash/`, `sources/` evidence and retained `requests/` history |
+| `.track/` | Configuration, note sidecars, comments, trash, source versions and retained history such as `gen/`, `requests/` and `timelines/` |
 
-The initialized directories `note/`, `journal/`, `template/`, `assets/`, `data/`, and
-`.track/notes/` must exist as real directories. `calendar/`, `apps/`, vault
-configuration and optional history directories need not exist. Unsupported entries
-directly under the vault root cause an error instead of being silently omitted or swept
+A v1 vault requires `page/` and `record/`. Legacy vaults use `note/`. Both layouts also
+require `journal/`, `template/`, `assets/`, `data/` and `.track/notes/` as real directories.
+`calendar/`, `apps/`, vault configuration and optional history directories need not exist.
+Unsupported entries directly under the vault root cause an error instead of being silently omitted or swept
 into the archive. This strict first version does not support custom root layouts; it has
 no option to bypass that check. Root `.git` entries and regular `.DS_Store` files are
 explicitly excluded; unexpected directories, links or special entries named `.DS_Store`
@@ -161,8 +159,8 @@ vaults untouched. Manually register recovered vault roots under the manifest's o
 names in a new machine configuration when cross-vault links are needed. Reapply required
 machine-local environment overrides separately; they were intentionally not archived.
 After verification, Track can build fresh indexes against the recovered directory;
-caches are not restored. Generation history and retained trash/evidence remain available
-in that new vault.
+the archive includes no index. Recovery restores old generation and calendar files as
+archived data. Track v1 has no command to load an archived generation or edit an event.
 
 Place or copy backups to independent storage. An archive beside the original data on the
 same failing disk or sync account does not protect against loss of that storage.

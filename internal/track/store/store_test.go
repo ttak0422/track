@@ -42,7 +42,7 @@ func TestOpenAppliesSchema(t *testing.T) {
 		}
 		columns[name] = true
 	}
-	for _, removed := range []string{"path", "body"} {
+	for _, removed := range []string{"path", "body", "seen_at", "read_at"} {
 		if columns[removed] {
 			t.Fatalf("notes table should not cache %s", removed)
 		}
@@ -138,7 +138,7 @@ func TestOpenIdempotent(t *testing.T) {
 func TestPragmasApplyToEveryPooledConnection(t *testing.T) {
 	// The pragmas travel in the DSN, not as a one-off statement, because a long-lived server opens
 	// more than one connection: any that missed them would run with foreign_keys OFF, and deleting a
-	// note would strand its tags, links, days, tasks and props instead of cascading.
+	// note would strand its tags, links, days and props instead of cascading.
 	s, err := Open(filepath.Join(t.TempDir(), "index.db"))
 	if err != nil {
 		t.Fatal(err)

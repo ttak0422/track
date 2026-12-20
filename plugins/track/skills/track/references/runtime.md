@@ -5,7 +5,7 @@
 Use the Track v1 CLI on PATH, or run `go run ./cmd/track` from a v1 checkout during development. Check for `--kind` in `track new --help`. Keep the same executable throughout the operation, especially after a failed write.
 
 - Most commands emit a single JSON object. Check the exit code, the JSON `error` field and stderr. Invalid commands can print usage.
-- Help and `version` print text. `export` and `gen peek` print Markdown. `export --out FILE` writes the file and returns a JSON path.
+- Help and `version` print text. `export` prints Markdown. `export --out FILE` writes the file and returns a JSON path.
 - Supply the body with `--body` or stdin. Use `--body ""` to open or create an empty note without reading a pipe. When using a template, omit the body and avoid piping input.
 
 ## Select the vault

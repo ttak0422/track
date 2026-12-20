@@ -191,70 +191,6 @@ local function highlight_links(buf, resolved, cursor, fences, lines)
    end
 end
 
--- Bracket tokens of a task line (the "Tasks" help note), highlighted as written — the raw notation is
--- compact enough that only the state marker itself conceals (to its task_glyphs glyph).
-local task_tokens = {
-   { pat = "%[#%a%]", hl = "TrackTaskPriority" },
-   { pat = "%[sched:%d%d%d%d%-%d%d%-%d%d%]", hl = "TrackTaskDate" },
-   { pat = "%[due:%d%d%d%d%-%d%d%-%d%d%]", hl = "TrackTaskDue" },
-   { pat = "%[done:%d%d%d%d%-%d%d%-%d%d%]", hl = "TrackTaskDate" },
-   { pat = "%[%d+/%d+%]", hl = "TrackTaskDate" },
-   { pat = "%[%d+%%%]", hl = "TrackTaskDate" },
-}
-
--- highlight_tasks decorates task notation: on a list
--- item whose marker character is in task_chars, the bracket tokens become concealed chips and a
--- done-family line is struck through. A marker outside the set is not a task and the line is left
--- alone. The cursor line stays raw (same anti-conceal rule as links); highlights always apply.
-local function highlight_tasks(buf, cursor, fences, lines, native)
-   local chars = config.options.task_chars
-   if chars == "" then
-      return
-   end
-   local conceal = config.options.conceal
-   for i, text in ipairs(lines) do
-      local row = i - 1
-      if not fences[row] then
-         local marker_start, char, marker_end = text:match("^%s*[-*+]%s+()%[(.)%]()")
-         local following = marker_end and text:sub(marker_end, marker_end)
-         if char and (following == "" or following == " " or following == "\t") and chars:find(char, 1, true) then
-            local revealed = cursor ~= nil and cursor.row == row
-            local glyph = config.options.task_glyphs[char]
-            local standard = char == " " or char == "x"
-            if conceal and not revealed and glyph and not (native and standard) then
-               vim.api.nvim_buf_set_extmark(buf, ns, row, marker_start - 1, {
-                  end_col = marker_end - 1,
-                  conceal = glyph,
-                  priority = 120,
-               })
-            end
-            if config.options.task_done_chars:find(char, 1, true) and #text > marker_end then
-               vim.api.nvim_buf_set_extmark(buf, ns, row, marker_end, {
-                  end_col = #text,
-                  hl_group = "TrackTaskDone",
-                  priority = 110,
-               })
-            end
-            for _, token in ipairs(task_tokens) do
-               local init = marker_end
-               while true do
-                  local s, e = text:find(token.pat, init)
-                  if not s then
-                     break
-                  end
-                  vim.api.nvim_buf_set_extmark(buf, ns, row, s - 1, {
-                     end_col = e,
-                     hl_group = token.hl,
-                     priority = 120,
-                  })
-                  init = e + 1
-               end
-            end
-         end
-      end
-   end
-end
-
 -- Callout/admonition blockquotes ("> [!TYPE]", the five GitHub alert types the web renders as colored
 -- boxes): the marker line gets a sign-column glyph and a colored "[!TYPE]", and every line of the
 -- block gets a faint type-tinted background, so a callout reads as a box in the editor too. A
@@ -361,7 +297,6 @@ local function render(buf)
    local cursor = current_cursor(buf)
    local native = config.nagi()
    highlight_links(buf, resolved_cache[buf] or {}, cursor, fences, lines)
-   highlight_tasks(buf, cursor, fences, lines, native)
    if not native then highlight_callouts(buf, fences, lines) end
 end
 
@@ -692,11 +627,7 @@ local function attach(buf)
          render(buf)
       end,
    })
-   -- Leaving the buffer must drop the cursor-row reveal: cursor moves only repaint the buffer they
-   -- happen in, so without this the task line under the cursor stays raw ("- [ ]" instead of its
-   -- glyph) in every window still showing the note. Scheduled so it runs after the switch, when
-   -- current_cursor(buf) returns nil. Two windows on the same buffer still share one reveal (extmarks
-   -- are per-buffer) and a same-buffer window switch fires no BufLeave; the next cursor move repaints.
+   -- Repaint links after switching away so an inactive window hides the raw brackets.
    vim.api.nvim_create_autocmd("BufLeave", {
       group = group,
       buffer = buf,
@@ -735,10 +666,6 @@ end
 
 function M.setup()
    vim.api.nvim_set_hl(0, config.options.hl_group, { default = true, link = "Underlined" })
-   vim.api.nvim_set_hl(0, "TrackTaskPriority", { default = true, link = "Special" })
-   vim.api.nvim_set_hl(0, "TrackTaskDue", { default = true, link = "DiagnosticError" })
-   vim.api.nvim_set_hl(0, "TrackTaskDate", { default = true, link = "Comment" })
-   vim.api.nvim_set_hl(0, "TrackTaskDone", { default = true, strikethrough = true })
    vim.api.nvim_set_hl(0, "TrackCalloutBlock", { default = true, link = "DiffChange" })
    vim.api.nvim_set_hl(0, "TrackCalloutNote", { default = true, link = "DiagnosticInfo" })
    vim.api.nvim_set_hl(0, "TrackCalloutTip", { default = true, link = "DiagnosticHint" })

@@ -2,11 +2,11 @@ package site
 
 import (
 	"encoding/json"
-	"github.com/ttak0422/track/internal/track/metrics"
 	"strings"
 	"time"
 
-	"github.com/ttak0422/track/internal/track/babel"
+	"github.com/ttak0422/track/internal/track/fence"
+	"github.com/ttak0422/track/internal/track/metrics"
 	"github.com/ttak0422/track/internal/track/render"
 )
 
@@ -30,12 +30,12 @@ const echartsLang = "echarts"
 // block — the page still publishes, matching how the live workspace shows a bad spec at the block
 // position.
 func resolveViewSpecBlocks(body, dataDir string, noteSlug func(string) (string, bool)) string {
-	return babel.ReplaceBlocks(body, viewSpecLang, func(b babel.Block) []string {
-		opt, err := render.EChartsOptionFromSpecDir([]byte(b.Body), dataDir)
+	return fence.Replace(body, viewSpecLang, func(src string) string {
+		opt, err := render.EChartsOptionFromSpecDir([]byte(src), dataDir)
 		if err != nil {
-			return []string{"> View Spec error: " + err.Error(), "", "```json", b.Body, "```"}
+			return "> View Spec error: " + err.Error() + "\n\n```json\n" + src + "\n```"
 		}
-		return []string{"```" + echartsLang, rewriteNoteRefs(opt, noteSlug), "```"}
+		return "```" + echartsLang + "\n" + rewriteNoteRefs(opt, noteSlug) + "\n```"
 	})
 }
 
@@ -79,15 +79,15 @@ func rewriteNoteValues(v any, noteSlug func(string) (string, bool)) {
 }
 
 func resolveMetricsDashboardBlocks(body, dataDir string, noteSlug func(string) (string, bool)) string {
-	return babel.ReplaceBlocks(body, "metrics-dashboard", func(b babel.Block) []string {
-		view, err := metrics.RenderDashboard([]byte(b.Body), dataDir, time.Time{})
+	return fence.Replace(body, "metrics-dashboard", func(src string) string {
+		view, err := metrics.RenderDashboard([]byte(src), dataDir, time.Time{})
 		if err != nil {
-			return []string{"> Metrics dashboard error: " + err.Error(), "", "```json", b.Body, "```"}
+			return "> Metrics dashboard error: " + err.Error() + "\n\n```json\n" + src + "\n```"
 		}
 		for i := range view.Panels {
 			view.Panels[i].ECharts = json.RawMessage(rewriteNoteRefs(string(view.Panels[i].ECharts), noteSlug))
 		}
 		raw, _ := json.Marshal(view)
-		return []string{"```metrics-snapshot", string(raw), "```"}
+		return "```metrics-snapshot\n" + string(raw) + "\n```"
 	})
 }

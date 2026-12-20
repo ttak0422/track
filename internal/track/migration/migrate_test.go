@@ -46,7 +46,7 @@ func TestCopyPreservesDocumentsAndRefusesUnsafeOutput(t *testing.T) {
 	}
 }
 
-func TestSplitAndRewriteLegacyGenerations(t *testing.T) {
+func TestSplitRewritesOnlyLiveDocuments(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "old")
 	dest := filepath.Join(root, "v1")
@@ -66,7 +66,7 @@ func TestSplitAndRewriteLegacyGenerations(t *testing.T) {
 		}
 	}
 	plan, err := Run(source, "", 101)
-	if err != nil || plan.RewrittenLinks != 5 || plan.Moves["note/101.md"] != "record/101.md" {
+	if err != nil || plan.RewrittenLinks != 3 || plan.Moves["note/101.md"] != "record/101.md" {
 		t.Fatal(plan, err)
 	}
 	if _, err := os.Stat(filepath.Join(source, "page")); !os.IsNotExist(err) {
@@ -80,12 +80,12 @@ func TestSplitAndRewriteLegacyGenerations(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	for file, want := range map[string]string{
-		"old/note/100.md":               original,
-		"v1/page/100.md":                "[[Source|label]] [test](../record/101.md#sample) \x60[docs](101.md)\x60\n~~~md\n[code](101.md)\n~~~\n",
-		"v1/record/101.md":              "[back](../page/100.md?x=1#slug)\n",
-		"v1/.track/gen/1/page/100.md":   "[link]: <../record/101.md#abc>\n",
-		"v1/.track/gen/1/record/101.md": "![old](../assets/pic.png)",
-		"v1/template/4.template.md":     "[src](../record/101.md)\n",
+		"old/note/100.md":             original,
+		"v1/page/100.md":              "[[Source|label]] [test](../record/101.md#sample) \x60[docs](101.md)\x60\n~~~md\n[code](101.md)\n~~~\n",
+		"v1/record/101.md":            "[back](../page/100.md?x=1#slug)\n",
+		"v1/.track/gen/1/note/100.md": "[link]: <../note/101.md#abc>\n",
+		"v1/.track/gen/1/note/101.md": "![old](./assets/pic.png)",
+		"v1/template/4.template.md":   "[src](../record/101.md)\n",
 	} {
 		got, err := os.ReadFile(filepath.Join(root, file))
 		if err != nil || string(got) != want {

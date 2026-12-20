@@ -622,9 +622,7 @@ func cmdRename(args []string) int {
 
 // cmdRm soft-deletes a note: the note file and its sidecar move into .track/trash (never removed
 // by track itself), then a full reindex reconciles search and links. Trash names are prefixed with
-// a millisecond timestamp so re-created ids never collide. This is the deletion primitive a memory
-// consolidation (dream) uses when merging notes; a `gen` snapshot taken before the run remains the
-// way to undo it wholesale.
+// a millisecond timestamp so re-created ids never collide.
 func cmdRm(args []string) int {
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	id := fs.Int64("id", 0, "note id")

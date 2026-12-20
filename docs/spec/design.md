@@ -224,7 +224,7 @@ tags. Plain text, no border, no fill, no radius.
 - Rest: `color: var(--muted)`.
 - Hover / `:focus-visible`: `color: var(--text)`.
 - Active/selected: `color: var(--text)` plus `font-weight: 500`, or `--mark`
-  where the state is a mode being *on* (the note's display mode, follow).
+  when a mode is active.
 - Canonical: `.rail-button`, `.graph-reset`, `.note-tags button`.
 - In the icon rail the same states are carried by the glyph rather than a
   label. Navigation never takes the active treatment: it goes somewhere rather
@@ -453,38 +453,12 @@ The strip is a line of titles on the sheet, not a bar of chrome.
   since no hover will reveal it, and the popup carrying the full title is gone —
   a tab with the whole strip to itself has room to say what it is.
 
-## Task table
+## Activity calendar
 
-The notation table's cells are their own controls, wearing the text they
-show: the state cell is a stripped select, a date cell a stripped button.
-
-- A date cell opens the workspace's own calendar (`TaskDatePicker`), not the
-  browser's native one: the native picker shows era years and a foreign
-  scheme, and it cannot be restyled. The picker is a floating layer (variant
-  3) anchored under the cell, with its own month navigation (text controls),
-  a day grid, and a footer of two text controls — `DELETE` and `SAVE`, muted
-  and inking, SAVE in full ink. Today wears the mark's ring; the working
-  choice is a filled mark.
-
-## Calendar
-
-The month view is a grid of day cells, each leading with the day's tasks and
-following with the notes that were active on it — a deadline says what the day
-owes, and that outranks where its words went.
-
-- **Today is a filled mark disc**, the number knocked out in `--panel` the way
-  a `.primary-button` carries its label. The date picker spends the mark's ring
-  on today and its fill on the working choice because it has two states to tell
-  apart; a month with nothing selected has one, and the salient goes to it
-  whole.
-- **A deadline is a bar, and a bar is a visualization**, so it draws from the
-  chart palette and not from the chrome's one salient. Length is the countdown:
-  full at the due date, running down to nothing at the far edge of a two-week
-  window, in `--chart-1` — the series color the activity heatmap already spends
-  on *how much*. Past the deadline the whole track goes `--danger`. A task
-  carrying only a scheduled date has no deadline to count down to and draws no
-  bar at all, which is why the bar's absence has to read as "no due date"
-  rather than "plenty of time".
+The month grid groups notes by creation and edit dates. A day with activity links to
+the corresponding list of notes. Keep long lists compact by showing the first few
+titles and a count of the remaining notes. Highlight today independently of activity.
+Dates written inside a checkbox line stay in the body and never create calendar entries.
 
 ## Sidebar and rail
 
@@ -568,16 +542,13 @@ The note's aside is a quiet column; the rail is a floating dock over the sheet.
   dock wants a margin. A foot rail spanning the window bought the reach with
   a strip of the reading surface, so it is gone: a round track logo floats
   over the reading surface instead (`MobileDock`), draggable anywhere, and a
-  tap fans its controls — search, history, the views, settings, and the open
-  note's own group — out in the arc facing away from the edges it rests
+  tap fans its controls — search, history, calendar (when enabled), graph
+  and settings — out in the arc facing away from the edges it rests
   against: a half-circle against one edge, the quadrant between them in a
   corner. The arc's radius grows with the number of buttons rather than the
   buttons crowding along a fixed one — an arc too short for them ends with the
   off-screen clamp stacking half the fan on a single point. Each of the
-  fan's popups is a rail panel unchanged (variant 3 + `.rail-panel-title`),
-  and the note group is the rail's own four controls (follow, display mode,
-  Meta, Delete) as one panel; the copy actions stay behind, since a phone's
-  own selection copies text. The mark and its fan buttons are ink discs
+  fan's popups uses a rail panel (variant 3 + `.rail-panel-title`). The mark and its fan buttons are ink discs
   (variant 9) — inverted, unbordered, soft shadow — because they sit on the
   prose itself rather than on chrome; the panel surface a rail button rests on
   is a hair from the page's own, and a disc wearing it disappeared into the
@@ -602,8 +573,8 @@ The note's aside is a quiet column; the rail is a floating dock over the sheet.
   `role="menu"`: a panel that scrolls must not carry its own name off the top,
   and a heading is not a menu item.
 - **A bare glyph says its name on hover; no rail control says it twice.** The
-  rail's icon-only controls that open no panel of their own — the mark,
-  journal, Calendar, Tasks, the full graph, the follow toggle — float a
+  rail's icon-only controls that open no panel of their own — Start page,
+  Calendar and Full graph — float a
   `.rail-tip` on hover and on `:focus-visible`: variant 3 cut down to a single
   line, anchored beside the rail like any other flyout. It is inert —
   `aria-hidden` and no pointer events — because the control it names already

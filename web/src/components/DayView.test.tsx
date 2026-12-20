@@ -1,19 +1,15 @@
-import { fireEvent, render, waitFor, within } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DayView } from "./DayView";
-vi.mock("./CalendarEventsPanel", () => ({ CalendarEventsPanel: () => <p>Day appointment fixture</p> }));
 
 const agendaQuery = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 const navigate = vi.hoisted(() => vi.fn());
-const openJournal = vi.hoisted(() => vi.fn());
-const tasksQuery = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+const journalQuery = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 
 vi.mock("../queries", () => ({
   useAgendaQuery: () => agendaQuery.current,
-  useResolveQuery: () => ({ data: undefined }),
-  useDatedTasksQuery: () => tasksQuery.current,
+  useResolveQuery: () => journalQuery.current,
 }));
-vi.mock("../api", () => ({ openJournal }));
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   Link: ({
@@ -48,9 +44,8 @@ const loadedAgenda = {
 describe("DayView", () => {
   beforeEach(() => {
     agendaQuery.current = { ...loadedAgenda };
-    tasksQuery.current = { data: { tasks: [] } };
+    journalQuery.current = {};
     navigate.mockClear();
-    openJournal.mockClear();
   });
 
   it("lists the day's notes as plain links under the date heading", () => {
@@ -70,39 +65,25 @@ describe("DayView", () => {
 
   it("offers adjacent days on an empty day without creating a journal", () => {
     agendaQuery.current = { ...loadedAgenda, data: { date: "2026-12-31", notes: [] } };
-    const { getByRole } = render(<DayView date="2026-12-31" />);
+    const { getByRole, queryByRole } = render(<DayView date="2026-12-31" />);
     fireEvent.click(getByRole("button", { name: "Next day" }));
     expect(navigate).toHaveBeenLastCalledWith({ to: "/day/$date", params: { date: "2027-01-01" } });
     fireEvent.click(getByRole("button", { name: "Previous day" }));
     expect(navigate).toHaveBeenLastCalledWith({ to: "/day/$date", params: { date: "2026-12-30" } });
-    expect(openJournal).not.toHaveBeenCalled();
+    expect(queryByRole("link", { name: "Journal" })).toBeNull();
   });
 
-
-
-  it("lists the tasks planned for the day, marked by which date put them there", () => {
-    tasksQuery.current = {
-      data: {
-        tasks: [
-          { note_id: "9", file_kind: "note", title: "Plan", line: 1, state: "TODO", done: false, text: "ship it", due: "2026-07-03" },
-          { note_id: "9", file_kind: "note", title: "Plan", line: 2, state: "TODO", done: false, text: "start it", scheduled: "2026-07-03" },
-          { note_id: "9", file_kind: "note", title: "Plan", line: 3, state: "TODO", done: false, text: "elsewhere", due: "2026-07-04" },
-        ],
-      },
-    };
-    const { container, getByText } = render(<DayView date="2026-07-03" />);
-    const rows = container.querySelectorAll(".day-task");
-    expect(rows).toHaveLength(2);
-    expect(getByText("ship it").parentElement?.textContent).toContain("!");
-    expect(getByText("start it").parentElement?.textContent).toContain("▷");
+  it("only offers the Journal link for an existing journal", () => {
+    journalQuery.current = { data: { found: true, note: { note_id: "page", file_kind: "note" } } };
+    const ui = render(<DayView date="2026-07-03" />);
+    expect(ui.queryByRole("link", { name: "Journal" })).toBeNull();
+    journalQuery.current = { data: { found: true, note: { note_id: "j", file_kind: "journal" } } };
+    ui.rerender(<DayView date="2026-07-03" />);
+    expect(ui.getByRole("link", { name: "Journal" })).toHaveAttribute("href", "/notes/j");
   });
 
   it("rejects a malformed date", () => {
     const { getByText } = render(<DayView date="20260703" />);
     expect(getByText(/Invalid date/)).toBeTruthy();
   });
-
-
-
-
 });

@@ -64,7 +64,7 @@ describe("special-page layering", () => {
   it("keeps ordinary special-page content below the tab strip", () => {
     const tabstripZ = zIndex(".tabstrip")!;
 
-    for (const selector of [".calendar-full", ".day-view", ".tasks-view", ".home-hero"]) {
+    for (const selector of [".calendar-full", ".day-view", ".home-hero"]) {
       expect(zIndex(selector) ?? Number.NEGATIVE_INFINITY).toBeLessThan(tabstripZ);
     }
   });
@@ -464,7 +464,7 @@ describe("rail labels", () => {
 
   it("gives the rail's panel-less controls a RailTip instead", () => {
     // The mark and the follow toggle open nothing of their own, so they say their name the way the
-    // journal, Calendar, Tasks and the full graph already do.
+    // journal, Calendar and the full graph already do.
     expect(shell).toMatch(/<RailTip label="Start page">/);
   });
 });

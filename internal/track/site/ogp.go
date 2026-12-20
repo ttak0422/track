@@ -91,24 +91,12 @@ func publishedPageRoutes(docs, listed []doc, root int64, calendar bool) []pageRo
 	return routes
 }
 
-// activityDayRoutes is sorted to keep generated output, sitemap diffs, and tests deterministic. A
-// dated task also creates a page even when no note was active on that day, because the calendar links
-// to planned work as well as recorded activity.
+// Keep day routes deterministic across builds.
 func activityDayRoutes(listed []doc) []string {
 	days := map[string]bool{}
 	for _, d := range listed {
 		for _, day := range d.days {
 			days[day] = true
-		}
-		if d.tasks == nil {
-			continue
-		}
-		for _, t := range d.tasks.Items {
-			for _, day := range []string{t.Scheduled, t.Due} {
-				if day != "" {
-					days[day] = true
-				}
-			}
 		}
 	}
 	out := make([]string, 0, len(days))

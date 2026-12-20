@@ -16,15 +16,8 @@ func cmdExport(args []string) int {
 	path := fs.String("path", "", "note path (alternative to --id/--title)")
 	out := fs.String("out", "", "write to a file instead of stdout")
 	frontmatter := fs.Bool("frontmatter", false, "prepend a YAML metadata block")
-	exportsDefault := fs.String("exports-default", "code", "exports mode for blocks without :exports (code|results|both|none)")
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
-	}
-
-	switch *exportsDefault {
-	case "code", "results", "both", "none":
-	default:
-		return fail("invalid --exports-default %q (code|results|both|none)", *exportsDefault)
 	}
 
 	cfg, s, err := open()
@@ -44,14 +37,10 @@ func cmdExport(args []string) int {
 	}
 
 	res, err := export.Export(n, export.NewMarkdownRenderer(), export.Options{
-		Frontmatter:    *frontmatter,
-		DefaultExports: *exportsDefault,
+		Frontmatter: *frontmatter,
 	})
 	if err != nil {
 		return fail("export: %v", err)
-	}
-	for _, w := range res.Warnings {
-		fmt.Fprintln(os.Stderr, "track export: "+w)
 	}
 
 	if *out != "" {

@@ -38,11 +38,7 @@
             ./builtin
             # The CLI embeds the very same skills that Home Manager can install.
             ./plugins/track/skills
-            # The calendar's stable IANA identifier allowlist is embedded alongside its Go code.
-            ./internal/track/calendarevent/zones.txt
             ./internal/track/search/testdata/body.json
-            # The Babel integration test exercises the shipped literate source.
-            ./examples/literate-dotfiles/dotfiles.md
           ];
 
           # The React frontend source, excluding generated/installed directories.

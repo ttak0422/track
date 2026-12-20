@@ -14,7 +14,7 @@ can both show `![Diagram](../assets/diagram.png)`. Use the `ref` from `track ass
 in Markdown and its `vault_ref` in cover metadata.
 
 **Documentation: <https://ttak0422.github.io/track/>** — [Markdown in nagi](docs/help/note/1785024017000.md),
-[CLI and v1 migration](docs/help/note/1785024003000.md), tasks, queries and attachments.
+[CLI and v1 migration](docs/help/note/1785024003000.md), activity by date and attachments.
 
 ## Read-only Web reader
 
@@ -56,9 +56,19 @@ Use the exported directories, the Codex or Claude Code plugin in this checkout, 
 [installation and updates](docs/spec/agent-workflows.md#installing-skills) for a local install
 and a Home Manager example with optional Lab skills.
 
+## Upgrading older workflows
+
+`track agenda` lists notes by activity date. Checklists remain ordinary Markdown.
+Saved queries and code execution have been retired. Review `track export` output before
+sharing it, as code fences now include their source even with older `:exports` options.
+[CLI help](docs/help/note/1785024003000.md#upgrading-older-workflows) covers legacy data.
+
+[Track Lab](https://github.com/ttak0422/track-lab) supplies the optional `track-fetch-*`
+binaries. Track still renders charts, processes metrics and publishes static apps.
+
 ## Data safety
 
-Note bodies are plain `.md` files, but their metadata (title, tags, created date, Babel results) lives in sidecar files under `.track/notes/`.
+Note bodies are plain `.md` files, but their metadata (title, tags, creation date and properties) lives in sidecar files under `.track/notes/`.
 The `.track/` directory is **authoritative** and cannot be fully rebuilt from the note bodies, so back it up and keep it in version control, just as you would `.git`.
 The SQLite index is a disposable cache outside the vault. `track reindex --full` resets the cache schema in place and rebuilds it from note files and sidecar metadata, without unlinking databases held open by other Track processes.
 See [docs/spec/storage.md](docs/spec/storage.md) for details.

@@ -13,7 +13,8 @@ The user-facing documentation is not here: it is the track vault under `help/`, 
 - `spec/storage.md`: vault layout, sidecar metadata, and SQLite cache shape.
 - `spec/links.md`: `[[...]]` link syntax, keyword resolution, and link graph behavior.
 - `spec/templates.md`: template file format, substitutions, and creation flows.
-- `spec/babel.md`: Markdown-first Org Babel compatibility and support matrix.
+- [Backup](spec/backup.md) covers recovery copies of canonical vault files.
+- [ADR 0089](adr/0089-focus-track-on-notes.md) records the v1 feature changes.
 - `spec/export.md`: single-note Markdown export rendering and options.
 - [ADR 0088](adr/0088-markdown-in-neovim.md) describes the move to ordinary Markdown in Neovim.
 - `spec/visualization.md`: Canonical Data Model, View Spec, and chart rendering.

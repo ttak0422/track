@@ -591,9 +591,7 @@ func TestBuildPublishesActivityDays(t *testing.T) {
 	}
 }
 
-// TestBuildPublishesFlags pins the note-flags half of the static export: flags are author metadata
-// (unlike the reading milestones, which stay per-visitor and are deliberately stripped), so a flagged
-// note's stamp and badges must draw on the published site. The note JSON carries them through
+// Author-assigned flags must appear on notes and in listings. The note JSON carries them through
 // jsonSearchResult (embedded by jsonNoteDetail), notes.json carries them on the listing, and every
 // reference — backlinks, trail, children, resolve — carries them through jsonRef.
 func TestBuildPublishesFlags(t *testing.T) {
@@ -992,7 +990,6 @@ func TestBuildWritesSitemapForPublishedPages(t *testing.T) {
 		base + "/calendar/":                     "",
 		base + "/day/2026-07-01/":               "",
 		base + "/day/2026-07-02/":               "",
-		base + "/day/2026-07-08/":               "",
 		base + "/tags/docs/":                    "",
 		base + "/tags/docs/guide/":              "",
 	}
@@ -1008,7 +1005,7 @@ func TestBuildWritesSitemapForPublishedPages(t *testing.T) {
 			t.Errorf("sitemap %s lastmod = %q, want %q", loc, got[loc], lastmod)
 		}
 	}
-	for _, forbidden := range []string{"/tasks/", "/assets/", "/data/", ".bin"} {
+	for _, forbidden := range []string{"/tasks/", "/day/2026-07-08/", "/assets/", "/data/", ".bin"} {
 		if strings.Contains(string(raw), forbidden) {
 			t.Errorf("sitemap must not list %q: %s", forbidden, raw)
 		}

@@ -59,9 +59,8 @@ func Includes(text string) []Include {
 	return out
 }
 
-// parseIncludeOptions reads the Org-style ":key value" tail of an include line (the same shape as
-// babel header arguments). Unknown keys and malformed values land in BadOptions instead of being
-// silently ignored, so a typo can surface as a diagnostic.
+// parseIncludeOptions reads the ":key value" options after an include.
+// Keep unrecognized or malformed values in BadOptions for diagnostics.
 func parseIncludeOptions(inc *Include, tail string) {
 	fields := strings.Fields(tail)
 	for i := 0; i < len(fields); i++ {
@@ -87,7 +86,7 @@ func parseIncludeOptions(inc *Include, tail string) {
 }
 
 // parseLineRanges parses the ":lines" value: a comma-separated list of 1-based lines and inclusive
-// ranges, e.g. "4", "4-5", "4-5,8" — the same range syntax babel's :visible-lines uses.
+// ranges, e.g. "4", "4-5", "4-5,8".
 func parseLineRanges(s string) ([]LineRange, bool) {
 	var out []LineRange
 	for part := range strings.SplitSeq(s, ",") {

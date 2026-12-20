@@ -87,10 +87,6 @@ jobs:
         timeout-minutes: 2
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_web_reader.lua
 
-      - name: Neovim task timeline adapter test
-        timeout-minutes: 2
-        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l tests/timeline.lua
-
       - name: Neovim backup command E2E
         timeout-minutes: 2
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -l scripts/e2e/nvim_backup.lua
@@ -126,10 +122,6 @@ jobs:
       - name: Neovim note header in Nagi
         timeout-minutes: 2
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l tests/nagi_header.lua
-
-      - name: Neovim query and task previews
-        timeout-minutes: 2
-        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l tests/note_preview.lua
 
       - name: Neovim action-link E2E
         run: |
@@ -167,12 +159,6 @@ jobs:
           export TRACK_CACHE_DIR="$(mktemp -d)"
           nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_telescope_preview_jump.lua'
 
-      - name: Neovim Babel visibility E2E
-        run: |
-          export TRACK_VAULT="$(mktemp -d)"
-          export TRACK_CACHE_DIR="$(mktemp -d)"
-          nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_babel_visibility.lua'
-
       - name: Neovim graph E2E
         run: |
           export TRACK_VAULT="$(mktemp -d)"
@@ -202,18 +188,6 @@ jobs:
           export TRACK_VAULT="$(mktemp -d)"
           export TRACK_CACHE_DIR="$(mktemp -d)"
           nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_title_virtline.lua'
-
-      - name: Neovim task conceal E2E
-        run: |
-          export TRACK_VAULT="$(mktemp -d)"
-          export TRACK_CACHE_DIR="$(mktemp -d)"
-          nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_task_conceal.lua'
-
-      - name: Neovim task conflict E2E
-        run: |
-          export TRACK_VAULT="$(mktemp -d)"
-          export TRACK_CACHE_DIR="$(mktemp -d)"
-          nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_task_conflict.lua'
 
       - name: Neovim link completion retrigger E2E
         run: |

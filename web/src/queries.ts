@@ -9,7 +9,6 @@ import {
   getNote,
   getOgp,
   getSite,
-  listDatedTasks,
   listNotes,
   resolveTerm,
   searchNotes,
@@ -24,7 +23,6 @@ export const queryKeys = {
   localGraph: (noteID: NoteID) => ["graph", "local", noteID] as const,
   note: (noteID: NoteID) => ["note", noteID] as const,
   notes: () => ["notes"] as const,
-  datedTasks: () => ["tasks", "dated"] as const,
   resolve: (term: string, vault = "") => ["resolve", vault, term] as const,
   search: (query: string, limit: number, vault = "") => ["search", vault, query, limit] as const,
   ogp: (url: string) => ["ogp", url] as const,
@@ -78,13 +76,6 @@ export function useNotesQuery() {
   return useQuery({
     queryKey: queryKeys.notes(),
     queryFn: listNotes,
-  });
-}
-
-export function useDatedTasksQuery() {
-  return useQuery({
-    queryKey: queryKeys.datedTasks(),
-    queryFn: listDatedTasks,
   });
 }
 

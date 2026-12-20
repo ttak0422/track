@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/ttak0422/track/internal/track/config"
@@ -119,9 +118,7 @@ func hasTitle(refs []jsonRef, title string) bool {
 	return false
 }
 
-// Tags drive three published surfaces at once: the note list, the ```track-query blocks expanded at
-// build time, and a real page per used tag and each of its ancestors.
-func TestBuildPublishesTagsAndQueryBlocks(t *testing.T) {
+func TestBuildPublishesTagsAndPreservesQueryFences(t *testing.T) {
 	cfg, s := vaultStore(t)
 	writeVaultNoteMeta(t, cfg, 100, "# Home\n\n```track-query\nTABLE title, tags FROM #docs SORT title\n```\n",
 		note.Metadata{Title: "Home", Tags: []string{"docs"}})
@@ -141,18 +138,9 @@ func TestBuildPublishesTagsAndQueryBlocks(t *testing.T) {
 		t.Fatalf("Alpha tags = %v", tagsByTitle["Alpha"])
 	}
 
-	// The fence is expanded to a Markdown result table at build time; #docs matches the nested
-	// docs/guide tag too, and an untagged note matches neither.
 	root := readJSON[jsonNoteResponse](t, filepath.Join(out, "data", "note", PublishID(100)+".json"))
-	if strings.Contains(root.Note.Body, "```track-query") {
-		t.Fatalf("query fence should be expanded: %q", root.Note.Body)
-	}
-	if !strings.Contains(root.Note.Body, "| [[Alpha]] | docs/guide |") ||
-		!strings.Contains(root.Note.Body, "| [[Home]] | docs |") {
-		t.Fatalf("expanded table missing rows: %q", root.Note.Body)
-	}
-	if strings.Contains(root.Note.Body, "[[Beta]]") {
-		t.Fatalf("untagged note must not match #docs: %q", root.Note.Body)
+	if root.Note.Body != "# Home\n\n```track-query\nTABLE title, tags FROM #docs SORT title\n```\n" {
+		t.Fatalf("query source changed during publication: %q", root.Note.Body)
 	}
 
 	for _, rel := range []string{"tags/docs/index.html", "tags/docs/guide/index.html"} {
@@ -188,30 +176,15 @@ func TestBuildPublishesIcons(t *testing.T) {
 	}
 }
 
-// A saved query named in the vault config is runnable from a fence by name, so a page can carry the
-// query the vault already has rather than repeating its expression.
-func TestBuildExpandsSavedQueryFence(t *testing.T) {
-	cfg, s := vaultStore(t)
-	cfg.Queries = map[string]string{"guides": "TABLE title FROM #docs SORT title"}
-	writeVaultNoteMeta(t, cfg, 100, "# Home\n\n```track-query\nsaved: guides\n```\n", note.Metadata{Title: "Home"})
-	writeVaultNoteMeta(t, cfg, 200, "# Alpha\n", note.Metadata{Title: "Alpha", Tags: []string{"docs"}})
-
-	out := buildAll(t, cfg, s, 100, 200)
-
-	root := readJSON[jsonNoteResponse](t, filepath.Join(out, "data", "note", PublishID(100)+".json"))
-	if !strings.Contains(root.Note.Body, "| [[Alpha]] |") {
-		t.Fatalf("saved query should have expanded to its result table: %q", root.Note.Body)
-	}
-}
-
 // TestBuildKeepsRequestHistoryOut protects archived answers from static publication.
 func TestBuildKeepsRequestHistoryOut(t *testing.T) {
 	cfg, s := vaultStore(t)
 	history := []byte(`{"version":1,"id":"old","status":"completed","instruction":"private-request-9876","result":{"answer_markdown":"private-answer-9876"}}`)
-	if err := os.MkdirAll(cfg.RequestsDir(), 0o755); err != nil {
+	requests := filepath.Join(cfg.TrackDir(), "requests")
+	if err := os.MkdirAll(requests, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	historyPath := filepath.Join(cfg.RequestsDir(), "old.json")
+	historyPath := filepath.Join(requests, "old.json")
 	if err := os.WriteFile(historyPath, history, 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -55,12 +55,8 @@ export function calendarDayRange(day: string, zone = deviceTimeZone()): { start:
   return range;
 }
 
-export function calendarClock(instant: number, zone: string, offset = false): string {
-  const parts = new Intl.DateTimeFormat("en", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "shortOffset" }).formatToParts(instant);
-  const part = (name: string) => parts.find((value) => value.type === name)?.value ?? "";
-  const clock = `${part("hour")}:${part("minute")}`;
-  if (!offset) return clock;
-  const match = part("timeZoneName").match(/^(?:GMT|UTC)(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/);
-  if (!match) return `${clock} ${part("timeZoneName")}`;
-  return `${clock} UTC${match[1] === "-" ? "−" : "+"}${(match[2] ?? "0").padStart(2, "0")}:${match[3] ?? "00"}`;
+export function calendarWeek(day: string, weekStartsOn: 0 | 1 = 0): string[] {
+  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+  const first = shiftCivilDay(day, -((weekday - weekStartsOn + 7) % 7));
+  return Array.from({ length: 7 }, (_, offset) => shiftCivilDay(first, offset));
 }

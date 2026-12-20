@@ -4,15 +4,15 @@
 title: Reading
 ```
 
-## Read this year
+## Reading log
 
-```track-query :layout table
-saved: reading-this-year
-```
-
-The `count` of the table above is the number of books finished in 2026; each row's `pages` is that
-book's length. There is no SUM in the query language by design (ADR 0033), so a numeric total comes
-from a chart instead — the treemap and bar below.
+| Book | Author | Pages | Status |
+| --- | --- | ---: | --- |
+| The Tale of X | Alice Napier | 320 | Done |
+| Notes on Y | Bo Kimura | 192 | Done |
+| The Craft of Z | Alice Napier | 448 | Reading |
+| A Field Guide | Car O'Neil | 256 | Done |
+| Unfinished W | Dai Sato | 288 | Unread |
 
 ## Pages by genre
 
@@ -25,14 +25,23 @@ from a chart instead — the treemap and bar below.
     "color": { "field": "value", "title": "Pages" } } }
 ```
 
-## Unread backlog (積読)
+## Pages by author
 
-```track-query :layout table
-saved: reading-unread
-```
-
-## By author
-
-```track-query :layout table
-saved: reading-author
+```viewspec
+{
+  "version": 2,
+  "mark": "bar",
+  "title": "Pages by author (ranking)",
+  "data": { "kind": "metric",
+    "records": [
+      { "name": "Alice Napier",  "time": "2026-01-01", "value": 768 },
+      { "name": "Dai Sato",      "time": "2026-01-01", "value": 288 },
+      { "name": "Car O'Neil",    "time": "2026-01-01", "value": 256 },
+      { "name": "Bo Kimura",     "time": "2026-01-01", "value": 192 }
+    ] },
+  "encoding": {
+    "x": { "field": "value", "title": "Pages" },
+    "y": [ { "field": "name", "type": "nominal", "title": "Author", "sort": "-value" } ]
+  }
+}
 ```

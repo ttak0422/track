@@ -3,7 +3,6 @@ package migration
 import (
 	"crypto/sha256"
 	"fmt"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,103 +13,77 @@ import (
 	"github.com/ttak0422/track/internal/track/note"
 )
 
-// Walk the original paths before moving files. A preview has no writer, so it
-// counts the exact same changes without creating directories or touching notes.
-func inspectLayout(base string, report *Report, apply func(root string, moves map[string]string, changes map[string][]byte) error) error {
-	roots := []string{"."}
-	gens, err := os.ReadDir(filepath.Join(base, ".track", "gen"))
+// Only live documents participate in the conversion. Copy private archives,
+// including old snapshots and request histories, byte for byte.
+func inspectLayout(base string, report *Report, changes map[string][]byte) error {
+	entries, err := os.ReadDir(filepath.Join(base, "note"))
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	for _, g := range gens {
-		if g.IsDir() && numeric.MatchString(g.Name()) {
-			roots = append(roots, path.Join(".track/gen", g.Name()))
+	for _, entry := range entries {
+		old := path.Join("note", entry.Name())
+		next := report.Moves[old]
+		if entry.IsDir() || next == "" {
+			return fmt.Errorf("unexpected file in legacy layout: %s", old)
+		}
+		if _, err := os.Lstat(filepath.Join(base, next)); !os.IsNotExist(err) {
+			return fmt.Errorf("migration collision at %s", next)
 		}
 	}
-	for _, root := range roots {
-		dir := filepath.Join(base, root)
-		moves := maps.Clone(report.Moves)
-		entries, err := os.ReadDir(filepath.Join(dir, "note"))
-		if err != nil && !os.IsNotExist(err) {
+	for file := range report.SHA256 {
+		if !strings.HasSuffix(file, ".md") {
+			continue
+		}
+		folder := path.Dir(file)
+		switch folder {
+		case "note":
+			folder = path.Dir(report.Moves[file])
+		case "page", "record", "journal", "template":
+		default:
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(base, file))
+		if err != nil {
 			return err
 		}
-		local := map[string]string{}
-		for _, entry := range entries {
-			name := entry.Name()
-			old := path.Join("note", name)
-			if entry.IsDir() || !document.MatchString(name) {
-				return fmt.Errorf("unexpected file in legacy layout: %s", path.Join(root, old))
-			}
-			if moves[old] == "" {
-				moves[old] = path.Join("page", name)
-			}
-			if _, err := os.Lstat(filepath.Join(dir, moves[old])); !os.IsNotExist(err) {
-				return fmt.Errorf("migration collision at %s", moves[old])
-			}
-			local[old] = moves[old]
-		}
-		changes := map[string][]byte{}
-		for file := range report.SHA256 {
-			if !strings.HasSuffix(file, ".md") || path.Dir(path.Dir(file)) != root {
-				continue
-			}
-			folder := path.Base(path.Dir(file))
-			switch folder {
-			case "note":
-				folder = path.Dir(local[path.Join(folder, path.Base(file))])
-			case "page", "record", "journal", "template":
-			default:
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(base, file))
-			if err != nil {
-				return err
-			}
-			body, count := rewrite(string(data), folder, moves)
-			report.RewrittenLinks += count
-			if count > 0 && apply != nil {
-				changes[file] = []byte(body)
-			}
-		}
-		if apply != nil {
-			if err := apply(root, local, changes); err != nil {
-				return err
-			}
+		body, count := rewrite(string(data), folder, report.Moves)
+		report.RewrittenLinks += count
+		if count > 0 && changes != nil {
+			changes[file] = []byte(body)
 		}
 	}
 	return nil
 }
 
-// Transform only the staged tree, including generation snapshots.
 func convert(stage string, report *Report, expected map[string]string) error {
-	return inspectLayout(stage, report, func(root string, moves map[string]string, changes map[string][]byte) error {
-		for file, body := range changes {
-			if err := os.WriteFile(filepath.Join(stage, file), body, 0600); err != nil {
-				return err
-			}
-			expected[file] = fmt.Sprintf("%x", sha256.Sum256(body))
-		}
-		dir := filepath.Join(stage, root)
-		for _, kind := range []string{"page", "record"} {
-			if err := os.MkdirAll(filepath.Join(dir, kind), 0755); err != nil {
-				return err
-			}
-		}
-		for old, next := range moves {
-			if err := os.Rename(filepath.Join(dir, old), filepath.Join(dir, next)); err != nil {
-				return err
-			}
-			expected[path.Join(root, next)] = expected[path.Join(root, old)]
-			delete(expected, path.Join(root, old))
-		}
-		if err := os.Remove(filepath.Join(dir, "note")); err != nil && !os.IsNotExist(err) {
+	changes := map[string][]byte{}
+	if err := inspectLayout(stage, report, changes); err != nil {
+		return err
+	}
+	for file, body := range changes {
+		if err := os.WriteFile(filepath.Join(stage, file), body, 0600); err != nil {
 			return err
 		}
-		return nil
-	})
+		expected[file] = fmt.Sprintf("%x", sha256.Sum256(body))
+	}
+	for _, kind := range []string{"page", "record"} {
+		if err := os.MkdirAll(filepath.Join(stage, kind), 0755); err != nil {
+			return err
+		}
+	}
+	for old, next := range report.Moves {
+		if err := os.Rename(filepath.Join(stage, old), filepath.Join(stage, next)); err != nil {
+			return err
+		}
+		expected[next] = expected[old]
+		delete(expected, old)
+	}
+	if err := os.Remove(filepath.Join(stage, "note")); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
-var numeric = regexp.MustCompile(`^[0-9]+$`)
 var document = regexp.MustCompile(`^[0-9]+\.md$`)
 
 // Only Markdown destinations are paths. A wiki key that looks like a

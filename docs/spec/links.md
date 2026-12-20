@@ -33,7 +33,9 @@ When the note resolves but the heading is not found, navigation falls back to th
 
 On the web every rendered heading carries `id="h-<slug>"` — the heading text lowercased, with anything outside letters/numbers/spaces/hyphens dropped and spaces turned to hyphens, so a Japanese heading stays addressable — and a heading anchor navigates by that id. The web slug is level-agnostic (`[[note#bar]]` and `[[note##bar]]` reach the same heading), and repeated heading text is disambiguated in the rendered ids (`-2`, `-3`) but not by links, which take the first. The same ids back the Contents outline in the note aside. Standard Markdown fragment links such as `[section](#section)` use the same `h-` fallback, so they jump to the corresponding heading as well.
 
-Fenced code blocks delimited by lines starting with ` ``` ` are excluded.
+Link extraction skips code fenced with at least three backticks or tildes. A closing
+fence uses the same marker at least as many times. Nested examples inside a longer
+fence remain literal text.
 
 ### Block anchors
 
@@ -76,13 +78,11 @@ target note's content at that position (ADR 0031):
   embedded region is the marked block, its `^id` marker stripped. A non-matching
   anchor is an error surface — the include must render as unresolved, **not** fall back to the
   whole note (unlike navigation).
-- Options after the closing `]]` use Org-style `:key value` header arguments, the same shape as
-  babel blocks:
+- A closing `]]` can be followed by these options.
   - `:only-contents` — drop the matched heading line and embed only its body. Without an anchor it
     is a no-op.
   - `:lines 4-5,8` — 1-based inclusive ranges over the extracted region (after `:only-contents`),
-    concatenated in the order written; out-of-range parts are clipped. Same range syntax as babel's
-    `:visible-lines`.
+    concatenated in the order written. Out-of-range parts are clipped.
   - Unknown keys and malformed values are collected for diagnostics rather than silently ignored.
 - Leading and trailing blank lines of the extracted region are trimmed.
 - Embedded content is **not** recursively expanded: an include line inside the embedded region
@@ -216,12 +216,12 @@ LSP completion helps build action links:
 
 ## Neovim Behavior
 
-The Neovim frontend starts `track-lsp` and is the only link frontend.
+The Neovim frontend starts `track-lsp` for editing and navigation.
 
 - It attaches `track-lsp` only to markdown buffers whose file lives under the vault, so unrelated markdown never starts a client. Other editor integrations should gate attachment the same way.
 - `textDocument/documentLink` returns ranges over the inner text of **resolved** `[[...]]`, rendered with the `TrackLink` group (linked to `Underlined` by default).
 - Unresolved `[[...]]` are left unstyled; the server publishes an `unresolved-link` Warning diagnostic for each, so notes that don't exist yet surface through the editor's diagnostics rather than a separate highlight.
-- By default the `[[ ]]` brackets are concealed (and the `target|` of a display alias hidden), so `[[Go]]` shows `Go` and `[[Go|ゴー]]` shows `ゴー`, both underlined. In normal mode the link **under the cursor** is shown raw (anti-conceal) while other links — including others on the same line — stay concealed. While inserting, the whole cursor line is shown raw so byte and screen columns line up and the completion popup stays aligned. Set `conceal = false` to keep brackets visible. Raising conceallevel also lets Neovim's bundled treesitter markdown query hide code-fence delimiters (```lang), so track reveals those fences again by default; toggle with `reveal_code_fences`.
+- Neovim and the GUI control how link delimiters and code fences appear. Track leaves concealment and line wrapping to the editor.
 - `:Track follow` and the `<CR>` mapping first handle Markdown action links, then fall back to `textDocument/definition` for `[[...]]` links. With a heading anchor (`[[note##bar]]`) definition jumps to the matching heading line, falling back to the note top when the heading is absent. A same-note anchor (`[[self#foo]]` inside `self`) navigates within the buffer even though a plain self-link does not.
 - `textDocument/rename` on a `[[link]]` (or in the current note body when not on a link) renames the target note: it updates the sidecar title, reindexes, and returns a workspace edit for every `[[oldTitle]]` backlink — including the key of `[[oldTitle|display]]` and `[[oldTitle##anchor]]`. Renaming to the same name, or on an unresolved link, is a no-op. The target note body is not edited.
 - `:Track graph` renders a local one-hop graph around the current note using the SQLite link cache: incoming backlinks on the left, the current note in the center, and outgoing links on the right. The graph is a scratch buffer and `<CR>` opens the node under the cursor line.

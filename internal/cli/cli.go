@@ -32,10 +32,7 @@ func Run(args []string) int {
 	if editorErr != nil {
 		return fail("%v", editorErr)
 	}
-	// File-based tangle does not consult machine or vault configuration.
-	if len(args) < 2 || args[0] != "babel" || args[1] != "tangle" {
-		applyPathVault(args)
-	}
+	applyPathVault(args)
 	if len(args) == 0 {
 		usage()
 		return 1
@@ -87,16 +84,6 @@ func Run(args []string) int {
 		return cmdComment(rest)
 	case "meta":
 		return cmdMeta(rest)
-	case "toggle":
-		return cmdToggle(rest)
-	case "task":
-		return cmdTask(rest)
-	case "timeline":
-		return cmdTimeline(rest)
-	case "tasks":
-		return cmdTasks(rest)
-	case "event":
-		return cmdEvent(rest)
 	case "cite":
 		return cmdCite(rest)
 	case "source":
@@ -109,16 +96,12 @@ func Run(args []string) int {
 		return cmdMv(rest)
 	case "rm":
 		return cmdRm(rest)
-	case "gen":
-		return cmdGen(rest)
 	case "keywords":
 		return cmdKeywords(rest)
 	case "resolve":
 		return cmdResolve(rest)
 	case "search":
 		return cmdSearch(rest)
-	case "query":
-		return cmdQuery(rest)
 	case "notes":
 		return cmdNotes(rest)
 	case "backlinks":
@@ -133,8 +116,6 @@ func Run(args []string) int {
 		return cmdVault(rest)
 	case "template":
 		return cmdTemplate(rest)
-	case "babel":
-		return cmdBabel(rest)
 	case "export":
 		return cmdExport(rest)
 	case "web":
@@ -166,11 +147,6 @@ reindex, doctor and refresh-all back to one vault: with a registry they cover ev
 and TRACK_VAULT does not scope them.
 
 Usage:
-  track event list [--deleted]        list independent calendar events in the active vault (JSON)
-  track event get --id UUID           read an event including deleted content (JSON)
-  track event save --id UUID --expect N --operation UUID
-                                      save editable event JSON from stdin; expect 0 creates,
-                                      a positive revision updates; deleted is recoverable (JSON)
   track editor-path --path P [--check]  resolve a readable editor path; --check never creates aliases (JSON)
   track editor-view                    build pinned aliases under TRACK_EDITOR_VIEW (JSON)
   track vault list                      list registered vaults, marking the active one (JSON)
@@ -212,33 +188,13 @@ Usage:
                                         full document (title/tags/description/image/props) from a file
                                         or stdin, validated as a whole before anything is written; a
                                         changed title renames the note, backlinks included (JSON)
-  track toggle (--id N | --title S | --path P) --line N [--state toggle|check|uncheck] [--expect NAME]
-                                        flip (or set) a task checkbox between the first open and the
-                                        first done state; DOING and WAITING are out of its reach and
-                                        need task set (JSON)
-  track task set (--id N | --title S | --path P) --line N --state NAME [--expect NAME]
-                                        move a task line into a named state. The set is fixed: TODO,
-                                        DOING, WAITING, DONE, CANCELLED. Done-family states stamp
-                                        [done:date], transitions are logged in the sidecar, and parent
-                                        [n/m]/[p%] progress cookies are recomputed. --expect refuses the
-                                        write unless the line is in that state (JSON)
-  track task cycle (--id N | --title S | --path P) --line N [--expect NAME]
-                                        advance the task one step through the state order, wrapping at
-                                        the end; the same write path as task set (JSON)
-  track task date (--id N | --title S | --path P) --line N [--sched YYYY-MM-DD] [--due YYYY-MM-DD]
-                                        write a task's scheduled and/or due token; an empty value clears
-                                        that token, and passing neither flag is an error (JSON)
-  track timeline (--id N | --title S | --path P)
-                                        read task tree, progress and recorded history (JSON)
-  track tasks [--id N | --title S | --path P] [--state A,B] [--due YYYY-MM-DD] [--overdue]
-              [--sort priority]         list indexed tasks with state/deadline filters (JSON)
   track cite --id N [--version SHA256] [--heading S | --block S | --page N | --start-line N --end-line N]
                                         return exact evidence and its resolved position (JSON)
   track source save --id N --source URI --format MIME --at RFC3339 [--original FILE]
                                         freeze a source note and optional original file (JSON)
   track source save --id N --input N:VERSION --method S --settings S --format MIME --at RFC3339 [--run S]
                                         freeze a derived note with pinned inputs; retries reuse its version (JSON)
-  track source list --id N              list saved evidence versions, independently of generations (JSON)
+  track source list --id N              list saved evidence versions (JSON)
   track asset import <file>             copy a file into the vault's assets/ dir; prints Markdown ref and metadata vault_ref (JSON)
   track asset dir [--ensure]            print (and optionally create) the vault's assets directory (JSON)
   track rename (--id N | --title S | --path P) --to S
@@ -247,18 +203,6 @@ Usage:
                                         move a note into a registered vault without leaving dead links (JSON)
   track rm (--id N | --title S | --path P)
                                         soft-delete a note: move it and its sidecar into .track/trash (JSON)
-  track gen increment [--label S]       save the working vault as a new generation; drops generations
-                                        past the cursor (the redo future goes even when nothing changed)
-                                        and prunes old ones beyond gen_keep (JSON)
-  track gen undo                        step back one generation and restore it; at a dirty head it
-                                        instead auto-saves the working tree as a new generation and
-                                        restores the cursor in place (JSON)
-  track gen redo                        step forward one generation and restore it (JSON)
-  track gen list                        list generations, the cursor, and dirty state (JSON)
-  track gen status                      the file-level detail behind dirty: which files the working
-                                        vault added, changed, or deleted against the cursor (JSON)
-  track gen peek [--gen N] (--id N | --title S | --path P)
-                                        print a note's content as of a generation (default: cursor)
   track journal [--offset <n>] [--template <s>] [--body <s>]
                                         open/create a daily note
   track init                            create the vault directory skeleton; the only command that
@@ -286,11 +230,6 @@ Usage:
                                         #tag filters tags on the title path only — under --scope body a
                                         #tag term is hunted as literal body text. With a vaults: registry
                                         and no --vault this crosses every registered vault (JSON)
-  track query (<expr> | --saved <name>)  run a table query over notes, e.g.
-                                        'TABLE title, props.status FROM #project WHERE props.status != done
-                                        SORT props.due LIMIT 10'. Bare keys are title and tags only; every
-                                        user property is reached as props.<key>, and an unknown bare key
-                                        is an error rather than an empty column (JSON)
   track notes [--untagged] [--limit N]  list notes, newest first; --untagged keeps only notes with no
                                         tags, for a curation pass that adds tags via track append --tag (JSON)
   track backlinks (--id N | --path P)   list backlinks (JSON)
@@ -298,34 +237,16 @@ Usage:
                                         in the body, or an up sidecar prop holding a [[link]]): the
                                         ancestor trail, root first, and the notes whose up points here.
                                         Takes no --title, and does not self-heal a stale index (JSON)
-  track agenda [--date YYYY-MM-DD] [--mode activity|planning]
-                                        list a calendar day: activity (default) shows notes created
-                                        or updated on it, planning shows the open dated tasks to work
-                                        — overdue, scheduled that day, due soon — by urgency (JSON)
+  track agenda [--date YYYY-MM-DD] [--mode activity]
+                                        list notes created or updated on the day (JSON)
   track graph (--id N | --path P)       show a local link graph (JSON)
-  track graph --orphans                 vault-wide link hygiene in one call: notes with no inbound link,
-                                        and titles naming a parent scope no note owns (JSON)
   track template new --name <s> [--id N]
                                         create a template (JSON)
   track template open --name <s>         open or create a template (JSON)
   track template list                    list templates (JSON)
-  track babel exec (--id N | --path P) [--name S | --ordinal N | --line N] [--yes]
-                                        [--var k=v ...] [--body-stdin] [--timeout D] [--dry-run]
-                                        run a source block, selected by name, ordinal, or a line
-                                        inside it; --var feeds the block's environment and a value
-                                        naming another block uses its current successful stored result;
-                                        --dry-run previews expanded source and inputs without running (JSON)
-  track babel run --name S (--id N | --path P) [--var k=v ...]
-                                        call a named block with parameters (same as exec)
-  track babel tangle (--file P [--file P ...] | --path P | --id N) [--out-dir DIR] [--dry-run]
-                                        extract source into DIR or a new temporary directory;
-                                        file inputs need no config or DB; same-file targets use the last
-                                        block, cross-file collisions fail before writing (JSON)
-  track babel restore (--id N | --path P) [--body-stdin]
-                                        list stored source block results (JSON)
   track backup --out F.tar.gz [--vault NAME | --all-vaults] [--overwrite] [--timeout 5m]
                                         write canonical vault files with checksums, outside the vault (JSON)
-  track export (--id N | --title S | --path P) [--out F] [--frontmatter] [--exports-default M]
+  track export (--id N | --title S | --path P) [--out F] [--frontmatter]
                                         write a note out as Markdown (stdout, or JSON path with --out)
   track web [--addr 127.0.0.1:8765] [--root N] [--frontend DIR]
                                         browse this vault locally, read only (Ctrl-C to stop)

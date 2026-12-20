@@ -115,8 +115,7 @@ describe("splitWikiTarget", () => {
 });
 
 describe("spliceIncludeTokens", () => {
-  // The rendered body has to stay line-aligned with the note file: a task row resolves to the
-  // engine-parsed task by line number, so a shift here writes a state change to the wrong task.
+  // Preserve source coordinates used by copy links.
   function lineOf(markdown: string, needle: string): number {
     return markdown.split("\n").findIndex((line) => line.includes(needle)) + 1;
   }

@@ -16,7 +16,7 @@ const minTrigram = 3
 
 // The columns every search row is scanned from (see scanSearchRows), named once so a second query
 // cannot drift from the first.
-const searchColumns = `n.id, n.kind, n.title, n.mtime, n.icon, n.seen_at, n.read_at, n.flags,
+const searchColumns = `n.id, n.kind, n.title, n.mtime, n.icon, n.flags,
 	   COALESCE((
 	     SELECT group_concat(tag, char(31))
 	     FROM (SELECT tag FROM tags WHERE note_id = n.id ORDER BY tag)
@@ -76,14 +76,7 @@ type SearchResult struct {
 	// It is not derivable from Line/Snippet: a body hit whose terms straddle lines legitimately has
 	// neither (see the composition in internal/track/search).
 	Match string `json:"match,omitempty"`
-	// SeenAt / ReadAt are the note's shared reading milestones as unix seconds (0 = never): when any
-	// device first opened the note in the web workspace and when viewing time there first crossed its
-	// read threshold. They ride on every listing so NEW/read badges come from vault metadata that
-	// syncs, not from per-browser localStorage (ADR 0072). The static export strips them: a public
-	// site's badges stay per-visitor.
-	SeenAt int64 `json:"seen_at,omitempty"`
-	ReadAt int64 `json:"read_at,omitempty"`
-	Mtime  int64 `json:"-"`
+	Mtime int64  `json:"-"`
 	// Rank is the sort key the vault's own query gave this hit: the packed title/tag rank vector for a
 	// title search, bm25 for a body search, 0 for an unranked listing. It exists so results from
 	// several vaults can be merged (MergeSearchResults) on exactly the key SQLite ranked them by —
@@ -193,7 +186,7 @@ func scanSearchRows(rows *gosql.Rows) ([]SearchResult, error) {
 	for rows.Next() {
 		var r SearchResult
 		var tags, flags string
-		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &r.SeenAt, &r.ReadAt, &flags, &tags, &r.Rank); err != nil {
+		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &flags, &tags, &r.Rank); err != nil {
 			return nil, err
 		}
 		r.Tags = splitTags(tags)
@@ -328,8 +321,7 @@ func parseTaggedQuery(query string) (parsedTaggedQuery, bool) {
 
 // searchTagged builds the SQL and args for a query that carries one or more #tags, combining the tag
 // filters (AND) with the same AND/OR title matching used for a plain query. Tags are hierarchical:
-// #a matches a note tagged "a" or any descendant like "a/b", but never "ab" — the same rule the query
-// evaluator applies (see query.TagMatches).
+// #a matches a note tagged "a" or any descendant like "a/b", but never "ab".
 func searchTagged(parsed parsedTaggedQuery, limit int) (string, []any) {
 	where := []string{"n.kind IN ('note', 'journal')"}
 	var whereArgs []any
@@ -360,7 +352,7 @@ func searchTagged(parsed parsedTaggedQuery, limit int) (string, []any) {
 		rankArgs = append(rankArgs, parsed.Text, parsed.Text+"%")
 	}
 
-	sql := `SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.seen_at, n.read_at, n.flags,
+	sql := `SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.flags,
 	   COALESCE((
 	     SELECT group_concat(tag, char(31))
 	     FROM (SELECT tag FROM tags WHERE note_id = n.id ORDER BY tag)
@@ -422,7 +414,7 @@ func (s *Store) SearchBodyFTS(query string, limit int) ([]SearchResult, error) {
 	// rides in that score too (flagPenaltyExpr), so the merged order agrees with the single-vault one.
 	score := "bm25(notes_fts)" + flagPenaltyExpr()
 	rows, err := s.db.Query(
-		`SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.seen_at, n.read_at, n.flags,
+		`SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.flags,
 		   COALESCE((
 		     SELECT group_concat(tag, char(31))
 		     FROM (SELECT tag FROM tags WHERE note_id = n.id ORDER BY tag)
@@ -446,7 +438,7 @@ func (s *Store) SearchBodyFTS(query string, limit int) ([]SearchResult, error) {
 		var tags, flags string
 		// The icon rides along like it does on the title path: without it the same note would show
 		// one icon in the title group and the tag/kind fallback in the body group.
-		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &r.SeenAt, &r.ReadAt, &flags, &tags, &r.Rank); err != nil {
+		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &flags, &tags, &r.Rank); err != nil {
 			return nil, err
 		}
 		r.Tags = splitTags(tags)
@@ -475,7 +467,7 @@ func ftsMatchExprGroups(groups [][]string) string {
 // SearchRefs returns indexed notes with search-only ranking/display metadata.
 func (s *Store) SearchRefs() ([]SearchResult, error) {
 	rows, err := s.db.Query(
-		`SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.seen_at, n.read_at, n.flags,
+		`SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.flags,
 		   COALESCE((
 		     SELECT group_concat(tag, char(31))
 		     FROM (SELECT tag FROM tags WHERE note_id = n.id ORDER BY tag)
@@ -492,7 +484,7 @@ func (s *Store) SearchRefs() ([]SearchResult, error) {
 	for rows.Next() {
 		var r SearchResult
 		var tags, flags string
-		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &r.SeenAt, &r.ReadAt, &flags, &tags); err != nil {
+		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &flags, &tags); err != nil {
 			return nil, err
 		}
 		r.Tags = splitTags(tags)
@@ -511,7 +503,7 @@ func (s *Store) NewestRefs(limit int) ([]SearchResult, error) {
 		limit = 10
 	}
 	rows, err := s.db.Query(
-		`SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.seen_at, n.read_at, n.flags,
+		`SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.flags,
 		   COALESCE((
 		     SELECT group_concat(tag, char(31))
 		     FROM (SELECT tag FROM tags WHERE note_id = n.id ORDER BY tag)
@@ -531,7 +523,7 @@ func (s *Store) NewestRefs(limit int) ([]SearchResult, error) {
 	for rows.Next() {
 		var r SearchResult
 		var tags, flags string
-		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &r.SeenAt, &r.ReadAt, &flags, &tags); err != nil {
+		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &flags, &tags); err != nil {
 			return nil, err
 		}
 		r.Tags = splitTags(tags)

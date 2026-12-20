@@ -183,7 +183,7 @@ func (ix *Indexer) Stage(ctx context.Context, progress func(*note.Note)) (*Snaps
 		if initialized && existing[id] != item.n.Mtime && item.n.Kind != config.KindJournal && item.n.Snapshot.Found {
 			snap.Activity[id] = item.n.Mtime
 		}
-		size := len(item.n.Body) + len(item.n.Snapshot.Metadata) + len(item.n.Tasks)*512
+		size := len(item.n.Body) + len(item.n.Snapshot.Metadata)
 		if stagedBytes+size > 64<<20 || len(snap.Notes) >= 10000 {
 			snap.State.Add(store.ReadIssue{Path: ix.cfg.VaultDir, Reason: "staging budget reached; remaining files unverified", Cached: len(existing) > 0})
 			stopScan()

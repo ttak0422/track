@@ -21,7 +21,11 @@
 // code blocks in the wild start getting mangled.
 package mdfmt
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/ttak0422/track/internal/track/fence"
+)
 
 // Format returns src rewritten to canonical form.
 func Format(src string) string {
@@ -85,22 +89,9 @@ func scan(src string) []item {
 	lines := strings.Split(src, "\n")
 	items := make([]item, 0, len(lines))
 
-	inFence := false
-	var marker byte
-	var fenceLen int
-
+	var block fence.State
 	for _, raw := range lines {
-		if inFence {
-			items = append(items, item{text: raw, protected: true})
-			if m, l, info, ok := scanFence(raw); ok && m == marker && l >= fenceLen && info == "" {
-				inFence = false
-			}
-			continue
-		}
-		if m, l, _, ok := scanFence(raw); ok {
-			inFence = true
-			marker = m
-			fenceLen = l
+		if block.Protected(raw) {
 			items = append(items, item{text: raw, protected: true})
 			continue
 		}
@@ -139,39 +130,6 @@ func stripClosingHashes(line string) string {
 		j--
 	}
 	return line[:j]
-}
-
-// scanFence reports whether line is a code-fence line and returns its marker char, run length, and
-// info string. Follows CommonMark: up to 3 leading spaces, then 3+ backticks or tildes; a backtick
-// fence's info string may not contain a backtick.
-func scanFence(line string) (marker byte, length int, info string, ok bool) {
-	indent := 0
-	for indent < len(line) && line[indent] == ' ' {
-		indent++
-	}
-	if indent > 3 {
-		return 0, 0, "", false
-	}
-	rest := line[indent:]
-	if len(rest) < 3 {
-		return 0, 0, "", false
-	}
-	ch := rest[0]
-	if ch != '`' && ch != '~' {
-		return 0, 0, "", false
-	}
-	n := 0
-	for n < len(rest) && rest[n] == ch {
-		n++
-	}
-	if n < 3 {
-		return 0, 0, "", false
-	}
-	info = strings.TrimSpace(rest[n:])
-	if ch == '`' && strings.Contains(info, "`") {
-		return 0, 0, "", false
-	}
-	return ch, n, info, true
 }
 
 // isHeading reports whether line is an ATX heading (up to 3 leading spaces, 1-6 "#", then a space/tab

@@ -44,13 +44,12 @@ func (s *Store) UpsertNote(n *note.Note) error {
 			kind = "note"
 		}
 		if _, err := tx.Exec(
-			`INSERT INTO notes (id, kind, title, created, mtime, meta_mtime, icon, seen_at, read_at, flags)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO notes (id, kind, title, created, mtime, meta_mtime, icon, flags)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
 		   kind=excluded.kind, title=excluded.title, created=excluded.created, mtime=excluded.mtime, meta_mtime=excluded.meta_mtime, icon=excluded.icon,
-		   seen_at=excluded.seen_at, read_at=excluded.read_at, flags=excluded.flags`,
+		   flags=excluded.flags`,
 			n.ID, kind, n.Meta.Title, n.Meta.Created, n.Mtime, n.MetaMtime, n.Meta.Icon,
-			note.StampUnix(n.Meta.SeenAt), note.StampUnix(n.Meta.ReadAt),
 			// The index carries the normalized flags as one char(31)-joined column, the same separator
 			// searchColumns splits on, so search can demote DEPRECATED notes and listings can badge them.
 			strings.Join(n.Meta.Flags, "\x1f"),
@@ -77,19 +76,6 @@ func (s *Store) UpsertNote(n *note.Note) error {
 				continue
 			}
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?, ?)`, n.ID, tg); err != nil {
-				return err
-			}
-		}
-
-		if _, err := tx.Exec(`DELETE FROM tasks WHERE note_id = ?`, n.ID); err != nil {
-			return err
-		}
-		for _, t := range n.Tasks {
-			if _, err := tx.Exec(
-				`INSERT INTO tasks (note_id, line, state, done, priority, scheduled, due, completed, text)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				n.ID, t.Line, t.State, t.Done, t.Priority, t.Scheduled, t.Due, t.Completed, t.Text,
-			); err != nil {
 				return err
 			}
 		}
@@ -140,27 +126,6 @@ func (s *Store) NoteProps(id int64) ([]note.Prop, error) {
 			return nil, err
 		}
 		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-// AllProps returns every note's flattened properties keyed by note id, each list in the same order
-// NoteProps reads a single note's. One scan instead of a query per note, for the query evaluator.
-func (s *Store) AllProps() (map[int64][]note.Prop, error) {
-	rows, err := s.runner().Query(`SELECT note_id, key, value, type, line FROM props ORDER BY note_id, line, key, ord`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := map[int64][]note.Prop{}
-	for rows.Next() {
-		var id int64
-		var p note.Prop
-		if err := rows.Scan(&id, &p.Key, &p.Value, &p.Type, &p.Line); err != nil {
-			return nil, err
-		}
-		out[id] = append(out[id], p)
 	}
 	return out, rows.Err()
 }

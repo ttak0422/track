@@ -13,7 +13,7 @@ func TestBuildStableLinksPublishOpaqueIdentity(t *testing.T) {
 	cfg, s := vaultStore(t)
 	cfg.LinkFormat = link.IDFormat
 	cfg.VaultName = "main"
-	body := "[[id:200#Section|Old title]] [[200]] [[id:404|Missing]]\n![[id:200#^part|Excerpt]]\n\n[External](https://example.com/id:200)\n\n```track-query\nTABLE title\n```\n\n```track-query :layout list\nTABLE title\n```\n"
+	body := "[[id:200#Section|Old title]] [[200]] [[id:404|Missing]]\n![[id:200#^part|Excerpt]]\n\n[External](https://example.com/id:200)\n"
 	body += "\n[[id:" + PublishID(200) + "|Invalid numeric ID]]\n"
 	writeVaultNote(t, cfg, 100, "Home", body)
 	writeVaultNoteMeta(t, cfg, 200, "# Section\n\nIncluded ^part\n", note.Metadata{Title: "Current title", Slug: "existing-page", Props: map[string]any{"up": "[[id:100]]"}})
@@ -23,9 +23,6 @@ func TestBuildStableLinksPublishOpaqueIdentity(t *testing.T) {
 	key := "id:" + PublishID(200)
 	if !strings.Contains(root.Note.Body, "[["+key+"#Section|Old title]]") || !strings.Contains(root.Note.Body, "[[200]]") {
 		t.Fatalf("body: %s", root.Note.Body)
-	}
-	if !strings.Contains(root.Note.Body, `"target":"`+key+`"`) || !strings.Contains(root.Note.Body, "| [["+key+"]] |") {
-		t.Fatalf("generated links: %s", root.Note.Body)
 	}
 	if !strings.Contains(root.Note.Body, "https://example.com/id:200") {
 		t.Fatal("external URL changed")
@@ -53,12 +50,13 @@ func TestBuildStableLinksPublishOpaqueIdentity(t *testing.T) {
 }
 
 func TestPublishBodyLinksKeepsLegacyAndCodeLiteral(t *testing.T) {
-	body := "[[id:200|Legacy]]\n```text\n[[id:200]]\n```\n"
+	const code = "````markdown\n```text\n[[id:200]]\n```\n````\n~~~track-query\nTABLE [[id:200]]\n~~~\n"
+	body := "[[id:200|Legacy]]\n" + code
 	if got := publishBodyLinks(body, "", ""); got != body {
 		t.Fatalf("legacy changed: %q", got)
 	}
 	got := publishBodyLinks(body, link.IDFormat, "")
-	if !strings.Contains(got, "```text\n[[id:200]]\n```") {
+	if !strings.Contains(got, code) {
 		t.Fatalf("code changed: %q", got)
 	}
 	if !strings.Contains(got, "[[id:"+PublishID(200)+"|Legacy]]") {

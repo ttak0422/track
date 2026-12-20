@@ -7,8 +7,7 @@ import "regexp"
 // bare number ("#2026") are never tags; later segments accept the same loose [A-Za-z0-9_-] charset
 // the sidecar already stores. The '#' must not be preceded by a word character or another '#', so
 // "foo#bar" and "c#sharp" are not tags (RE2 has no lookbehind, so the boundary is a consumed
-// non-capturing group; submatch 1 is the tag). A trailing separator ("#a/") drops the empty segment,
-// matching how the query evaluator trims "#a/" (no tag is ever stored with one). Hex colors like
+// non-capturing group; submatch 1 is the tag). A trailing separator ("#a/") drops the empty segment. Hex colors like
 // "#ff0000" in prose are picked up the way Obsidian does — prose about colors usually quotes them
 // in code.
 var inlineTagRe = regexp.MustCompile(`(?:^|[^A-Za-z0-9_#])#([A-Za-z_][A-Za-z0-9_-]*(?:/[A-Za-z0-9_-]+)*)`)
@@ -36,9 +35,7 @@ func InlineTags(body string) []string {
 }
 
 // CollectTags returns every tag of a note — sidecar tags first, then inline #tags in body order —
-// deduplicated by DedupTags with sidecar precedence. It is the one flattening the indexer's tags
-// table uses, the role CollectProps plays for properties, so the query engine and search see the
-// same tag set regardless of where a tag was written.
+// deduplicated with sidecar precedence for indexing and search.
 func CollectTags(meta Metadata, body string) []string {
 	tags := make([]string, 0, len(meta.Tags)+8)
 	tags = append(tags, meta.Tags...)

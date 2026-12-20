@@ -7,6 +7,8 @@ package link
 import (
 	"regexp"
 	"strings"
+
+	"github.com/ttak0422/track/internal/track/fence"
 )
 
 // Ref is one [[...]] occurrence in note text.
@@ -370,22 +372,16 @@ type scannableLine struct {
 func scannableLines(text string) []scannableLine {
 	lines := strings.Split(text, "\n")
 	out := make([]scannableLine, 0, len(lines))
-	inFence := false
+	var block fence.State
 	for i, line := range lines {
-		if isFence(line) {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
+		// List items can indent fences past column three. Strip the list
+		// indentation for detection only, preserving byte offsets for edits.
+		if block.Protected(strings.TrimLeft(line, " \t")) {
 			continue
 		}
 		out = append(out, scannableLine{Number: i, Text: line})
 	}
 	return out
-}
-
-func isFence(line string) bool {
-	return strings.HasPrefix(strings.TrimSpace(line), "```")
 }
 
 // InlineCodeSpanAt reports whether byte offset pos in line sits inside an inline code span.

@@ -2,8 +2,8 @@
 
 Track uses one Web reader for local browsing and static publishing. The Go engine resolves
 links and includes, sanitizes Markdown, builds the search index and graph, and copies the
-referenced attachments. The browser reads those files. Editing, task updates, uploads,
-metadata changes and passage comments belong to the CLI and Neovim.
+referenced attachments. The browser reads those files. Use the CLI and Neovim to edit documents, import attachments,
+change metadata and add passage comments.
 
 ## Local
 
@@ -31,6 +31,9 @@ Changing the source vault has no effect on a deployed snapshot until the site is
 and deployed again. No Track process needs to run on the public host.
 
 The interactive reader supports search, tabs, tags, hierarchy, backlinks, graph navigation,
-hover previews, diagrams, and optional calendar pages. Task states and dates are display
-only. Reader preferences, tabs and copying text stay in the browser. [ADR 0088](../adr/0088-markdown-in-neovim.md)
+hover previews, diagrams and optional activity calendars. A calendar groups notes by creation
+and edit dates. It excludes independent events and task deadlines. Checkbox lines remain
+Markdown. Legacy query and executable fences display their source. View Spec charts and metrics
+dashboards are resolved when Track builds the snapshot. Reader preferences, tabs and copying
+text stay in the browser. [ADR 0088](../adr/0088-markdown-in-neovim.md)
 describes the editing workflow.

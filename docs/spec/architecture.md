@@ -14,7 +14,10 @@ Reusable engine code lives under `internal/track/*`:
 - `note`: note file parsing and versioned sidecar metadata.
 - `store`: SQLite schema and queries.
 - `index`: filesystem scan, metadata ingestion, and link graph rebuilds.
-- `link`: extraction of `[[...]]` references from note text.
+- `link` extracts `[[...]]` references from note text.
+- `fence` detects Markdown code boundaries for links, formatting, export and dashboard rendering.
+- `site` builds the read-only Web snapshot, including resolved charts and optional static applications.
+- `metrics` and `viewspec` read observations and prepare charts. External collection tools live in [Track Lab](https://github.com/ttak0422/track-lab).
 
 The CLI layer under `internal/cli` handles argument parsing, command routing, and JSON output.
 `cmd/track/main.go` is only the process entry point.
@@ -48,8 +51,8 @@ Persistent behavior should stay in the Go engine unless there is a clear reason 
 
 Nix packages the following components.
 
-- `track-cli`: the Go CLI.
-- `track-lsp`: the Go LSP server, installed by the same Go package as `track-cli`.
-- `track`: the Neovim plugin.
+- `track-cli` installs the CLI, `track-lsp` and `track-goda` together.
+- `track` supplies the Neovim plugin with paths to the matching binaries.
+- `track-skills` provides the CLI workflows as files for agents. See [Agent workflows](agent-workflows.md).
 
-The Nix-built plugin patches the Lua client with the store paths of the matching CLI and LSP binaries, so Nix users do not need to put them on `$PATH`.
+The Nix-built plugin can invoke these binaries without adding them to `$PATH`.
