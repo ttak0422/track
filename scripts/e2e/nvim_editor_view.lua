@@ -135,16 +135,69 @@ local function test()
    local marks = vim.api.nvim_buf_get_extmarks(target_buf, vim.api.nvim_create_namespace("track_title"), 0, -1, { details = true })
    check(#marks > 0 and vim.inspect(marks):find("Readable renamed", 1, true), "metadata title did not refresh via alias")
 
-   -- Indexed pickers carry actual readable filenames, while their values keep canonical paths.
+   -- Reuse a live alias for previews. All openings revalidate the canonical value.
    require("track.telescope").search_title({ query = "Readable renamed" })
    local action_state = require("telescope.actions.state")
    local prompt = vim.api.nvim_get_current_buf()
    local picker = action_state.get_current_picker(prompt)
-   check(vim.wait(5000, function() return picker.manager and picker.manager:num_results() > 0 end, 20), "title picker did not populate")
+   check(vim.wait(5000, function()
+      return picker.finder:can_select("Readable renamed") and picker.finder:owns(action_state.get_selected_entry())
+   end, 20), "title picker did not populate")
    local entry = picker.manager:get_entry(1)
    check(entry.filename == renamed.editor_path and entry.path == renamed.editor_path, "picker filename is cosmetic/canonical: " .. vim.inspect(entry))
    check(entry.value.path == target.path, "picker changed canonical automation path")
-   require("telescope.actions").close(prompt)
+   require("telescope.actions").select_vertical(prompt)
+   check(vim.api.nvim_get_current_buf() == target_buf, "vertical split duplicated the target buffer")
+   check(vim.fn.winnr("$") == 2, "vertical split did not open")
+   vim.cmd.close()
+
+   -- A hit without a live buffer needs no editor-path command until selected.
+   local fresh = call({ "new", "--id", "9200005", "--title", "Another alias", "--body", "Not yet open" })
+   local second = call({ "new", "--id", "9200006", "--title", "Another hit", "--body", "Also unopened" })
+   for _, key in ipairs({ "<C-q>", "<M-q>" }) do
+      require("track.telescope").search_title({ query = "Another" })
+      prompt = vim.api.nvim_get_current_buf()
+      picker = action_state.get_current_picker(prompt)
+      check(vim.wait(5000, function()
+         return picker.finder:can_select("Another") and picker.manager:num_results() == 2
+            and picker.finder:owns(action_state.get_selected_entry())
+      end, 20), "quickfix export did not get both notes")
+      local selected = action_state.get_selected_entry()
+      check(selected.filename == selected.value.path, "export aliases resolved before explicit action")
+      local expected_paths = { [fresh.path] = true, [second.path] = true }
+      if key == "<M-q>" then
+         picker:add_selection(picker:get_selection_row())
+         expected_paths = { [selected.value.path] = true }
+      end
+      local run_json, exports = client.run_json, 0
+      client.run_json = function(args, ...)
+         if args[1] == "editor-view" then exports = exports + 1 end
+         return run_json(args, ...)
+      end
+      vim.fn.maparg(key, "i", false, true).callback()
+      client.run_json = run_json
+      check(exports == 1, "Quickfix must publish one selected batch per vault")
+      check(vim.bo.buftype == "quickfix", key .. " did not open the list")
+      for _, item in ipairs(vim.fn.getqflist()) do
+         local filename = vim.api.nvim_buf_get_name(item.bufnr)
+         local path = uv.fs_realpath(filename)
+         check(expected_paths[path] and filename == editor.info(path).editor_path, "incorrect quickfix identity: " .. filename)
+         expected_paths[path] = nil
+      end
+      check(not next(expected_paths), key .. " omitted a requested entry")
+      vim.cmd.cclose()
+   end
+   require("track.telescope").search_title({ query = "Another alias" })
+   prompt = vim.api.nvim_get_current_buf()
+   picker = action_state.get_current_picker(prompt)
+   check(vim.wait(5000, function()
+      return picker.finder:can_select("Another alias") and picker.finder:owns(action_state.get_selected_entry())
+   end, 20), "fresh note did not populate")
+   check(action_state.get_selected_entry().filename == fresh.path, "unopened preview should use the canonical path")
+   require("telescope.actions").select_tab(prompt)
+   check(vim.fn.tabpagenr("$") == 2 and vim.api.nvim_buf_get_name(0) == editor.info(fresh.path).editor_path,
+      "tab did not resolve a fresh alias")
+   vim.cmd.tabclose()
 
    -- Generic find_files enumerates the view with symlink-following, not just display transforms.
    require("track.telescope").files()

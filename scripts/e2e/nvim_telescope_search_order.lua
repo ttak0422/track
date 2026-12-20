@@ -24,8 +24,8 @@ local client = require("track.client")
 -- instead of generic_sorter on the search pickers.
 local query = "track"
 local specs = {
-   { title = "Newest", body = "mentions track once", mtime = os.time() + 20 },
-   { title = "track manual", body = "mentions track once", mtime = os.time() },
+   { title = "Newest", body = "mentions track once\n日本語", mtime = os.time() + 20 },
+   { title = "track manual", body = "mentions track once\n東京駅", mtime = os.time() },
 }
 local order = { "Newest", "track manual" }
 
@@ -70,7 +70,7 @@ assert_true(picker ~= nil, "no active picker after search_body")
 
 -- The dynamic finder shells out to the CLI asynchronously; wait until both hits are populated.
 local ready = vim.wait(5000, function()
-   return picker.manager and picker.manager:num_results() >= 2
+   return picker.finder:can_select(query) and picker.manager and picker.manager:num_results() >= 2
 end, 50)
 assert_true(ready, "picker did not populate 2 results")
 assert_true(not picker.finder.summary, "exactly two matches should not be marked as truncated")
@@ -84,6 +84,18 @@ assert_true(
    #picker_titles >= 2 and picker_titles[1] == order[1] and picker_titles[2] == order[2],
    "picker order does not match cli mtime order: picker=" .. vim.inspect(picker_titles) .. " cli=" .. vim.inspect(cli_titles)
 )
+
+-- Exercise a one-character fallback, a Japanese bigram, and a mixed query
+-- against this same picker session. Every case must preserve line numbers.
+for _, case in ipairs({ { "東", order[2], 2 }, { "日本", order[1], 2 }, { "track 東京", order[2], 1 } }) do
+   picker:set_prompt(case[1])
+   assert_true(vim.wait(5000, function()
+      return picker.finder:can_select(case[1]) and picker.manager:num_results() == 1
+         and picker.finder:owns(action_state.get_selected_entry())
+   end, 10), "cached query did not resolve " .. case[1])
+   local hit = picker.manager:get_entry(1)
+   assert_true(hit.value.title == case[2] and hit.lnum == case[3], "incorrect result for " .. case[1])
+end
 
 vim.defer_fn(function()
    print("track-e2e: PASS telescope search order")

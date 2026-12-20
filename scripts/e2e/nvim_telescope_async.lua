@@ -8,31 +8,40 @@ vim.fn.mkdir(tmp, "p")
 local started, finished = tmp .. "/started", tmp .. "/finished"
 local note = tmp .. "/note.md"
 vim.fn.writefile({ "example" }, note)
-local payload = vim.json.encode({ results = { { title = "早い", path = note, note_id = 1 } } })
-local clipped = vim.json.encode({ results = { { title = "First", path = note, note_id = 1 } }, truncated = true })
+local payload = vim.json.encode({ cached = true, results = { { title = "早い", path = note, note_id = 1 } } })
+local clipped = vim.json.encode({ cached = true, results = { { title = "First", path = note, note_id = 1 } }, truncated = true })
+local refreshes, ready = tmp .. "/refreshes", tmp .. "/ready"
+local previous = vim.json.encode({ cached = true, results = { { title = "Before sync", path = note, note_id = 1 } } })
 local executable = tmp .. "/mock track"
 vim.fn.writefile({
    "#!/bin/sh",
-   'if [ "$5" = slow ]; then',
+   'if [ "$2" = --refresh-only ]; then',
+   '  echo checking >> "' .. refreshes .. '"',
+   '  ticks=0; while [ ! -f "' .. ready .. '" ] && [ "$ticks" -lt 250 ]; do ticks=$((ticks+1)); sleep 0.02; done',
+   '  printf \'%s\\n\' \'{"refreshed":true,"active_vault":"lab"}\'',
+   'elif [ "$2" != --cached ]; then exit 2',
+   'elif [ "$6" = slow ]; then',
    '  touch "' .. started .. '"',
    '  sleep 1',
    '  touch "' .. finished .. '"',
-   '  printf \'%s\\n\' \'{"results":[]}\'',
-   'elif [ "$5" = zero ]; then',
-   '  printf \'%s\\n\' \'{"results":[]}\'',
-   'elif [ "$5" = partial ]; then',
-   '  printf \'%s\\n\' \'{"results":[],"read_state":{"partial":true}}\'',
-   'elif [ "$5" = clipped ]; then',
+   '  printf \'%s\\n\' \'{"cached":true,"results":[]}\'',
+   'elif [ "$6" = zero ]; then',
+   '  printf \'%s\\n\' \'{"cached":true,"results":[]}\'',
+   'elif [ "$6" = partial ]; then',
+   '  printf \'%s\\n\' \'{"cached":true,"results":[],"read_state":{"partial":true}}\'',
+   'elif [ "$6" = clipped ]; then',
    "  printf '%s\\n' '" .. clipped .. "'",
-   'elif [ "$5" = failure ]; then',
+   'elif [ "$6" = failure ]; then',
    '  echo bad >&2; exit 1',
+   'elif [ ! -f "' .. ready .. '" ]; then',
+   "  printf '%s\\n' '" .. previous .. "'",
    'else',
    "  printf '%s\\n' '" .. payload .. "'",
    'fi',
 }, executable)
 vim.fn.setfperm(executable, "rwx------")
 require("track.client").bin = function() return executable end
-package.loaded["track.vault"] = { current_name = function() return "" end }
+package.loaded["track.vault"] = { current_name = function() error("synchronous vault lookup") end }
 local created, opened, copied = {}, {}, {}
 package.loaded["track.create"] = { create = function(title) created[#created + 1] = title end }
 require("track.editor_view").open = function(path) opened[#opened + 1] = path; return true end
@@ -56,7 +65,31 @@ check(vim.wait(5000, function()
    return picker.manager and picker.manager:num_results() == 1
 end, 10), "new Unicode query did not populate")
 local entry = picker.manager:get_entry(1)
-check(entry.value.title == "早い" and entry.value.path == note, "new result was replaced or corrupted")
+check(entry.value.title == "Before sync" and entry.value.path == note, "cached hit missing during refresh")
+check(picker.finder.refreshing and not picker.finder:can_select("早い"), "provisional result selectable")
+actions.select_default(prompt)
+actions.select_horizontal(prompt)
+vim.fn.setqflist({ { text = "keep previous" } })
+local function export(key)
+   local mapping = vim.fn.maparg(key, "i", false, true)
+   mapping.callback()
+   check(vim.api.nvim_get_current_buf() == prompt and vim.fn.getqflist()[1].text == "keep previous",
+      key .. " replaced or opened a stale list")
+end
+export("<C-q>")
+check(vim.wait(1000, function() return picker.finder:owns(state.get_selected_entry()) end, 10), "provisional hit not highlighted")
+picker:add_selection(picker:get_selection_row())
+export("<M-q>")
+check(vim.api.nvim_buf_is_valid(prompt) and #created == 0 and #opened == 0, "provisional result was opened")
+vim.fn.writefile({ "updated" }, ready)
+check(vim.wait(5000, function()
+   return picker.finder:can_select("早い") and picker.manager:num_results() == 1
+      and picker.manager:get_entry(1).value.title == "早い"
+end, 10), "refresh failed to replace the latest prompt")
+check(not picker.finder:owns(entry), "cached entry retained after refresh")
+export("<M-q>") -- a selection from the old generation must not leak through
+check(picker.prompt_title == "Track title search [lab]", "active vault missing after refresh")
+check(#vim.fn.readfile(refreshes) == 1, "input changes triggered extra refreshes")
 -- Wait beyond the old process's delay: late completion must not clear the newer result.
 vim.wait(1200, function() return false end, 10)
 check(picker.manager:num_results() == 1 and picker.manager:get_entry(1).value.title == "早い", "stale completion replaced the current query")
@@ -100,11 +133,20 @@ picker = state.get_current_picker(prompt)
 check(vim.wait(5000, function()
    return picker and not picker.cache_picker.is_cached and picker.finder:can_select("zero")
 end, 10), "cached search did not resume")
+check(#vim.fn.readfile(refreshes) == 2, "resume must start a new refresh")
 picker:set_prompt("早い")
 check(vim.wait(5000, function()
    local entry = state.get_selected_entry()
    return picker.finder:can_select("早い") and entry and picker.finder:owns(entry)
 end, 10), "new result was not selected")
+-- Disabling the readable view must not allow :edit to create an absent target.
+vim.env.TRACK_EDITOR_VIEW = ""
+vim.fn.delete(note)
+actions.select_default(prompt)
+actions.select_vertical(prompt)
+export("<C-q>")
+check(vim.api.nvim_buf_is_valid(prompt) and #opened == 0 and #created == 1, "missing cached path was opened")
+vim.fn.writefile({ "example" }, note)
 actions.select_default(prompt)
 check(#opened == 1 and opened[1] == note, "Enter did not open the selected result")
 print("track-e2e: PASS telescope asynchronous search")

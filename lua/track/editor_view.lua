@@ -76,22 +76,57 @@ function M.preferred(path)
    return info.editor_path, nil, info
 end
 
-
--- Resolve the same alias as preferred(), without blocking Telescope's input loop.
--- The returned function cancels the subprocess and suppresses its callback.
-function M.preferred_async(path, callback)
-   if not M.enabled() or not track_path(path) then
-      callback(path)
-      return function() end
-   end
-   return require("track.client").run_json_async({ "editor-path", "--path", path }, function(info, err)
-      if not info then callback(nil, err); return end
-      if type(info) ~= "table" or type(info.path) ~= "string" or type(info.editor_path) ~= "string" then
-         callback(nil, "editor-path returned an incomplete identity")
-         return
+-- Batch an explicit Quickfix export by vault. Each CLI call validates all
+-- the requested paths and publishes their aliases under one manifest lock.
+function M.export_paths(results)
+   local groups, paths = {}, {}
+   for i, result in ipairs(results) do
+      paths[i] = result.path
+      if M.enabled() and track_path(result.path) then
+         local vault = result.vault or ""
+         if not groups[vault] then
+            local args = { "editor-view" }
+            if vault ~= "" then vim.list_extend(args, { "--vault", vault }) end
+            groups[vault] = { args = args, indices = {} }
+         end
+         local group = groups[vault]
+         vim.list_extend(group.args, { "--path", result.path })
+         table.insert(group.indices, i)
       end
-      callback(info.editor_path, nil, info)
-   end)
+   end
+   for _, group in pairs(groups) do
+      local data, err = client.run_json(group.args)
+      if not data then return nil, err end
+      if type(data.entries) ~= "table" or #data.entries ~= #group.indices then
+         return nil, "incomplete Quickfix export"
+      end
+      for j, i in ipairs(group.indices) do
+         local entry = data.entries[j]
+         if type(entry) ~= "table" or entry.path ~= paths[i] or type(entry.editor_path) ~= "string" or entry.editor_path == "" then
+            return nil, "unexpected Quickfix target"
+         end
+         paths[i] = entry.editor_path
+      end
+   end
+   return paths
+end
+
+-- A live buffer may have unsaved text behind an existing readable name.
+-- Reuse that name for previews only while its symlink still targets the
+-- original note. Other hits can use their canonical paths. Open/copy
+-- revalidate a single selection through the CLI, avoiding one CLI per hit.
+function M.preview_aliases()
+   local aliases = {}
+   if M.enabled() then
+      for buf, state in pairs(states) do
+         if not state.conflict and not state.switching and state.name
+            and vim.api.nvim_buf_is_loaded(buf) and vim.api.nvim_buf_get_name(buf) == state.name
+            and in_view(state.name) and uv.fs_readlink(state.name) == state.path then
+            aliases[state.path] = state.name
+         end
+      end
+   end
+   return aliases
 end
 
 local function conflict(buf, reason)
@@ -401,6 +436,11 @@ function M.open(path, opts)
          end
       end
    end
+   -- Resolve the identity before creating an alternate window. A failed
+   -- selection must not leave a split or a second copy of an open note.
+   if opts.window == "horizontal" then vim.cmd.split()
+   elseif opts.window == "vertical" then vim.cmd.vsplit()
+   elseif opts.window == "tab" then vim.cmd("tab split") end
    if found then
       vim.cmd((opts.keepalt and "keepalt " or "") .. "buffer " .. found)
    else
