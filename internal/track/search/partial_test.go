@@ -55,14 +55,19 @@ func TestPartialBodySearchKeepsHealthyHits(t *testing.T) {
 	if state, err := s.ReadState(); err != nil || state.Partial {
 		t.Fatalf("hidden body read: %+v %v", state, err)
 	}
+	// Two characters now use the same FTS contract as longer terms. The
+	// unavailable hit is retained, but no unverified snippet is claimed.
 	page, err = Scoped(cfg, s, "xy", 10, store.SearchBody)
 	results := page.Results
-	if err != nil || len(results) != 2 {
-		t.Fatalf("healthy matches lost: %+v %v", results, err)
+	if err != nil || len(results) != 3 {
+		t.Fatalf("cached bigram hits lost: %+v %v", results, err)
 	}
 	for _, hit := range results {
-		if hit.NoteID == 2 {
-			t.Fatal("unverified body returned as a fresh match")
+		if hit.NoteID == 2 && (hit.Line != 0 || hit.Snippet != "") {
+			t.Fatalf("unverified snippet on an unreadable file: %+v", hit)
+		}
+		if hit.NoteID != 2 && hit.Line != 1 {
+			t.Fatalf("missing verified line: %+v", hit)
 		}
 	}
 	state, err := s.ReadState()

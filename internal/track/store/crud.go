@@ -58,12 +58,14 @@ func (s *Store) UpsertNote(n *note.Note) error {
 			return err
 		}
 
-		// Keep the FTS body index in step with the note row so --scope body search stays consistent
-		// with the vault after every reindex. Delete-then-insert covers both new and updated notes.
+		// Publish both search indexes and the source text in this same transaction.
 		if _, err := tx.Exec(`DELETE FROM notes_fts WHERE rowid = ?`, n.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO notes_fts (rowid, body) VALUES (?, ?)`, n.ID, n.Body); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO notes_bigrams (rowid, pairs) VALUES (?, ?)`, n.ID, bigramTokens(n.Body)); err != nil {
 			return err
 		}
 
@@ -131,11 +133,13 @@ func (s *Store) NoteProps(id int64) ([]note.Prop, error) {
 	return out, rows.Err()
 }
 
-// DeleteNote removes a note; tags and links cascade. The FTS body row is not a foreign-key child of
-// notes (virtual tables can't cascade), so it is deleted explicitly.
+// DeleteNote explicitly removes both FTS rows. Virtual tables cannot cascade.
 func (s *Store) DeleteNote(id int64) error {
 	return s.atomic(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`DELETE FROM notes_fts WHERE rowid=?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM notes_bigrams WHERE rowid=?`, id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`DELETE FROM notes WHERE id=?`, id)

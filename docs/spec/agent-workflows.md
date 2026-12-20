@@ -218,6 +218,22 @@ can name different notes in different vaults. Target a hit's vault in follow-up 
 could not be searched (unmounted, permission denied) instead of failing the whole search.
 `--vault NAME` scopes search back to one vault with the single-vault output shape.
 
+Ordinary CLI searches check for changes. Body queries use BM25 with trigrams
+for terms of three or more Unicode code points and bigrams if any term has
+two. A one-character term anywhere in the query takes precedence and scans
+the cached text in recency order.
+
+Interactive clients can separate the check from keystrokes. Start
+`track search --refresh-only` once per session. The response includes
+`refreshed: true` when the check finishes, plus `active_vault` for a named
+vault. Inspect the usual partial and unavailable fields even on success.
+During and after the check, `track search --cached --scope body --query "検索"`
+queries one read-only SQLite snapshot per vault and returns `cached: true`.
+A missing, uninitialized or incompatible cache may yield `cache_pending: true`
+and results from other vaults. A newer unsupported schema is an error.
+Reissue the latest query after the refresh completes. Provisional results
+must not authorize writes or establish that a title is free.
+
 List notes without a query — `{"notes":[{"note_id":…,"title":…,"tags":…}, …]}`, newest first, journals
 excluded. `--untagged` is the pull side of a tag-curation pass: it returns exactly the notes that still
 carry no tags, so a sweep can fetch them and add tags with `track append --tag`:

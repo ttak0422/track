@@ -14,9 +14,10 @@ import (
 )
 
 type Store struct {
-	openedPath string
-	db         *sql.DB
-	tx         *sql.Tx
+	openedPath     string
+	db             *sql.DB
+	tx             *sql.Tx
+	searchSnapshot bool
 }
 
 // Open opens (creating if necessary) the index database at dbPath, applying the schema on first use.
@@ -63,6 +64,9 @@ func openDB(dbPath string) (*Store, error) {
 func (s *Store) OpenedPath() string { return s.openedPath }
 
 func (s *Store) Close() error {
+	if s.searchSnapshot {
+		_ = s.tx.Rollback()
+	}
 	return s.db.Close()
 }
 

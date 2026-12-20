@@ -739,11 +739,9 @@ func TestFederatedSearchCoversMoreVaultsThanSQLiteCanAttach(t *testing.T) {
 	}
 }
 
-func TestFederatedSearchDegradesAVaultWhoseSearchFails(t *testing.T) {
-	// A vault that opens and then fails its own query — a note the process cannot read here, which is
-	// the "permission denied" case docs/spec/agent-workflows.md promises — must be reported under
-	// "unavailable" like an unmounted one. Failing the command instead would throw away every other
-	// vault's hits over one unreadable file.
+func TestFederatedSearchKeepsCachedBigramHitsOnPartialRead(t *testing.T) {
+	// A file may become unreadable after indexing. The BM25 match remains
+	// useful, but only the other vault can return a verified line and snippet.
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a 0o000 file, so the vault would not fail")
 	}
@@ -769,15 +767,22 @@ func TestFederatedSearchDegradesAVaultWhoseSearchFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Two characters cannot form a trigram, so this takes the scan fallback, which is the path that
-	// actually reads note files.
+	// A two-character match uses the pair index, then reads visible snippets.
 	decoded, code := runWithRegistryCache(t, cache, defaultVault, registry, "search", "--query", "ab", "--scope", "body")
 	if code != 0 {
 		t.Fatalf("one vault's failed query must not fail the search: %v", decoded)
 	}
 	results := decoded["results"].([]any)
-	if len(results) != 1 || results[0].(map[string]any)["title"] != "Home" {
-		t.Fatalf("the vault that could answer must still answer, got %v", results)
+	if len(results) != 2 {
+		t.Fatalf("missing indexed results: %v", results)
+	}
+	byTitle := map[string]map[string]any{}
+	for _, v := range results {
+		hit := v.(map[string]any)
+		byTitle[hit["title"].(string)] = hit
+	}
+	if byTitle["Home"]["line"] != float64(1) || byTitle["Work"]["vault"] != "work" || byTitle["Work"]["line"] != nil || byTitle["Work"]["snippet"] != nil {
+		t.Fatalf("failed to distinguish cached hit from verified text: %v", results)
 	}
 	partial := decoded["partial"].([]any)
 	if len(partial) != 1 {

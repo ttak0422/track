@@ -227,8 +227,10 @@ Usage:
                                          file would change. Never touches fenced code (JSON)
   track keywords                        dump the auto-link dictionary (JSON)
   track resolve (--term <s> | <s>)      resolve a keyword to a note (JSON)
-  track search --query <s> [--scope all|title|body] [--limit N]
-                                        search notes. Space-separated terms are ANDed and an uppercase
+  track search --refresh-only           refresh search indexes without running a query
+  track search --query <s> [--scope all|title|body|path] [--limit N] [--cached]
+                                        --cached reads the last published index without refreshing it.
+                                        Space-separated terms are ANDed and an uppercase
                                         OR splits alternatives; matching is case-insensitive substring.
                                         #tag filters tags on the title path only — under --scope body a
                                         #tag term is hunted as literal body text. With a vaults: registry

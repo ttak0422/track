@@ -20,6 +20,7 @@ import "github.com/ttak0422/track/internal/track/config"
 // 12: retire the task table and reading milestones.
 // 13: include relative Markdown references in the link graph.
 // 14: track body and sidecar file versions independently of ranking timestamps.
+// 15: index overlapping character pairs and order cached bodies by recency.
 const schemaVersion = config.IndexSchemaVersion
 
 // schemaSQL defines a rebuildable SQLite index, not the primary source of truth.
@@ -41,6 +42,7 @@ CREATE TABLE notes (
   flags      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_notes_kind_mtime ON notes(kind, mtime);
+CREATE INDEX idx_notes_recency ON notes(mtime DESC, id DESC);
 
 CREATE TABLE tags (
   note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
@@ -100,10 +102,10 @@ CREATE VIEW body_keywords AS
   SELECT 'id:' || id AS term, id AS note_id, 'id' AS kind FROM notes
   WHERE (SELECT value FROM index_state WHERE key = 'link_format') = 'id-v1';
 
--- Full-text body index. rowid is the note id; body is the same text the indexer parses
--- (legacy footmatter stripped, code fences kept). The trigram tokenizer gives case-insensitive
--- substring matching that also works for CJK, matching the old per-file grep semantics while
--- adding bm25 ranking. Terms shorter than 3 characters cannot form a trigram, so callers fall
--- back to a per-file scan for those (see the CLI body search).
+-- A single copy of the parsed Markdown serves trigram search and single-character scans.
 CREATE VIRTUAL TABLE notes_fts USING fts5(body, tokenize='trigram');
+
+-- Go encodes adjacent characters as ASCII terms. Keep token positions for phrase
+-- matches and document lengths for BM25, with no second copy of the text.
+CREATE VIRTUAL TABLE notes_bigrams USING fts5(pairs, tokenize='ascii', content='', contentless_delete=1);
 `

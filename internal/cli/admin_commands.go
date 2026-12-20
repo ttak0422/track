@@ -61,6 +61,10 @@ func crossVaultTargets() ([]vaultTarget, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	return registryTargets(cfg, vaults), true, nil
+}
+
+func registryTargets(cfg *config.Config, vaults map[string]string) []vaultTarget {
 	var targets []vaultTarget
 	if activeVaultName(cfg, vaults) == "" {
 		targets = append(targets, vaultTarget{Name: "", Path: cfg.VaultDirDisplay})
@@ -68,7 +72,7 @@ func crossVaultTargets() ([]vaultTarget, bool, error) {
 	for _, name := range vaultNames(vaults) {
 		targets = append(targets, vaultTarget{Name: name, Path: vaults[name]})
 	}
-	return targets, true, nil
+	return targets
 }
 
 // runInVault resolves one target's config and runs fn with it. It resolves through config.LoadAt so

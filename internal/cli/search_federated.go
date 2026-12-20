@@ -2,64 +2,48 @@ package cli
 
 import (
 	"github.com/ttak0422/track/internal/track/config"
-	"github.com/ttak0422/track/internal/track/index"
 	"github.com/ttak0422/track/internal/track/search"
-	"github.com/ttak0422/track/internal/track/store"
 )
 
-// openVault is one reachable vault a cross-vault search reads: the registry name that labels its rows
-// ("" for the unregistered active vault), its config, and the index handle held open across both
-// search phases so a vault is opened and self-healed once per command.
-type openVault struct {
-	name  string
-	cfg   *config.Config
-	store *store.Store
-}
-
-// federatedSearchResults runs one search across the active and every registered vault: self-heal each
-// vault's index, run the ordinary single-vault query in each, and merge the per-vault pages on the
-// rank key their own SQL assigned (store.MergeSearchResults). Each page is that vault's top-k under
-// the one shared total order, so the merge is the exact global top-k rather than an approximation —
-// and unlike a query spanning attached databases it has no ceiling on how many vaults it covers. An
-// unreachable vault — or one whose own query fails — is reported under "unavailable" instead of
-// failing the search.
-func federatedSearchResults(targets []vaultTarget, query string, limit int, scope store.SearchScope) (map[string]any, error) {
-	var healthy []openVault
+// A missing cold cache is distinct from a failed vault. Keep healthy hits
+// usable in either case and propagate read_state independently of the cap.
+func (r searchRequest) federated(targets []vaultTarget, activeConfig *config.Config, active string) (map[string]any, error) {
+	vaults := make([]search.Vault, 0, len(targets))
 	defer func() {
-		for _, v := range healthy {
-			v.store.Close()
+		for _, v := range vaults {
+			v.Store.Close()
 		}
 	}()
 	unavailable := []map[string]any{}
 	partial := []map[string]any{}
+	pending := false
 	for _, tgt := range targets {
-		var opened openVault
-		_, err := runInVault(tgt, func(c *config.Config) (map[string]any, error) {
-			s, err := store.Open(c.DBPath)
-			if err != nil {
-				return nil, err
-			}
-			if _, err := index.New(c, s).RefreshIfStale(); err != nil {
-				s.Close()
-				return nil, err
-			}
-			opened = openVault{name: tgt.Name, cfg: c, store: s}
-			return nil, nil
-		})
+		v := search.Vault{Name: tgt.Name, Cfg: activeConfig}
+		var err error
+		if tgt.Name != active {
+			v.Cfg, err = r.config(tgt.Path)
+		}
+		if err == nil {
+			v.Store, err = r.open(v.Cfg)
+		}
 		if err != nil {
 			unavailable = append(unavailable, map[string]any{"name": tgt.Name, "path": tgt.Path, "error": err.Error()})
 			continue
 		}
-		healthy = append(healthy, opened)
+		if v.Store == nil {
+			pending = true
+			continue
+		}
+		vaults = append(vaults, v)
 	}
-
-	vaults := make([]search.Vault, 0, len(healthy))
-	for _, v := range healthy {
-		vaults = append(vaults, search.Vault{Name: v.name, Cfg: v.cfg, Store: v.store})
-	}
-	results, failed, err := search.Federated(vaults, query, limit, scope)
-	if err != nil {
-		return nil, err
+	var results search.Page
+	var failed []search.Failed
+	if !r.refreshOnly {
+		var err error
+		results, failed, err = search.Federated(vaults, r.query, r.limit, r.scope)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// A vault whose own query failed is the same hole in the answer as one that could not be opened,
 	// so it is reported the same way rather than taking every other vault's hits down with it.
@@ -68,16 +52,16 @@ func federatedSearchResults(targets []vaultTarget, query string, limit int, scop
 			"name": f.Vault, "path": targetPath(targets, f.Vault), "error": f.Err.Error(),
 		})
 	}
-	for _, v := range healthy {
-		state, err := v.store.ReadState()
+	for _, v := range vaults {
+		state, err := v.Store.ReadState()
 		if err != nil {
 			return nil, err
 		}
 		if state.Partial {
-			partial = append(partial, map[string]any{"name": v.name, "read_state": state})
+			partial = append(partial, map[string]any{"name": v.Name, "read_state": state})
 		}
 	}
-	out := searchResponse(results)
+	out := r.response(results, active, pending)
 	out["unavailable"] = unavailable
 	if len(partial) > 0 {
 		out["partial"] = partial

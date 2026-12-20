@@ -98,7 +98,7 @@ The rebuildable SQLite index is a cache outside the vault. By default it lives u
 <user-cache>/track/<vault-key>/index-v<schema>.db
 ```
 
-`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: the Neovim plugin delegates the database location to the CLI, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v14.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a newer CLI's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
+`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: the Neovim plugin delegates the database location to the CLI, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v15.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a newer CLI's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
 
 Environment overrides use the `TRACK_` prefix. `TRACK_CACHE_DIR` sets `cache_dir`, `TRACK_CAPTURE_INBOX` sets `capture_inbox`, and `TRACK_VAULTS_<NAME>` sets one entry of the `vaults:` registry. Each variable sets exactly the thing it names — a `TRACK_VAULTS_` entry adds one vault, or replaces the same-named one, and never displaces the rest of the registry. The rule spans both config files, which works because their key namespaces are disjoint by construction: a key in the wrong file is a hard error (ADR 0050).
 
@@ -205,7 +205,7 @@ the lazy absence of a document directory or `journal/` is still allowed. The CLI
 through `Full` and `RefreshIfStale`; an explicit single-note read or update still returns parse errors.
 SQLite `PRAGMA user_version` stores the database schema version and is independent from sidecar metadata versions.
 
-Version 14 retains the relative Markdown link graph introduced in version 13. It stores each document's ID, file kind, title, creation date, body `mtime`,
+Version 15 adds a bigram index and an index on descending modification time and ID. It stores each document's ID, file kind, title, creation date, body `mtime`,
 sidecar `meta_mtime`, icon and normalized `flags` in `notes`. Search uses the flags to demote
 `DEPRECATED` notes. Both mtimes stay in Unix seconds. `RefreshIfStale` compares separate `body_version` and `meta_version` values derived from each file's parent directory, nanosecond modification time, size, device and inode. This detects same-second changes and atomic replacements without reading every body on an unchanged vault. A same-size in-place edit that preserves the exact timestamp can still require `track reindex --full`.
 
@@ -213,11 +213,28 @@ sidecar `meta_mtime`, icon and normalized `flags` in `notes`. Search uses the fl
 
 `note_days` stores the local activity days for each non-journal note, mirrored from sidecar `days` and falling back to `created` for older sidecars. `props` stores flattened typed properties from sidecars and inline `key::` body fields; list values retain their order.
 
-The `keywords` view exposes non-empty note titles for keyword resolution and link highlighting. `notes_fts` is an FTS5 trigram virtual table whose rowid is the note id and whose body is the parsed note text, providing case-insensitive substring body search with bm25 ranking. The removed semantic-related-notes feature has no table in the current schema (ADR 0056).
+The `keywords` view exposes non-empty note titles for keyword resolution and link highlighting.
+
+`notes_fts` stores the parsed text once and indexes overlapping trigrams.
+`notes_bigrams` is a contentless FTS5 index with delete support. Go lowercases
+the text and hex-encodes each adjacent pair of Unicode code points as a
+separate token, preserving spaces and punctuation inside the pairs. A phrase
+of consecutive tokens represents one longer term. Both indexes use the note
+ID as rowid and change in the same transaction as the note.
+
+One search uses a single index for comparable BM25 scores across its OR
+groups. A two-character term selects bigrams, otherwise trigrams suffice.
+A one-character term anywhere in the query forces a scan of `notes_fts`
+content ordered by `mtime` and ID, both descending. The additional index
+increases cache size and build cost. Older caches are left intact.
 
 The exact columns, indexes, foreign keys, and virtual-table definition live in [`internal/track/store/schema.go`](../../internal/track/store/schema.go). Keeping the specification at the model level avoids duplicating that DDL here.
 
-The index uses WAL mode and foreign keys on every pooled connection, with a five-second busy timeout so concurrent openers and writers can wait for the current transaction. Note paths are never cached — they are derived from file kind plus note id — but note bodies are cached in `notes_fts` for body search; terms too short to form a trigram fall back to a per-file scan.
+Ordinary connections use WAL mode, foreign keys and a five-second busy timeout.
+`search --cached` opens an existing database read-only with a 500 ms busy
+timeout. It holds a read transaction across ranking, snippet extraction and
+read status. It does not rebuild the schema or audit every sidecar. Paths
+are derived from the vault layout, file kind and note ID.
 
 Because the index is a rebuildable cache, a schema bump normally selects a fresh versioned filename and needs no migration. For a directly opened older database, when `Open` finds an older `user_version`, it drops the existing tables and views and re-applies the schema in place. Before an index-dependent CLI or LSP operation uses a fresh cache, initialization checks for the completed `index_state.link_format` row and performs a full rebuild when it is absent. Cold builders serialize through a schema-scoped initialization lock. This also finishes an interrupted initial build without stamping historical notes as newly edited. Later `RefreshIfStale` calls reconcile changes normally.
 
