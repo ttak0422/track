@@ -1,6 +1,7 @@
 local api, uv = vim.api, vim.uv or vim.loop
 local client = require("track.client")
 local config = require("track.config")
+local util = require("track.util")
 local M = {}
 
 local ns = api.nvim_create_namespace("track_title")
@@ -35,7 +36,7 @@ local function reserve_rows(buf)
 end
 
 local function search(buf, note, query)
-   local vault = require("track.util").vault_of(buf)
+   local vault = util.vault_of(buf)
    if not vault then return end
    -- Telescope uses the editor's launch vault. Keep a foreign note's search local
    -- to this subprocess, without changing the vault for subsequent commands.
@@ -72,18 +73,10 @@ local function badges(buf, note, gui)
          end
          if current(buf, note) and api.nvim_get_current_buf() == buf then action() end
       end
-      if type(gui.tag_chunk) == "function" then
-         local ok, chunk, clear = pcall(gui.tag_chunk, {
-            buf = buf, text = text, radius = 8, on_click = click,
-            foreground = filled and "bg" or nil, background = filled and "fg" or nil,
-         })
-         if ok then
-            table.insert(remove, clear)
-            table.insert(line, chunk)
-            return
-         end
-      end
-      table.insert(line, { text, filled and "Type" or "Comment" })
+      table.insert(line, util.tag_chunk(gui, remove, {
+         buf = buf, text = text, radius = 8, on_click = click,
+         foreground = filled and "bg" or nil, background = filled and "fg" or nil,
+      }, filled and "Type" or "Comment"))
    end
    local function edit() require("track.meta").edit() end
    add(note.kind, edit, true)
@@ -109,7 +102,16 @@ function M.render(buf)
    release(buf, note)
    local lines = { { { note.title, config.options.title_hl } } }
    local gui = config.nagi()
-   if gui and note.kind then lines[2] = badges(buf, note, gui) end
+   if note.kind then
+      local labels = badges(buf, note, gui)
+      if gui then
+         lines[2] = labels
+      else
+         -- Keep the single title row and its scroll position in ordinary Neovim.
+         table.insert(lines[1], { "  " })
+         vim.list_extend(lines[1], labels)
+      end
+   end
    note.rows = #lines
    note.mark = api.nvim_buf_set_extmark(buf, ns, 0, 0, {
       virt_lines = lines, virt_lines_above = true,
@@ -123,7 +125,7 @@ end
 -- a count returned by the Track client attached to this particular note.
 local function backlinks(buf)
    local note = notes[buf]
-   if not note or not note.kind or not current(buf, note) or not config.nagi() then return end
+   if not note or not note.kind or not current(buf, note) then return end
    local request = {}
    note.request = request
    require("track.backlinks").for_buffer(buf, function(err, result)
@@ -203,7 +205,7 @@ function M.setup()
    api.nvim_create_autocmd({ "LspAttach", "LspDetach" }, {
       group = group, callback = function(ev)
          local note = notes[ev.buf]
-         if not note or not config.nagi() then return end
+         if not note then return end
          local server = vim.lsp.get_client_by_id(ev.data.client_id)
          if not server or server.name ~= "track-lsp" then return end
          if ev.event == "LspAttach" then return backlinks(ev.buf) end
