@@ -50,6 +50,8 @@ func Run(args []string) int {
 		return cmdSkills(rest)
 	case "migrate-v1":
 		return cmdMigrateV1(rest)
+	case "migrate-links":
+		return cmdMigrateLinks(rest)
 	case "init":
 		return cmdInit(rest)
 	case "reindex":
@@ -154,6 +156,7 @@ Usage:
   track vault which <name>              resolve a registered vault name to its path (JSON)
   track skills [--out NEW_DIRECTORY]   list bundled agent skills or export them without opening a vault (JSON)
   track migrate-v1 [--records ID,ID] [--out NEW_DIRECTORY]   verify a copy or preview migration without writing
+  track migrate-links [--apply TOKEN]   preview title links as id-v1 links or apply a reviewed preview
   track new --title <t> [--kind page|record] [--id <id>] [--template <s>] [--body <s>] [--tag <s>] [--parent-path P]
                                         create a note (fails if the title exists); --body is saved
                                         verbatim, and --parent-path fills a template's {{ parent }}
