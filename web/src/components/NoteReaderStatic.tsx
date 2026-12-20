@@ -11,6 +11,8 @@ import {
   useScrollToHash,
 } from "./noteShared";
 import { useNoteQuery, useSiteQuery } from "../queries";
+import { APIError } from "../api";
+import { Link } from "@tanstack/react-router";
 import { useTabs } from "./tabs/tabsStore";
 import { useEffect } from "react";
 import type { NoteID } from "../types";
@@ -20,8 +22,12 @@ import { ShareActions } from "./ShareActions";
 export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
   const noteQuery = useNoteQuery(noteID);
   const siteQuery = useSiteQuery();
-  const { setTitle: setTabTitle } = useTabs();
+  const { setTitle: setTabTitle, forgetMissing } = useTabs();
   const note = noteQuery.data?.note;
+  const missing = noteQuery.error instanceof APIError && noteQuery.error.status === 404;
+  useEffect(() => {
+    if (missing) forgetMissing(noteID);
+  }, [missing, noteID, forgetMissing]);
 
   // Keep the tab strip's label in sync once the note resolves.
   const noteTitle = note?.title;
@@ -37,7 +43,11 @@ export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
     return <LoadingIndicator label="Loading note" />;
   }
   if (noteQuery.isError) {
-    return <p className="error">{noteQuery.error.message}</p>;
+    return (
+      <p className="error" role="alert">
+        {noteQuery.error.message} {missing && <Link to="/" replace>Return to the start page</Link>}
+      </p>
+    );
   }
 
   const data = noteQuery.data;

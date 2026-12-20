@@ -36,6 +36,23 @@ it("reads a note from the published bundle with a GET and exposes no writes", as
   expect(Object.keys(api).filter(name => /^(save|create|delete|update|set|upload)/.test(name))).toEqual([]);
 });
 
+it.each([404, 503])("checks the generation before treating a note as missing (site %i)", async (status) => {
+  const { getNote } = await import("./api");
+  const { setStalePageHandler } = await import("./runtime");
+  const reload = vi.fn();
+  setStalePageHandler(reload);
+  const request = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(new Response(null, { status }));
+  vi.stubGlobal("fetch", request);
+
+  const error = await getNote("old").catch((err: unknown) => err);
+  expect(error).toBeInstanceOf(Error);
+  expect(error).not.toMatchObject({ status: 404 });
+  expect(request).toHaveBeenLastCalledWith("/data/site.bin", { method: "HEAD", cache: "no-store" });
+  expect(reload).toHaveBeenCalledTimes(status === 404 ? 1 : 0);
+});
+
 describe("searchNotes", () => {
   it("ignores the vault on the published site, whose search is one vault baked into the bundle", async () => {
     await searchNotes("alpha", 100, "work");

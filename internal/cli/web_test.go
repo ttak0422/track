@@ -114,6 +114,49 @@ func TestWebReadOnly(t *testing.T) {
 	}
 }
 
+func TestWebMissingNote(t *testing.T) {
+	// The recovery link must work even in the standalone reader without a frontend.
+	w, _ := readerFixture(t)
+	if err := w.refresh(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path, accept string
+		recovery     bool
+	}{
+		{"/notes/101", "text/html,application/xhtml+xml", true},
+		{"/notes/old~101/", "text/html", true},
+		{"/notes/gone/index.html", "text/html", true},
+		{"/notes/gone", "application/json", false},
+		{"/notes/gone/", "*/*", false},
+		{"/notes/", "text/html", false},
+		{"/notes/gone/asset.png", "text/html", false},
+		{"/notes/../index.db", "text/html", false},
+		{"/api/notes/101", "text/html", false},
+		{"/data/old/note/101.bin", "text/html", false},
+		{"/assets/gone.png", "text/html", false},
+	} {
+		req := httptest.NewRequest("GET", "http://localhost:8765"+tc.path, nil)
+		req.Header.Set("Accept", tc.accept)
+		req.Header.Set("Cache-Control", "max-age=0")
+		rw := httptest.NewRecorder()
+		w.ServeHTTP(rw, req)
+		body := rw.Body.String()
+		html := strings.HasPrefix(rw.Header().Get("Content-Type"), "text/html")
+		if rw.Code != http.StatusNotFound || html != tc.recovery ||
+			strings.Contains(body, `href="/"`) != tc.recovery || strings.Contains(body, "<script") {
+			t.Errorf("%s (%s): got %d %s %q", tc.path, tc.accept, rw.Code, rw.Header().Get("Content-Type"), body)
+		}
+	}
+	req := httptest.NewRequest("HEAD", "http://localhost:8765/notes/gone", nil)
+	req.Header.Set("Accept", "text/html")
+	rw := httptest.NewRecorder()
+	w.ServeHTTP(rw, req)
+	if rw.Code != http.StatusNotFound || !strings.HasPrefix(rw.Header().Get("Content-Type"), "text/html") || rw.Body.Len() != 0 {
+		t.Errorf("HEAD: got %d %s %q", rw.Code, rw.Header().Get("Content-Type"), rw.Body.String())
+	}
+}
+
 func TestWebDirectoryRedirect(t *testing.T) {
 	w := &webReader{dir: t.TempDir()}
 	page := filepath.Join(w.dir, "site", "page")

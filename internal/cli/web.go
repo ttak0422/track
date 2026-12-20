@@ -185,7 +185,7 @@ func (w *webReader) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	defer root.Close()
 	file, err := root.Open(name)
 	if err != nil {
-		http.NotFound(rw, r)
+		readerNotFound(rw, r, name)
 		return
 	}
 	defer file.Close()
@@ -198,11 +198,30 @@ func (w *webReader) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		// Link destinations can omit the final slash. Never list directories.
 		info, err = root.Stat(filepath.Join(name, "index.html"))
 		if err != nil || !info.Mode().IsRegular() {
-			http.NotFound(rw, r)
+			readerNotFound(rw, r, name)
 			return
 		}
 		http.Redirect(rw, r, r.URL.EscapedPath()+"/", http.StatusFound)
 		return
 	}
 	http.ServeContent(rw, r, name, time.Time{}, file)
+}
+
+// An old note URL can outlive the snapshot. A WebView has no address bar,
+// so give HTML navigations a way home even when the frontend is absent.
+func readerNotFound(rw http.ResponseWriter, r *http.Request, name string) {
+	slug, ok := strings.CutPrefix(strings.TrimSuffix(name, "/index.html"), "notes/")
+	if !ok || slug == "" || strings.Contains(slug, "/") || !strings.Contains(r.Header.Get("Accept"), "text/html") {
+		http.NotFound(rw, r)
+		return
+	}
+	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+	rw.WriteHeader(http.StatusNotFound)
+	if r.Method == http.MethodGet {
+		fmt.Fprint(rw, `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note not found · Track</title>
+<style>:root{color-scheme:light dark}body{max-width:40em;margin:auto;padding:2rem 5%;font:1rem/1.65 system-ui}a{color:inherit;text-underline-offset:3px}</style>
+<main><h1>Note not found</h1><p><a href="/">Return to the start page</a></p></main></html>`)
+	}
 }

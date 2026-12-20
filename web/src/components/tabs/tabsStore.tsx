@@ -30,6 +30,7 @@ interface TabsApi {
   // active tab; it may not be in `tabs` for a frame until the open effect adds it.
   activeID: NoteID | null;
   setTitle: (id: NoteID, title: string) => void;
+  forgetMissing: (id: NoteID) => void;
   close: (id: NoteID) => void;
 }
 
@@ -115,8 +116,7 @@ export function noteIDFromPath(pathname: string): NoteID | null {
   return match ? match[1] : null;
 }
 
-// Recents survive a new server session (loadTabs clears the strip, not this), so the list answers
-// "where have I been" rather than "what is open".
+// Recents survive closing a tab and restarting the reader.
 function loadRecent(): NoteTab[] {
   try {
     const raw = window.localStorage.getItem(RECENT_KEY);
@@ -161,16 +161,10 @@ export function TabsProvider({ children }: { children: ReactNode }) {
     if (activeID === null || isViewTab(activeID)) return;
     setRecent((current) => {
       const title = knownTitles.current.get(activeID) ?? current.find((r) => r.id === activeID)?.title ?? "";
-      const next = [{ id: activeID, title }, ...current.filter((r) => r.id !== activeID)].slice(
+      return [{ id: activeID, title }, ...current.filter((r) => r.id !== activeID)].slice(
         0,
         RECENT_LIMIT,
       );
-      try {
-        window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-      } catch {
-        // A full or unavailable localStorage just means recents are session-only this run.
-      }
-      return next;
     });
   }, [activeID]);
 
@@ -194,8 +188,7 @@ export function TabsProvider({ children }: { children: ReactNode }) {
     });
   }, [activeID]);
 
-  // Persist the open set/order (without titles' dirtiness) so a reload restores the strip. The first run
-  // (the empty initial strip) is skipped so it cannot overwrite the saved tabs before they are restored.
+  // Skip the empty first render so neither list overwrites saved entries before restoration.
   useEffect(() => {
     if (!persistArmed.current) {
       persistArmed.current = true;
@@ -203,10 +196,11 @@ export function TabsProvider({ children }: { children: ReactNode }) {
     }
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tabs));
+      window.localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
     } catch {
-      // A full or unavailable localStorage just means tabs are session-only this run.
+      // Both lists still work in memory when localStorage is unavailable.
     }
-  }, [tabs]);
+  }, [tabs, recent]);
 
   const setTitle = useCallback<TabsApi["setTitle"]>((id, title) => {
     knownTitles.current.set(id, title);
@@ -217,14 +211,16 @@ export function TabsProvider({ children }: { children: ReactNode }) {
     // when it does, and persist so the label survives the next launch.
     setRecent((current) => {
       if (!current.some((r) => r.id === id && r.title !== title)) return current;
-      const next = current.map((r) => (r.id === id ? { ...r, title } : r));
-      try {
-        window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-      } catch {
-        // Same as above: labels are then session-only.
-      }
-      return next;
+      return current.map((r) => (r.id === id ? { ...r, title } : r));
     });
+  }, []);
+
+  // Unlike closing a tab, keep the current route so the reader can explain
+  // the missing note and let the user choose where to go next.
+  const forgetMissing = useCallback((id: NoteID) => {
+    knownTitles.current.delete(id);
+    setTabs((current) => current.filter((tab) => tab.id !== id));
+    setRecent((current) => current.filter((entry) => entry.id !== id));
   }, []);
 
   const close = useCallback<TabsApi["close"]>(
@@ -246,8 +242,8 @@ export function TabsProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo<TabsApi>(
-    () => ({ tabs, recent, activeID, setTitle, close }),
-    [tabs, recent, activeID, setTitle, close],
+    () => ({ tabs, recent, activeID, setTitle, forgetMissing, close }),
+    [tabs, recent, activeID, setTitle, forgetMissing, close],
   );
 
   return <TabsContext.Provider value={api}>{children}</TabsContext.Provider>;

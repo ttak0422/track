@@ -35,9 +35,16 @@ export class APIError extends Error {
 async function staticData<T>(path: string): Promise<T> {
   const response = await fetch(dataURL(path.replace(/\.json$/, ".bin")));
   if (!response.ok) {
-    // The bundle is published per generation, so a missing file means this page's generation is gone:
-    // the page outlived its deploy (the CDN serves HTML for up to ten minutes) and needs replacing.
-    if (response.status === 404) reportStalePage();
+    if (response.status === 404) {
+      // History and tabs can outlive a note. Reloading its URL would lose the
+      // reader itself. Check the generation only on this exceptional path.
+      if (path.startsWith("note/")) {
+        const site = await fetch(dataURL("site.bin"), { method: "HEAD", cache: "no-store" });
+        if (site.ok) throw new APIError(404, "This note is no longer available.");
+        if (site.status !== 404) throw new APIError(site.status, "Could not check the current site.");
+      }
+      reportStalePage();
+    }
     throw new Error(`${response.status} ${response.statusText}`);
   }
   return JSON.parse(await unlock(await response.arrayBuffer())) as T;
