@@ -84,7 +84,7 @@ function M.preferred_async(path, callback)
       callback(path)
       return function() end
    end
-   return require("track.search_finder").run_json_async({ "editor-path", "--path", path }, function(info, err)
+   return require("track.client").run_json_async({ "editor-path", "--path", path }, function(info, err)
       if not info then callback(nil, err); return end
       if type(info) ~= "table" or type(info.path) ~= "string" or type(info.editor_path) ~= "string" then
          callback(nil, "editor-path returned an incomplete identity")

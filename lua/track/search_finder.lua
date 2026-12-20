@@ -2,48 +2,6 @@
 local client = require("track.client")
 local M = {}
 
-local function diagnostic(result, message)
-   local stderr = (result.stderr or ""):sub(1, 512):gsub("%s+$", "")
-   local status = string.format(" (exit %s, signal %s)", result.code, result.signal)
-   return "track: " .. message .. status .. (stderr ~= "" and ": " .. stderr or "")
-end
-
--- Runs a JSON CLI command without waiting. Cancellation suppresses the callback,
--- even when a completion has already been scheduled on Neovim's main loop.
-function M.run_json_async(args, callback)
-   local cancelled, process = false, nil
-   local function deliver(data, err)
-      vim.schedule(function()
-         if not cancelled then callback(data, err) end
-      end)
-   end
-   local ok_bin, bin = pcall(client.bin)
-   if not ok_bin then
-      deliver(nil, "track: could not run CLI: " .. tostring(bin):sub(1, 512))
-   else
-      local command = { bin }
-      for _, arg in ipairs(args) do command[#command + 1] = arg end
-      local ok, result = pcall(vim.system, command, { text = true }, function(output)
-         local decoded_ok, decoded = pcall(vim.json.decode, output.stdout or "")
-         if decoded_ok and type(decoded) == "table" and decoded.error then
-            deliver(nil, decoded.error)
-         elseif output.code ~= 0 or output.signal ~= 0 then
-            deliver(nil, diagnostic(output, "CLI failed"))
-         elseif not decoded_ok then
-            deliver(nil, diagnostic(output, "invalid JSON output"))
-         else
-            deliver(decoded)
-         end
-      end)
-      if ok then process = result else deliver(nil, "track: could not run CLI: " .. tostring(result):sub(1, 512)) end
-   end
-   return function()
-      if cancelled then return end
-      cancelled = true
-      if process then pcall(function() process:kill(15) end) end
-   end
-end
-
 function M.new(opts)
    local self = { status = "idle", prompt = nil, result_count = nil }
    local generation, closed, cancel_search = 0, false, nil
@@ -92,7 +50,7 @@ function M.new(opts)
          process_complete()
          return
       end
-      cancel_search = M.run_json_async({ "search", "--scope", opts.scope, "--query", query, "--limit", tostring(opts.limit or 100) }, function(data, err)
+      cancel_search = client.run_json_async({ "search", "--scope", opts.scope, "--query", query, "--limit", tostring(opts.limit or 100) }, function(data, err)
          if not live() then return end
          cancel_search = nil
          if not data then finish_error(err); return end
