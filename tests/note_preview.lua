@@ -86,11 +86,12 @@ TABLE title]])
    local tags, svg = {}, nil
    vim.g.nagi, _G.nagi = true, {
       tag = function(b, row, col, opts)
-         assert(b == buf and row == 0 and col == #original[1])
+         assert(b == buf and row == 0 and col == #original[1] and opts.virt_text_pos == "eol")
          tags[opts.text] = opts
          return function() tags[opts.text] = nil end
       end,
       svg = function(_, _, _, opts)
+         assert(opts.virt_text_pos == "eol")
          svg = opts.source
          return function() svg = nil end
       end,

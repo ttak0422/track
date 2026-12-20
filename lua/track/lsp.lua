@@ -622,7 +622,7 @@ local function attach(buf)
     end, { expr = true, buffer = buf, desc = "track: reopen the [[ completion" })
 
    require("track.title").attach(buf)
-   if config.nagi() then require("track.passages").attach(buf) end
+   require("track.passages").attach(buf)
 
    if attached[buf] then
       return

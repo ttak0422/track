@@ -35,24 +35,33 @@ local ok, err = xpcall(function()
       assert(vim.deep_equal(args, { "comment", "list", "--path", api.nvim_buf_get_name(buf) }))
       return read(args, cb)
    end
+   local function counts()
+      return api.nvim_buf_get_extmarks(buf, api.nvim_get_namespaces().track_passage_counts, 0, -1, { details = true })
+   end
    passages.attach(buf)
+   assert(vim.wait(3000, function() return #counts() == 2 end))
+   assert(counts()[1][4].virt_text_pos == "eol" and counts()[2][4].virt_text[1][1] == "  2 threads")
    vim.g.nagi = true
    _G.nagi = { tag = function(b, row, col, opts)
       assert(b == buf and col == #vim.fn.getline(row+1) and not tags[row])
+      assert(opts.virt_text_pos == "eol")
       tags[row] = opts
       return function() tags[row] = nil end
    end }
    config.options.nagi = false
    passages.attach(buf)
    vim.wait(10)
-   assert(reads == 0)
+   assert(reads == 1 and #counts() == 2)
    config.options.nagi = true
+   reads = 0
+   api.nvim_exec_autocmds("BufEnter", { buffer = buf })
    passages.attach(buf)
    passages.attach(buf)
    local function expect(row, text)
       assert(vim.wait(3000, function() return tags[row] and tags[row].text == text end), vim.inspect(tags))
    end
    expect(1, "1 thread")
+   assert(#counts() == 0)
    expect(2, "2 threads")
    assert(reads == 1 and vim.tbl_count(tags) == 2 and not vim.bo.modified)
    local notices, prompts = {}, {}
@@ -95,12 +104,12 @@ local ok, err = xpcall(function()
    passages.add(buf)
    expect(3, "1 thread")
 
-   -- Disabling the integration also stops reads for already attached buffers.
+   -- Switching off the GUI preserves the counts and releases native handles.
    config.options.nagi = false
    local previous = reads
    api.nvim_exec_autocmds("BufEnter", { buffer = buf })
-   vim.wait(10)
-   assert(not next(tags) and reads == previous)
+   assert(vim.wait(3000, function() return #counts() == 1 end))
+   assert(not next(tags) and reads == previous + 1)
    config.options.nagi = true
    api.nvim_exec_autocmds("BufEnter", { buffer = buf })
    expect(3, "1 thread")

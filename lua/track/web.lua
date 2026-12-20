@@ -90,7 +90,7 @@ function M.open(args, in_split)
       local nagi = config.nagi()
       local web = nagi and nagi.web
       if type(web) ~= "table" or type(web.open) ~= "function" or type(web.reload) ~= "function" then
-         vim.notify("track webSplit requires Nagi Web support. Use :Track web in a browser.", vim.log.levels.WARN)
+         vim.notify(":Track webSplit requires Nagi Web support. Use :Track web in a browser.", vim.log.levels.ERROR)
          return
       end
       waiting.web = web
