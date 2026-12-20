@@ -8,7 +8,7 @@ Accepted (2026-08-09)
 
 `track export-site` publishes a vault as a static site: prerendered pages a reader
 (and a crawler) is meant to read, plus a data bundle under `<out>/data` the app runs
-on — the note list, the link graph, the `up` forest, the dated tasks, the full-text
+on — the note list, the link graph, the `up` forest, the full-text
 corpus, and one file per note.
 
 The pages are the published work. The bundle is something else: it is the vault's

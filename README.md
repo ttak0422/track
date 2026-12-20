@@ -58,13 +58,9 @@ and a Home Manager example with optional Lab skills.
 
 ## Upgrading older workflows
 
-`track agenda` lists notes by activity date. Checklists remain ordinary Markdown.
-Saved queries and code execution have been retired. Review `track export` output before
-sharing it, as code fences now include their source even with older `:exports` options.
-[CLI help](docs/help/note/1785024003000.md#upgrading-older-workflows) covers legacy data.
-
-[Track Lab](https://github.com/ttak0422/track-lab) supplies the optional `track-fetch-*`
-binaries. Track still renders charts, processes metrics and publishes static apps.
+Before switching to v1, read the [upgrade guide](docs/help/note/1785024003000.md#upgrading-older-workflows)
+and [create a checked copy of your vault](docs/help/note/1785024003000.md#move-an-existing-vault-to-v1).
+Review exported Markdown before sharing it. Code fences include their full source.
 
 ## Data safety
 

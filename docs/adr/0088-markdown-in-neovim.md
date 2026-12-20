@@ -1,11 +1,10 @@
 # 0088. Read and edit ordinary Markdown in Neovim
 
-Accepted for v1. Supersedes the browser and desktop client decisions in ADRs 0086 and 0087.
+Accepted for v1. Builds on the [document layout](0087-v1-documents-and-workspace.md).
 
 ## Decision
 
-Keep Track Web for local reading and static publication. Retire browser editing, the workspace
-API, the macOS wrapper and the external viewer handoff.
+Keep Track Web for local reading and static publication.
 Open the actual Markdown buffer in Neovim. A GUI such as nagi handles Markdown display.
 Keep Track's CLI, index, LSP navigation and passage comments. Do not introduce a GUI-specific
 protocol, change conceal or wrapping, or require a rendering command to read a note.

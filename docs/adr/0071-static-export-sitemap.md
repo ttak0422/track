@@ -20,9 +20,9 @@ The Go site exporter writes `sitemap.xml` from the same route inventory used to 
 
 - `/`, every selected note at `/notes/<published-slug>/`, `/graph/`, and `/empty/`;
 - every used tag and hierarchical tag ancestor at `/tags/<tag>/`;
-- `/calendar/` and every activity or dated-task `/day/<date>/` only with `--calendar`.
+- `/calendar/` and every activity `/day/<date>/` only with `--calendar`.
 
-The sitemap never lists assets, bundle files, `/tasks/`, or routes omitted by the export. Note routes
+The sitemap never lists assets, bundle files, or routes omitted by the export. Note routes
 and the root route carry `lastmod` from the note body's indexed file mtime, formatted as UTC RFC 3339;
 generated view routes omit it because no single source mtime is authoritative for them.
 

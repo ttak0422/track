@@ -5,9 +5,7 @@ Status: Accepted
 ## Context
 
 A note needs author-assigned markers such as `DEPRECATED` or `CONFIDENTIAL`, shown as a large, translucent
-English-text watermark behind the article (and as badges in lists). Unlike NEW/read — computed
-reading milestones (ADR 0072) — these are static markers the author assigns and that persist in the
-sidecar.
+English-text watermark behind the article (and as badges in lists). Flags persist in the sidecar.
 
 The requester's constraints:
 

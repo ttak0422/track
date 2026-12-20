@@ -10,7 +10,7 @@ read, a confirmed deletion, or permission to write uncertain data.
 | Identity | A verified namespace for explicit-ID resolution and title-changing mutations | Startup/read availability does not certify unknown titles. Explicit target ambiguity checks and creation/rename preflights stay strict. |
 | Index initialization/refresh | A usable database | Readable files publish together with links and partial state. Failed files and uncertain missing entries retain existing cache data. Empty-cache reads report partial results without claiming cached data exists. |
 | Individual note | Verified body and identity | Failed lookups of related notes must not cause an editor to save unverified data. |
-| Preview preparation | Safe Markdown rendering | A legacy code or query fence stays visible as text. A failed chart keeps its error local to the chart. |
+| Preview preparation | Safe Markdown rendering | Unrecognized code fences display their source. A failed chart keeps its error local to the chart. |
 | Graph/math/chart | The corresponding optional renderer | Local boundaries and handled loader promises preserve sibling content and navigation. Retry is explicit; rejected shared loaders are not permanent session failures. |
 | Browser startup | The application bundle for interactive features | Failed preparation promises are handled independently. A boot-chunk failure preserves first-paint content and offers a reload action rather than an unhandled blank page. |
 | Web snapshot | A verified local build | On a failed rebuild, discard the incomplete output. A browser request cannot modify the vault. |

@@ -10,7 +10,7 @@ Accepted. Follows the pattern set by the Mermaid fence renderer and the JS deliv
 
 Three rendering additions were wanted in note bodies: GFM footnotes, Graphviz DOT diagrams, and a
 mindmap view of a note's structure. The engine's web export (`export.NewWebRenderer`) deliberately
-passes ordinary Markdown lines and non-babel fences through verbatim, and the static export is the same
+passes ordinary Markdown lines and code fences through verbatim, and the static export is the same
 React frontend running over a pre-generated bundle — so the decision is where each renderer lives and
 what it depends on.
 

@@ -236,7 +236,7 @@ Third-party servers must never index both canonical and alias trees for the same
 An alias-only workspace is a possible experiment, not a guarantee: a server may ignore
 links, resolve them to real paths, or interpret relative links differently. The Track
 server continues indexing canonical files once and changes only its presentation boundary.
-Track's vault-relative assets, includes and Babel/file references must retain their original
+Track's vault-relative assets, includes and file references must retain their original
 base; moving the visible parent directory must not silently change relative-path semantics.
 
 ### Save safety and lifecycle
@@ -328,7 +328,7 @@ No aliases are advertised as supported until a small disposable-vault spike prov
    and export/snapshot/index operations never import generated aliases as notes.
 5. Japanese/emoji, composed/decomposed Unicode, case-only names, duplicate sanitized
    titles, reserved names, long paths, `%`, `#`, spaces, traversal and hostile symlinks are
-   covered. Relative assets/includes/Babel paths and watcher-triggered reindex still work.
+   covered. Relative asset and include paths and watcher-triggered reindex still work.
 6. Record exact Neovim, Track, OS/filesystem and save configuration versions. Run separate
    macOS and Linux checks before claiming them; Windows, network/sync filesystems and
    each third-party server stay unverified unless their own matrix passes.

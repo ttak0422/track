@@ -56,8 +56,7 @@ drift.
 ## Consequences
 
 Repair is intentionally lossy in a predictable direction: it recovers a note's
-*existence and uniqueness* but never its original title, tags, or Babel block
-results. This keeps the guarantee from ADR 0013 — metadata is never invented
+*existence and uniqueness* but never its original title, tags, or properties. This keeps the guarantee from ADR 0013 — metadata is never invented
 from body text — while still giving a one-command recovery from a partially
 synced vault. A backup of `.track/notes/` remains the only way to recover the
 original metadata, so the durability rules in `storage.md` are unchanged.

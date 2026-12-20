@@ -441,10 +441,9 @@ date line, wrapped label, source link — staggered into lanes and anchored to i
 chart doubles as a scannable index of its evidence. The engine resolves the box content: the date is
 the `at` value (an RFC3339 timestamp is trimmed to its day), the source link and its display host
 come from the record's `url` (non-`http(s)` URLs are dropped), and boxes are ordered by category.
-A marker whose `at` matches no x label gets a line but no box (skipped, like everywhere else). The
-The rail is drawn by the web reader (workspace and published site) with lane packing and
-collision resolution. The standalone surfaces draw the same cards in a simple alternating
-above/below layout: the standalone ECharts page runs a small `convertToPixel`-driven script
+A marker whose `at` matches no x label has no box. The [Web reader](web.md) packs the rail
+into lanes and resolves collisions on local and published snapshots. The standalone renderers
+alternate cards above and below the plot. The ECharts page runs a small `convertToPixel`-driven script
 (`boxedAnnotations`), and the SVG renderer draws the card natively (bordered rect, wrapped label up
 to six lines, date, source host, and a leader to the marker). The composed article keeps the classic
 marker rendering.
@@ -589,9 +588,9 @@ Emits a self-contained HTML page that loads **Apache ECharts from a CDN**, pinne
 version the web frontend bundles (`web/package.json`; a render-package test guards the pin — see
 ADR 0029), and draws the chart into a full-page container. The page is
 interactive — hover tooltips (axis-slice on category charts, per-item on point-shaped ones), legend
-toggling, and window-resize tracking come with the library. Chart semantics are decided in Go: the
-renderer emits a **pure-JSON ECharts option** (`render.EChartsOptionJSON`), shared by the single-chart
-page, article composition, and the web workspace's fenced-block endpoint.
+toggling, and window-resize tracking come with the library. The Go renderer emits a
+**pure-JSON ECharts option** (`render.EChartsOptionJSON`). Standalone charts, composed
+articles and the Web snapshot builder all use it.
 
 - `line`/`bar` marks map directly to ECharts series over a category x-axis; an `area` is a `line`
   with an `areaStyle` filled at the same 30% palette opacity as the SVG renderer.

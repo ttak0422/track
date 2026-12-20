@@ -13,7 +13,8 @@ Each item starts as undecided. Before implementation, decide whether track shoul
 
 ## Scope in v1
 
-[ADR 0089](adr/0089-focus-track-on-notes.md) retires code execution, the table query language, generation management, built-in task tracking and standalone calendar events. Agenda keeps its view of note activity. Metrics, chart rendering and static apps remain supported. Track Lab owns external data acquisition.
+Track focuses on writing, linking and publishing notes. See the [upgrade guide](help/note/1785024003000.md#upgrading-older-workflows)
+for changes to existing workflows.
 
 [Readable editor filenames](help/note/1785024013000.md#readable-editor-filenames)
 are enabled by default for Neovim on macOS and Linux. Quickfix and LSP use
@@ -110,8 +111,6 @@ For each item, answer:
 | Visual actions | Link selection to existing note | Reject | Prototyped as an LSP code action (plain-text mention -> `[[...]]`) then reverted. Auto/semi-auto linking of body text has high false-positive and visual-noise cost with no clean "do not link" decision; Hatena Keyword's auto-link was itself retired. Explicit `[[...]]` only. |
 | Visual actions | Create note from selection and link it | Done | Run `:Track extract` on the selection. The source edit stays in the current buffer. |
 | Visual actions | Extract selection to new note | Done | Use `:Track extract --copy` to keep the original passage. |
-| Checkboxes | Toggle/cycle checkbox state | Reject | Use ordinary Markdown editing or an external tool. |
-| Checkboxes | Create checkbox from plain list/paragraph | Reject | Leave list editing to the editor. |
 | Navigation | Current-note links list | Done | Shipped: LSP custom request `track/outgoingLinks` and `:Track links` quickfix list resolved outgoing occurrences from the current note. |
 | Navigation | Table of contents / document symbols | Reject | Standard Markdown structure, not track-specific; covered by treesitter (aerial/navic/Telescope) or a general Markdown LSP, which track-lsp would only duplicate. Reconsider if track moves off Markdown. |
 | Navigation | Workspace symbols | Reject | Covered by the existing `search_title` Telescope picker (`track search --scope title`); a general Markdown LSP can also surface headings. (Note ids are filenames, so `find_files` is not title search, but the picker handles it.) Reconsider if track moves off Markdown. |
@@ -134,17 +133,15 @@ For each item, answer:
 | Structure | Heading hierarchy and structure editing | TBD | Track is Markdown-first; could add document symbols and heading navigation without full Org editing. |
 | Structure | Visibility cycling / sparse tree | TBD | Likely Neovim UI feature; overlaps with folding and search. |
 | Agenda | Activity by day | Done | `track agenda` lists notes created or updated on the chosen date. |
-| Tasks | Scheduling, priorities and progress | Reject | Keep Markdown checkboxes. External task management can build on the document format. |
-| Capture | Capture templates | TBD | Could be template-backed note/section append commands. |
-| Refile | Refile/move subtree or section | TBD | Requires structural parser and edit operations. |
-| Archive | Archive completed items/sections | TBD | Depends on TODO and structure model. |
+| Capture | Capture templates | Done | `track capture` appends an entry under a heading. |
+| Refile | Move a section or list item | Done | `track refile` moves the selection to another anchor. |
+| Archive | Archive a section | Done | `track archive` records the origin of the moved section. |
 | Clocking | Clock in/out and clock reports | TBD | Separate time-tracking domain. Likely defer unless requested. |
 | Properties | Property drawers / inheritance | TBD | Sidecar metadata is current property model; inheritance would be new. |
-| Columns | Column view | TBD | Depends on properties/TODO. Likely defer. |
+| Columns | Column view | TBD | Depends on the property model. Likely defer. |
 | Tables | Org table editing | TBD | Could rely on external Markdown table plugins instead. |
 | Tables | Spreadsheet formulas | TBD | Large feature; likely reject/defer. |
 | Export | Markdown export | Done | `track export` writes one note, preserving fenced source. |
 | Publish | Publishing projects | TBD | Depends on export. Likely defer. |
 | Markup | Footnotes/citations/macros/includes | TBD | Mostly parser/export concerns; decide if track should understand them. |
 | Links | Rich Org link types and custom IDs | TBD | Some overlap with Obsidian link expansion. |
-| Babel | Execute or extract code | Reject | Keep examples as text. |

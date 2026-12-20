@@ -35,6 +35,4 @@ that use them stopped. `.track/` remains authoritative and must never be removed
 cache cleanup.
 
 Schema reset is atomic, but repopulation is not a whole-vault transaction. A request
-can still fail while a rebuild is in progress. The workspace keeps cached notes and
-unsaved drafts visible on refetch errors and offers Retry; initial errors offer a real
-close/escape action rather than implying that closing a tab repairs the shared index.
+can still fail while a rebuild is in progress.

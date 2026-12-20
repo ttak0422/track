@@ -288,17 +288,11 @@ No retention limit or automatic cleanup is applied. See ADR 0077.
 
 ## Compatibility with earlier vaults
 
-[ADR 0089](../adr/0089-focus-track-on-notes.md) retires several operations while preserving user data.
+Track accepts the inactive vault settings `gen`, `gen_keep` and `queries` and the machine setting
+`agents`. Metadata edits preserve unrecognized sidecar fields as extension data. Rebuilding the
+cache leaves those fields and any private history files in the vault intact. [Backups](backup.md)
+include that history. The Web reader and published snapshots exclude the history directories.
 
-- Old `gen`, `gen_keep` and `queries` keys in the vault config and `agents` in the machine config
-  are accepted and inactive.
-- A metadata edit retains old `blocks`, `task_log`, `exec_log`, `seen_at` and `read_at` fields as
-  extension data. Rebuilding the index leaves the original records in the vault. There is no
-  task table or shared reading state in the new cache.
-- The directories `.track/gen/`, `.track/requests/`, `.track/timelines/` and `calendar/events/`
-  can still hold private history. [Backups](backup.md) include that history. The v1 migration
-  copies archived generations without changing the document paths inside them. The reader
-  and static site exclude these directories.
-- The ordinary Markdown in a document, including old checkboxes, code and queries, remains
-  part of its searchable, exportable body. Review [export behavior](export.md#code-fences)
-  before sharing a document.
+A document's Markdown remains searchable and exportable, including old code blocks. See
+[code fence export](export.md#code-fences) before sharing and
+[Upgrading older workflows](../help/note/1785024003000.md#upgrading-older-workflows) for migration steps.
