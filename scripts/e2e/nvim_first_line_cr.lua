@@ -55,7 +55,7 @@ vim.api.nvim_win_set_cursor(0, { 1, first + 1 })
 press_cr()
 assert_true(
    vim.wait(5000, function()
-      return vim.api.nvim_buf_get_name(0) == target.path
+      return require("track.util").canonical_path(0) == vim.uv.fs_realpath(target.path)
    end, 50),
    "<CR> on a line-1 link did not follow it (landed on " .. vim.api.nvim_buf_get_name(0) .. ")"
 )
@@ -66,7 +66,7 @@ vim.api.nvim_win_set_cursor(0, { 1, second + 1 })
 press_cr()
 assert_true(
    vim.wait(5000, function()
-      return vim.api.nvim_buf_get_name(0) == target.path
+      return require("track.util").canonical_path(0) == vim.uv.fs_realpath(target.path)
    end, 50),
    "<CR> on the second line-1 link did not follow it"
 )

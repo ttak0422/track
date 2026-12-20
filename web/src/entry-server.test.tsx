@@ -2,14 +2,15 @@ import { QueryClient, hydrate } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { STATIC_MODE } from "./runtime";
 import { queryKeys } from "./queries";
 
 // Exercise the real static route tree, reader and Markdown links with both deployment bases:
-// VITE_TRACK_STATIC=1 npm test -- src/entry-server.test.tsx
+// npm test -- src/entry-server.test.tsx
 const body = "[Open counter](apps/counter/)";
 
 function expectStaticSidebar(container: HTMLElement) {
+  expect(container.querySelector("textarea, [contenteditable=true], input[type=file]")).toBeNull();
+  expect(within(container).queryByRole("button", { name: /^(edit|delete|save|new note)$/i })).toBeNull();
   const rail = within(container).getByRole("navigation", { name: "Workspace views" });
   expect(within(rail).queryByRole("button", { name: "Recently created notes" })).toBeNull();
   expect(within(rail).queryByRole("link", { name: "Voice input" })).toBeNull();
@@ -24,11 +25,10 @@ vi.mock("./api", async (importOriginal) => ({
     note: { note_id: id, title: "Static apps", body, tags: [] },
     backlinks: [],
   }),
-  renderMarkdown: async (markdown: string) => ({ markdown }),
   getLocalGraph: async () => ({ nodes: [], edges: [] }),
 }));
 
-describe.skipIf(!STATIC_MODE).each(["/", "/guide/help/"])("static prerender routes at %s", (base) => {
+describe.each(["/", "/guide/help/"])("static prerender routes at %s", (base) => {
   afterEach(() => {
     vi.unstubAllEnvs();
     delete window.__trackStartPage;
@@ -52,7 +52,6 @@ describe.skipIf(!STATIC_MODE).each(["/", "/guide/help/"])("static prerender rout
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     hydrate(client, JSON.parse(state));
     expect(client.getQueryData(queryKeys.note("static-apps"))).toBeDefined();
-    expect(client.getQueryData(queryKeys.render(body))).toEqual({ markdown: body });
 
     // Published directory indexes have trailing slashes; use actual browser history, not the SSR
     // memory-history setup under test. Static boot hydrates the cache and mounts with createRoot.

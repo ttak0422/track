@@ -2,18 +2,14 @@
 // The design rationale is docs/adr/0011-markdown-export-pipeline.md and the behaviour is specified in
 // docs/spec/export.md.
 //
-// Export is a lightweight transform pipeline rather than a full document AST: it reuses the engine's
-// existing line-range-aware parsers (link, babel) to find the track-specific spans that must be
-// rewritten, and passes everything else through unchanged. A Renderer turns each span into output, so
-// the output format stays swappable without touching the pipeline.
+// Export preserves code fences and rewrites inline links in prose.
 package export
 
 import (
-	"fmt"
 	"regexp"
 	"strings"
 
-	"github.com/ttak0422/track/internal/track/babel"
+	"github.com/ttak0422/track/internal/track/fence"
 	"github.com/ttak0422/track/internal/track/link"
 	"github.com/ttak0422/track/internal/track/note"
 )
@@ -25,8 +21,6 @@ type Renderer interface {
 	WikiLink(inner string) string
 	// ActionLink renders a track action markdown link given its label (empty when the link had none).
 	ActionLink(label string) string
-	// CodeBlock renders a babel block under the resolved exports mode, with the stored result if any.
-	CodeBlock(b babel.Block, exports string, result *babel.RunResult) string
 	// Frontmatter renders a leading metadata block, or "" when there is nothing to emit.
 	Frontmatter(meta note.Metadata) string
 }
@@ -35,15 +29,11 @@ type Renderer interface {
 type Options struct {
 	// Frontmatter prepends a metadata block when true.
 	Frontmatter bool
-	// DefaultExports is the exports mode for babel blocks that omit :exports; empty means "code".
-	DefaultExports string
 }
 
-// Result carries the rendered document plus any non-fatal warnings (e.g. results requested for a block
-// that has no stored run).
+// Result holds the rendered document.
 type Result struct {
 	Markdown string
-	Warnings []string
 }
 
 var (
@@ -66,51 +56,12 @@ func Export(n *note.Note, r Renderer, opts Options) (Result, error) {
 		}
 	}
 
-	defaultExports := opts.DefaultExports
-	if defaultExports == "" {
-		defaultExports = "code"
-	}
-
-	body := strings.TrimRight(n.Body, "\n")
-	lines := strings.Split(body, "\n")
-	blocksByStart := make(map[int]babel.Block)
-	blocks := babel.ParseBlocks(body)
-	for _, blk := range blocks {
-		blocksByStart[blk.StartLine] = blk
-	}
-
-	for i := 0; i < len(lines); {
-		if blk, ok := blocksByStart[i]; ok {
-			exports := firstHeader(blk, "exports", defaultExports)
-			result := babel.StoredResult(blk, blocks, n.ID, n.Meta.Blocks)
-			if result == nil && (exports == "results" || exports == "both") {
-				res.Warnings = append(res.Warnings,
-					fmt.Sprintf("block %q: :exports %s requested but no stored result", blk.ID(n.ID), exports))
-			}
-			if rendered := r.CodeBlock(blk, exports, result); rendered != "" {
-				out = append(out, rendered)
-			}
-			i = blk.EndLine + 1
-			continue
+	var block fence.State
+	for _, line := range strings.Split(strings.TrimRight(n.Body, "\n"), "\n") {
+		if !block.Protected(line) {
+			line = transformInline(line, r)
 		}
-		if n, _, ok := babel.OpenFence(lines[i]); ok {
-			// A plain (non-babel) fenced block passes through verbatim: no link rewriting inside code.
-			// Copy through the matching close fence (length-aware, so a longer wrapper's shorter inner
-			// fences stay content rather than closing the block early).
-			out = append(out, lines[i])
-			i++
-			for i < len(lines) && !babel.CloseFence(lines[i], n) {
-				out = append(out, lines[i])
-				i++
-			}
-			if i < len(lines) {
-				out = append(out, lines[i])
-				i++
-			}
-			continue
-		}
-		out = append(out, transformInline(lines[i], r))
-		i++
+		out = append(out, line)
 	}
 
 	res.Markdown = strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
@@ -131,11 +82,4 @@ func transformInline(line string, r Renderer) string {
 		line = line[:ref.OpenByte] + r.WikiLink(line[ref.StartByte:ref.EndByte]) + line[ref.CloseByte:]
 	}
 	return line
-}
-
-func firstHeader(b babel.Block, key, def string) string {
-	if vs := b.HeaderArgs[key]; len(vs) > 0 {
-		return vs[0]
-	}
-	return def
 }

@@ -51,6 +51,14 @@ func (s *Server) documentLinks(uri string) ([]documentLink, error) {
 			Tooltip: ref.Text,
 		})
 	}
+	for _, ref := range link.ParseMarkdown(text) {
+		n, ok := s.markdownTarget(uri, ref)
+		if !ok || hasCurrentID && n.NoteID == currentID && ref.Fragment == "" {
+			continue
+		}
+		target := protocol.URI(s.uriForPath(s.notePath(n.FileKind, n.NoteID)))
+		links = append(links, documentLink{Range: newRange(ref.Line, ref.Start, ref.Line, ref.End), Target: &target, Tooltip: n.Title})
+	}
 	if links == nil {
 		links = []documentLink{}
 	}
@@ -109,6 +117,14 @@ func (s *Server) outgoingLinks(uri string) ([]outgoingLink, error) {
 			Preview: preview,
 		})
 	}
+	for _, ref := range link.ParseMarkdown(text) {
+		n, ok := s.markdownTarget(uri, ref)
+		if !ok || hasCurrentID && n.NoteID == currentID && ref.Fragment == "" {
+			continue
+		}
+		path := s.notePath(n.FileKind, n.NoteID)
+		out = append(out, outgoingLink{NoteID: n.NoteID, URI: s.uriForPath(path), Path: path, Title: n.Title, Range: newRange(ref.Line, ref.Open, ref.Line, ref.Close), Preview: strings.TrimSpace(lines[ref.Line])})
+	}
 	if out == nil {
 		out = []outgoingLink{}
 	}
@@ -122,6 +138,10 @@ func (s *Server) backlinkSources(id int64) ([]store.NoteRef, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.withOpenSources(sources), nil
+}
+
+func (s *Server) withOpenSources(sources []store.NoteRef) []store.NoteRef {
 	seen := map[int64]bool{}
 	for _, src := range sources {
 		seen[src.NoteID] = true
@@ -146,7 +166,7 @@ func (s *Server) backlinkSources(id int64) ([]store.NoteRef, error) {
 		sources = append(sources, store.NoteRef{NoteID: sourceID, FileKind: kind, Title: title})
 		seen[sourceID] = true
 	}
-	return sources, nil
+	return sources
 }
 
 func (s *Server) backlinksTo(noteID int64) ([]backlink, error) {
@@ -160,13 +180,7 @@ func (s *Server) backlinksTo(noteID int64) ([]backlink, error) {
 	}
 
 	var out []backlink
-	for _, source := range sources {
-		sourcePath := s.notePath(source.FileKind, source.NoteID)
-		sourceURI := s.uriForPath(sourcePath)
-		text, err := s.documentText(sourceURI)
-		if err != nil {
-			return nil, err
-		}
+	err = s.visitSources(sources, func(source store.NoteRef, sourcePath, sourceURI, text string) error {
 		lines := strings.Split(text, "\n")
 		for _, ref := range link.Refs(text) {
 			kw, ok := dict[ref.Text]
@@ -186,6 +200,20 @@ func (s *Server) backlinksTo(noteID int64) ([]backlink, error) {
 				Preview: preview,
 			})
 		}
+		for _, ref := range link.ParseMarkdown(text) {
+			target, ok, err := s.store.MarkdownTarget(s.cfg, s.cfg.PathForKind(source.FileKind, source.NoteID), ref)
+			if err != nil {
+				return err
+			}
+			if !ok || target.NoteID != noteID {
+				continue
+			}
+			out = append(out, backlink{NoteID: source.NoteID, URI: sourceURI, Path: sourcePath, Title: source.Title, Range: newRange(ref.Line, ref.Open, ref.Line, ref.Close), Preview: strings.TrimSpace(lines[ref.Line])})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if out == nil {
 		out = []backlink{}
@@ -197,9 +225,19 @@ func (s *Server) references(uri string, pos position) ([]location, error) {
 	if !s.inVault(uri) {
 		return []location{}, nil
 	}
-	targetID, ok, err := s.referenceTarget(uri, pos)
-	if err != nil {
+	text, err := s.documentText(uri)
+	targetID, ok := s.noteIDFromURI(uri)
+	if err != nil && !ok {
 		return nil, err
+	}
+	if err == nil {
+		if tag, found := tagAt(text, pos); found {
+			return s.tagReferences(tag.Name)
+		}
+		targetID, ok, err = s.referenceTarget(uri, text, pos)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if !ok {
 		return []location{}, nil
@@ -218,25 +256,23 @@ func (s *Server) references(uri string, pos position) ([]location, error) {
 	return out, nil
 }
 
-func (s *Server) referenceTarget(uri string, pos position) (int64, bool, error) {
-	text, err := s.documentText(uri)
-	if err != nil {
-		currentID, ok := s.noteIDFromURI(uri)
-		if ok {
-			return currentID, true, nil
-		}
-		return 0, false, err
-	}
-	dict, err := s.keywordDict()
-	if err != nil {
-		return 0, false, err
-	}
+func (s *Server) referenceTarget(uri, text string, pos position) (int64, bool, error) {
 	for _, ref := range link.Refs(text) {
 		if !refContainsPosition(ref, pos) {
 			continue
 		}
+		dict, err := s.keywordDict()
+		if err != nil {
+			return 0, false, err
+		}
 		kw, ok := dict[ref.Text]
 		return kw.NoteID, ok, nil
+	}
+	for _, ref := range link.ParseMarkdown(text) {
+		if markdownContainsPosition(ref, pos) {
+			id, ok := s.markdownID(uri, ref)
+			return id, ok, nil
+		}
 	}
 	currentID, ok := s.noteIDFromURI(uri)
 	return currentID, ok, nil
@@ -259,6 +295,12 @@ func (s *Server) refreshDocumentLinks(uri string) error {
 	var ext []store.ExtRef
 	seen := map[int64]bool{}
 	seenExt := map[store.ExtRef]bool{}
+	for _, ref := range link.ParseMarkdown(text) {
+		if id, ok := s.markdownID(uri, ref); ok && !seen[id] {
+			seen[id] = true
+			dstIDs = append(dstIDs, id)
+		}
+	}
 	for _, ref := range link.Refs(text) {
 		// Mirror the indexer: refs qualified with another vault's name become (vault, title) ext edges,
 		// never local links. The active vault's own name is not a qualifier (IsVault), so it falls
@@ -299,6 +341,30 @@ func (s *Server) definition(uri string, pos position) (*location, error) {
 	dict, err := s.keywordDict()
 	if err != nil {
 		return nil, err
+	}
+	for _, ref := range link.ParseMarkdown(text) {
+		if !markdownContainsPosition(ref, pos) {
+			continue
+		}
+		n, ok := s.markdownTarget(uri, ref)
+		if !ok || hasCurrentID && n.NoteID == currentID && ref.Fragment == "" {
+			continue
+		}
+		path := s.notePath(n.FileKind, n.NoteID)
+		row := 0
+		if ref.Fragment != "" {
+			if block, ok := strings.CutPrefix(ref.Fragment, "^"); ok {
+				row, _ = s.blockLine(path, block)
+			} else {
+				for level := 1; level <= 6; level++ {
+					if l, found := s.headingLine(path, level, ref.Fragment); found {
+						row = l
+						break
+					}
+				}
+			}
+		}
+		return &location{URI: protocol.DocumentURI(s.uriForPath(path)), Range: newRange(row, 0, row, 0)}, nil
 	}
 	for _, ref := range link.Refs(text) {
 		if !refContainsPosition(ref, pos) && !includeBangPos(text, ref, pos) {

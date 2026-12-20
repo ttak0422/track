@@ -13,7 +13,7 @@ import { showBootFailure } from "./recovery";
 // The stale-deploy guards live here rather than in ./app because they are what a stale deploy fails
 // before: if this deploy's chunks are gone, the import below rejects, and vite:preloadError must
 // already have its handler to reload onto the new one.
-import { reloadOnce, setStalePageHandler, STATIC_MODE } from "./runtime";
+import { reloadOnce, setStalePageHandler } from "./runtime";
 
 // The one thing this loader does load eagerly: the stylesheet. It is render-blocking on purpose —
 // without it the prerendered markup paints bare and reflows wholesale when the app CSS lands with
@@ -24,7 +24,7 @@ import "./styles.css";
 // direct link — may serve it at the explicit .../index.html URL; the router only knows the directory
 // route, so normalize the address to the directory before the app initializes (otherwise the client
 // would replace the correct prerendered content with a not-found).
-if (STATIC_MODE && window.location.pathname.endsWith("/index.html")) {
+if (window.location.pathname.endsWith("/index.html")) {
   const dir = window.location.pathname.slice(0, -"index.html".length);
   window.history.replaceState(window.history.state, "", dir + window.location.search + window.location.hash);
 }

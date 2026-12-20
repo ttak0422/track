@@ -1,0 +1,4 @@
+interface:
+  display_name: "Track Create Note"
+  short_description: "Create and update Track pages, records and journals"
+  default_prompt: "Use $track-create-note to save a decision page linked to its evidence."

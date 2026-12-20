@@ -5,17 +5,29 @@ import { keys, step } from "../keys";
 import { useSearchQuery } from "../queries";
 import { useSearchState } from "../searchState";
 import { highlightSearchText } from "../searchHighlight";
-import { isNew } from "../reading";
 import { useVaultScope } from "../vaultScope";
 import type { SearchResult } from "../types";
 import { NoteFlagBadges } from "./noteShared";
 import { FloatNoteButton } from "./preview/FloatNoteButton";
-import { noteIDFromPath } from "./tabs/tabsStore";
+import { START_PAGE_ID } from "../runtime";
 
 interface SearchPanelProps {
   // Called when a result is chosen (click or Enter), so a host like the sidebar popup can close itself.
   onNavigate?: () => void;
   autoFocus?: boolean;
+}
+
+function resultLocation(note: SearchResult, readingHash?: string) {
+  const line = note.line;
+  const hasLine = note.match === "body" && line !== undefined && Number.isSafeInteger(line) && line > 0;
+  const hash = hasLine ? `L${line}` : undefined;
+  return {
+    to: "/notes/$noteId" as const,
+    params: { noteId: String(note.note_id) },
+    hash,
+    // Repeating the jump should still let Back return to the previous passage.
+    ...(hash && hash === readingHash ? { replace: true } : {}),
+  };
 }
 
 export function SearchPanel({ onNavigate, autoFocus }: SearchPanelProps = {}) {
@@ -31,9 +43,11 @@ export function SearchPanel({ onNavigate, autoFocus }: SearchPanelProps = {}) {
   const { scope } = useVaultScope();
   const search = useSearchQuery(trimmedQuery, 100, scope, { enabled: hasQuery });
   const navigate = useNavigate();
-  // The note already open in the reader. It is on screen, so its row offers no way to open it again.
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const reading = noteIDFromPath(pathname);
+  // A body hit can jump within the current note. Repeating the same jump reuses its history entry.
+  const { pathname, hash } = useRouterState({ select: (state) => state.location });
+  // Prerendered sites also serve each route with a trailing slash.
+  const reading = pathname === "/" ? START_PAGE_ID : pathname.match(/^\/notes\/([^/]+)\/?$/)?.[1];
+  const readingHash = (note: SearchResult) => note.note_id === reading ? hash : undefined;
   const results = hasQuery ? (search.data?.results ?? []) : [];
   // The server tags each hit with the search that found it; a body hit can carry no snippet (its
   // terms straddled lines), so the tag is the discriminator, not the snippet.
@@ -96,7 +110,7 @@ export function SearchPanel({ onNavigate, autoFocus }: SearchPanelProps = {}) {
       const note = ordered[active];
       if (!note) return;
       event.preventDefault();
-      void navigate({ to: "/notes/$noteId", params: { noteId: String(note.note_id) } });
+      void navigate(resultLocation(note, readingHash(note)));
       chooseResult();
     }
   }
@@ -130,7 +144,7 @@ export function SearchPanel({ onNavigate, autoFocus }: SearchPanelProps = {}) {
             index={index}
             active={index === active}
             query={trimmedQuery}
-            reading={note.note_id === reading}
+            readingHash={readingHash(note)}
             onNavigate={chooseResult}
             onFilterTag={filterByTag}
           />
@@ -145,7 +159,7 @@ export function SearchPanel({ onNavigate, autoFocus }: SearchPanelProps = {}) {
                 index={titleHits.length + index}
                 active={titleHits.length + index === active}
                 query={trimmedQuery}
-                reading={note.note_id === reading}
+                readingHash={readingHash(note)}
                 onNavigate={chooseResult}
                 onFilterTag={filterByTag}
               />
@@ -164,7 +178,7 @@ export function SearchPanel({ onNavigate, autoFocus }: SearchPanelProps = {}) {
                 index={titleHits.length + bodyHits.length + index}
                 active={titleHits.length + bodyHits.length + index === active}
                 query={trimmedQuery}
-                reading={note.note_id === reading}
+                readingHash={readingHash(note)}
                 onNavigate={chooseResult}
                 onFilterTag={filterByTag}
               />
@@ -186,13 +200,13 @@ interface SearchResultItemProps {
   index: number;
   active: boolean;
   query: string;
-  // True for the note the reader is already on: it is displayed, so the row drops the float control.
-  reading: boolean;
+  // The open note carries its current fragment ("" for the top). Other notes can be floated.
+  readingHash?: string;
   onNavigate?: () => void;
   onFilterTag: (tag: string) => void;
 }
 
-function SearchResultItem({ note, index, active, query, reading, onNavigate, onFilterTag }: SearchResultItemProps) {
+function SearchResultItem({ note, index, active, query, readingHash, onNavigate, onFilterTag }: SearchResultItemProps) {
   return (
     <>
       {/* The float button cannot sit inside the link it stands beside, so the row is the pair's
@@ -203,8 +217,7 @@ function SearchResultItem({ note, index, active, query, reading, onNavigate, onF
           className={`result${active ? " is-active" : ""}`}
           id={`search-result-${note.note_id}`}
           data-index={index}
-          to="/notes/$noteId"
-          params={{ noteId: String(note.note_id) }}
+          {...resultLocation(note, readingHash)}
           onClick={() => onNavigate?.()}
         >
           <span className="result-title">
@@ -214,9 +227,6 @@ function SearchResultItem({ note, index, active, query, reading, onNavigate, onF
               </span>
             ) : null}
             <HighlightedSearchText text={note.title} query={query} />
-            {isNew(note.note_id) ? (
-              <span className="note-state-badge note-state-new">NEW</span>
-            ) : null}
             <NoteFlagBadges flags={note.flags} />
           </span>
           {note.snippet ? (
@@ -225,7 +235,7 @@ function SearchResultItem({ note, index, active, query, reading, onNavigate, onF
             </p>
           ) : null}
         </Link>
-        {reading ? null : (
+        {readingHash !== undefined ? null : (
           <FloatNoteButton noteID={note.note_id} className="result-float" label={`Float ${note.title}`} />
         )}
       </div>

@@ -28,7 +28,7 @@ func cmdAsset(args []string) int {
 }
 
 // cmdAssetImport copies a local file into the vault's assets directory and reports the path plus the
-// "assets/<file>" reference to embed from a note.
+// Markdown destination. Metadata always uses the vault-relative reference.
 func cmdAssetImport(args []string) int {
 	fs := flag.NewFlagSet("asset import", flag.ContinueOnError)
 	file := fs.String("file", "", "path to the file to import (or pass it as the first argument)")
@@ -51,7 +51,9 @@ func cmdAssetImport(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	return emit(map[string]any{"path": stored.Path, "ref": stored.Ref, "name": stored.Name})
+	// Notes, pages, records, journals and templates all live one level below the vault.
+	ref := "../" + stored.Ref
+	return emit(map[string]any{"path": stored.Path, "ref": ref, "name": stored.Name, "vault_ref": stored.Ref})
 }
 
 // cmdAssetDir reports the vault's assets directory, optionally creating it.

@@ -18,6 +18,7 @@ import (
 	"github.com/ttak0422/track/internal/track/editorview"
 	"github.com/ttak0422/track/internal/track/index"
 	"github.com/ttak0422/track/internal/track/note"
+	trackrename "github.com/ttak0422/track/internal/track/rename"
 	"github.com/ttak0422/track/internal/track/store"
 	"github.com/ttak0422/track/internal/track/vaultref"
 	protocol "typefox.dev/lsp"
@@ -29,7 +30,9 @@ type Server struct {
 	docs            map[string]string
 	versions        map[string]int32
 	docPaths        map[string]string
+	lazyQuickFixes  bool
 	pendingWarnings []rpcMessage
+	afterResponse   []rpcMessage
 	warned          map[string]bool
 	// xv resolves cross-vault [[vault:title]] references, lazily opening and caching the other
 	// registered vaults' configs and stores for the server's lifetime.
@@ -91,12 +94,17 @@ func (s *Server) Serve(in io.Reader, out io.Writer) error {
 			}
 		}
 		s.pendingWarnings = nil
-		if err := writeMessage(out, resp); err != nil {
-			if isDisconnect(err) {
-				return nil
+		// Apply edits to their original URIs before telling an editor to
+		// switch a live buffer to its new name.
+		for _, reply := range append([]rpcMessage{resp}, s.afterResponse...) {
+			if err := writeMessage(out, reply); err != nil {
+				if isDisconnect(err) {
+					return nil
+				}
+				return err
 			}
-			return err
 		}
+		s.afterResponse = nil
 	}
 }
 
@@ -127,6 +135,10 @@ func rawTextDocumentURI(params json.RawMessage, fallback string) string {
 func (s *Server) handleNotification(msg rpcMessage) []rpcMessage {
 	switch msg.Method {
 	case "initialized":
+	case "workspace/didRenameFiles":
+		if err := s.didRenameFiles(msg.Params); err != nil {
+			return s.identityWarning(err)
+		}
 	case "textDocument/didOpen":
 		var p didOpenParams
 		if json.Unmarshal(msg.Params, &p) == nil {
@@ -210,32 +222,57 @@ func (s *Server) handleRequest(msg rpcMessage) rpcMessage {
 	switch msg.Method {
 	case "textDocument/documentLink", "track/backlinks", "track/outgoingLinks",
 		"textDocument/definition", "textDocument/hover", "textDocument/references",
-		"textDocument/completion", "textDocument/codeAction", "textDocument/rename":
+		"textDocument/completion", "textDocument/codeAction", "textDocument/rename",
+		"textDocument/documentHighlight", "codeAction/resolve":
 		s.refreshIndex()
 	}
 	switch msg.Method {
 	case "initialize":
 		encoding := protocol.UTF8
+		var init protocol.InitializeParams
+		if err := json.Unmarshal(msg.Params, &init); err == nil {
+			actions := init.Capabilities.TextDocument.CodeAction
+			s.lazyQuickFixes = actions.DataSupport && actions.ResolveSupport != nil &&
+				slices.Contains(actions.ResolveSupport.Properties, "command")
+		}
+		renameFiles := &protocol.FileOperationRegistrationOptions{Filters: []protocol.FileOperationFilter{
+			{Scheme: "file", Pattern: protocol.FileOperationPattern{Glob: "**/*.md"}},
+		}}
 		resp.Result = protocol.InitializeResult{
 			ServerInfo: &protocol.ServerInfo{Name: "track-lsp", Version: "0.1.0"},
 			Capabilities: protocol.ServerCapabilities{
-				PositionEncoding:       &encoding,
-				TextDocumentSync:       protocol.Full,
-				DefinitionProvider:     &protocol.Or_ServerCapabilities_definitionProvider{Value: true},
-				ReferencesProvider:     &protocol.Or_ServerCapabilities_referencesProvider{Value: true},
-				HoverProvider:          &protocol.Or_ServerCapabilities_hoverProvider{Value: true},
-				DocumentLinkProvider:   &protocol.DocumentLinkOptions{ResolveProvider: false},
-				CompletionProvider:     &protocol.CompletionOptions{TriggerCharacters: []string{"[", "#", ":", " ", "<", "?", "&", "="}},
-				CodeActionProvider:     true,
-				RenameProvider:         &protocol.Or_ServerCapabilities_renameProvider{Value: true},
-				ExecuteCommandProvider: &protocol.ExecuteCommandOptions{Commands: []string{createNoteCommand, includesCommand}},
+				PositionEncoding:          &encoding,
+				TextDocumentSync:          protocol.Full,
+				DefinitionProvider:        &protocol.Or_ServerCapabilities_definitionProvider{Value: true},
+				ReferencesProvider:        &protocol.Or_ServerCapabilities_referencesProvider{Value: true},
+				DocumentHighlightProvider: &protocol.Or_ServerCapabilities_documentHighlightProvider{Value: true},
+				FoldingRangeProvider:      &protocol.Or_ServerCapabilities_foldingRangeProvider{Value: true},
+				HoverProvider:             &protocol.Or_ServerCapabilities_hoverProvider{Value: true},
+				DocumentLinkProvider:      &protocol.DocumentLinkOptions{ResolveProvider: false},
+				CompletionProvider:        &protocol.CompletionOptions{TriggerCharacters: []string{"[", "#", ":", " ", "<", "?", "&", "="}},
+				CodeActionProvider:        protocol.CodeActionOptions{ResolveProvider: true, CodeActionKinds: []protocol.CodeActionKind{protocol.QuickFix, protocol.Refactor}},
+				RenameProvider:            &protocol.Or_ServerCapabilities_renameProvider{Value: true},
+				ExecuteCommandProvider:    &protocol.ExecuteCommandOptions{Commands: []string{createNoteCommand, includesCommand}},
 				WorkspaceSymbolProvider: &protocol.Or_ServerCapabilities_workspaceSymbolProvider{
 					Value: false,
 				},
+				Workspace: &protocol.WorkspaceOptions{FileOperations: &protocol.FileOperationOptions{
+					WillRename: renameFiles, DidRename: renameFiles,
+				}},
 			},
 		}
 	case "shutdown":
 		resp.Result = json.RawMessage("null")
+	case "workspace/willRenameFiles":
+		edit, err := s.willRenameFiles(msg.Params)
+		if err != nil {
+			resp.Error = &rpcError{Code: -32000, Message: err.Error()}
+			return resp
+		}
+		if edit == nil {
+			edit = json.RawMessage("null")
+		}
+		resp.Result = edit
 	case "textDocument/documentLink":
 		var p documentLinkParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
@@ -308,6 +345,30 @@ func (s *Server) handleRequest(msg rpcMessage) rpcMessage {
 			return resp
 		}
 		resp.Result = refs
+	case "textDocument/documentHighlight":
+		var p textDocumentPositionParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			resp.Error = &rpcError{Code: -32602, Message: err.Error()}
+			return resp
+		}
+		highlights, err := s.documentHighlights(string(p.TextDocument.URI), p.Position)
+		if err != nil {
+			resp.Error = &rpcError{Code: -32000, Message: err.Error()}
+			return resp
+		}
+		resp.Result = highlights
+	case "textDocument/foldingRange":
+		var p protocol.FoldingRangeParams
+		if err := json.Unmarshal(msg.Params, &p); err != nil {
+			resp.Error = &rpcError{Code: -32602, Message: err.Error()}
+			return resp
+		}
+		folds, err := s.foldingRanges(string(p.TextDocument.URI))
+		if err != nil {
+			resp.Error = &rpcError{Code: -32000, Message: err.Error()}
+			return resp
+		}
+		resp.Result = folds
 	case "textDocument/completion":
 		var p textDocumentPositionParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
@@ -326,12 +387,38 @@ func (s *Server) handleRequest(msg rpcMessage) rpcMessage {
 			resp.Error = &rpcError{Code: -32602, Message: err.Error()}
 			return resp
 		}
-		actions, err := s.codeActions(string(p.TextDocument.URI), p.Range)
+		actions, err := s.codeActions(rawTextDocumentURI(msg.Params, string(p.TextDocument.URI)), p.Range)
 		if err != nil {
 			resp.Error = &rpcError{Code: -32000, Message: err.Error()}
 			return resp
 		}
 		resp.Result = actions
+	case "codeAction/resolve":
+		var action codeAction
+		if err := json.Unmarshal(msg.Params, &action); err != nil {
+			resp.Error = &rpcError{Code: -32602, Message: err.Error()}
+			return resp
+		}
+		resp.Result, resp.Error = s.resolveCodeAction(action)
+	case "track/renameNote":
+		var p struct {
+			renameParams
+			ExpectedID    int64  `json:"expectedID"`
+			ExpectedTitle string `json:"expectedTitle"`
+		}
+		if err := json.Unmarshal(msg.Params, &p); err != nil || p.ExpectedID <= 0 || p.ExpectedTitle == "" {
+			resp.Error = &rpcError{Code: -32602, Message: "missing or invalid rename target"}
+			return resp
+		}
+		result, err := s.renameChecked(rawTextDocumentURI(msg.Params, string(p.TextDocument.URI)), p.Position, p.NewName, p.ExpectedID, p.ExpectedTitle)
+		var conflict *trackrename.TitleConflict
+		if errors.As(err, &conflict) {
+			resp.Result = map[string]any{"conflict": conflict.OwnerID}
+		} else if err != nil {
+			resp.Error = &rpcError{Code: -32000, Message: err.Error()}
+		} else {
+			resp.Result = result
+		}
 	case "textDocument/rename":
 		var p renameParams
 		if err := json.Unmarshal(msg.Params, &p); err != nil {
@@ -591,7 +678,7 @@ func (s *Server) canonicalDocumentPath(uri string) (string, error) {
 		return "", err
 	}
 	kind := filepath.Base(filepath.Dir(path))
-	if kind != config.KindNote && kind != config.KindJournal {
+	if kind != config.KindNote && kind != config.PageDirName && kind != config.RecordDirName && kind != config.KindJournal {
 		return "", fmt.Errorf("not a canonical vault note")
 	}
 	vault := canonicalPath(s.cfg.VaultDir)

@@ -1,9 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarHistory } from "./SidebarHistory";
-import { TabsProvider } from "./tabs/tabsStore";
+import { RecentNotesProvider } from "../recentNotes";
 
-const routerMock = vi.hoisted(() => ({ pathname: "/", navigate: vi.fn() }));
 const scopeMock = vi.hoisted(() => ({ value: "" }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -12,8 +11,6 @@ vi.mock("@tanstack/react-router", () => ({
       {children as never}
     </a>
   ),
-  useRouterState: () => routerMock.pathname,
-  useNavigate: () => routerMock.navigate,
 }));
 
 vi.mock("../vaultScope", () => ({
@@ -22,18 +19,16 @@ vi.mock("../vaultScope", () => ({
 
 function renderHistory() {
   return render(
-    <TabsProvider>
+    <RecentNotesProvider>
       <aside className="sidebar">
         <SidebarHistory />
       </aside>
-    </TabsProvider>,
+    </RecentNotesProvider>,
   );
 }
 
 describe("SidebarHistory", () => {
   beforeEach(() => {
-    routerMock.pathname = "/";
-    routerMock.navigate.mockClear();
     scopeMock.value = "";
     window.localStorage.clear();
     vi.useRealTimers();
@@ -86,9 +81,6 @@ describe("SidebarHistory", () => {
     expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
   });
 
-  // History is title-based, never id-based: a recents entry whose title has not resolved (a deleted
-  // note, or one hopped away from before the query returned) reads as "Untitled" like a tab in the
-  // strip, not as a bare internal id — a timestamp or slug is not a label.
   it("labels an untitled entry Untitled rather than its id", async () => {
     window.localStorage.setItem(
       "track.recent",

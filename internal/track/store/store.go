@@ -14,9 +14,10 @@ import (
 )
 
 type Store struct {
-	openedPath string
-	db         *sql.DB
-	tx         *sql.Tx
+	openedPath     string
+	db             *sql.DB
+	tx             *sql.Tx
+	searchSnapshot bool
 }
 
 // Open opens (creating if necessary) the index database at dbPath, applying the schema on first use.
@@ -44,7 +45,7 @@ func openDB(dbPath string) (*Store, error) {
 	// Running them once as a statement would configure only whichever connection served that call:
 	// a long-lived server answering concurrent requests opens more, and those would silently get
 	// SQLite's defaults — foreign_keys OFF, so the schema's ON DELETE CASCADE would stop firing and
-	// deleting a note would strand its tags, links, days, tasks and props.
+	// deleting a note would strand its tags, links, days and props.
 	//
 	// busy_timeout makes concurrent openers wait out a writer instead of failing with SQLITE_BUSY —
 	// several track processes (CLI, web, LSP) share one DB per vault, and a federated connection
@@ -63,6 +64,9 @@ func openDB(dbPath string) (*Store, error) {
 func (s *Store) OpenedPath() string { return s.openedPath }
 
 func (s *Store) Close() error {
+	if s.searchSnapshot {
+		_ = s.tx.Rollback()
+	}
 	return s.db.Close()
 }
 

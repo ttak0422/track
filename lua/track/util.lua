@@ -15,7 +15,7 @@ local uv = vim.uv or vim.loop
 -- `vim.fn.system` — this runs from ensure_client on every BufEnter.
 --
 -- The registry is still what gives a vault a *name*, which is what every surface that reports or
--- accepts one needs — cross-vault links, --vault, the workspace's tabs — so an unregistered vault
+-- accepts one needs — cross-vault links and --vault — so an unregistered vault
 -- gets the whole per-vault experience and none of the cross-vault one.
 --
 -- Both the per-vault LSP (one client per vault, rooted at its own directory) and the web follow
@@ -41,20 +41,36 @@ function M.vault_of(buf)
    vault = vim.fn.fnamemodify(vault, ":p")
    if path:sub(1, #vault) == vault then
       local sub = path:sub(#vault + 1):match("^([^/]+)/")
-      if sub == "note" or sub == "journal" then
+      if sub == "note" or sub == "page" or sub == "record" or sub == "journal" then
          return vault
       end
    end
 
    -- Otherwise the path itself says so: <root>/<note|journal>/<file>.
    local root, sub = path:match("^(.*)/([^/]+)/[^/]+$")
-   if root and (sub == "note" or sub == "journal") then
+   if root and (sub == "note" or sub == "page" or sub == "record" or sub == "journal") then
       local stat = uv.fs_stat(root .. "/.track")
       if stat and stat.type == "directory" then
          return root .. "/"
       end
    end
    return nil
+end
+
+-- Display comments after Nagi's SVG annotations.
+M.comment_priority = 4200
+
+-- Callers own the extmark and release its chunks after removing it. Plain
+-- labels also keep the text visible if Nagi runs out of tag slots.
+function M.tag_chunk(gui, releases, opts, hl)
+   if gui then
+      local ok, chunk, release = pcall(gui.tag_chunk, opts)
+      if ok then
+         table.insert(releases, release)
+         return chunk
+      end
+   end
+   return { opts.text, hl }
 end
 
 -- open_scratch renders `text` in a throwaway scratch buffer named `name`.

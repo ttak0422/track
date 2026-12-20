@@ -1,3 +1,5 @@
+> Historical reference for the retired client. See [ADR 0088](../adr/0088-markdown-in-neovim.md) for v1.
+
 # External Markdown editor handoff
 
 `:Track markdown` previews the saved current `.md` / `.markdown` buffer using the existing external

@@ -43,5 +43,3 @@ export function TitleCopyButton({ title, className = "note-title-copy" }: TitleC
     </button>
   );
 }
-
-

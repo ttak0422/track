@@ -1,14 +1,16 @@
 package index
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/ttak0422/track/internal/track/config"
-	"github.com/ttak0422/track/internal/track/dispatch"
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/store"
 )
@@ -425,59 +427,79 @@ func TestFullTreatsTheVaultsOwnNameAsALocalLink(t *testing.T) {
 	}
 }
 
-// The execution log is authoritative sidecar data (docs/spec/storage.md): the SQLite index is a
-// rebuildable cache and stores none of it, so a full reindex leaves the log untouched, and an
-// exec_log append — a sidecar-only change, the body never moves — still trips staleness and is
-// never reconstructed from the note body.
-func TestReindexPreservesExecLogSidecar(t *testing.T) {
+func TestRetiredMetadataSurvivesEditAndReindex(t *testing.T) {
 	cfg, s := setup(t)
-	rec := dispatch.Record{ID: "d-1000-1", Note: 1000, Status: dispatch.StatusDispatched}
-	writeNote(t, cfg, 1000, "# Note\n\nno execution state here", note.Metadata{
-		Title:   "Note",
-		ExecLog: []dispatch.Record{rec},
-	})
-
-	ix := New(cfg, s)
-	if _, err := ix.Full(); err != nil {
-		t.Fatalf("full: %v", err)
-	}
-	meta, found, err := note.ReadMetadata(cfg.MetadataPath(1000))
-	if err != nil || !found {
-		t.Fatalf("read metadata: found=%v err=%v", found, err)
-	}
-	if len(meta.ExecLog) != 1 || meta.ExecLog[0] != rec {
-		t.Fatalf("reindex must not touch the sidecar exec log, got %+v", meta.ExecLog)
-	}
-
-	// Appending a transition is a sidecar-only change; RefreshIfStale must see it via meta_mtime
-	// and rebuild the cache without dropping the log.
-	if _, err := note.AppendExecTransition(cfg, 1000, dispatch.Record{
-		ID:           rec.ID,
-		Note:         rec.Note,
-		Status:       dispatch.StatusCompleted,
-		DispatchedAt: rec.DispatchedAt,
-		CompletedAt:  "2026-09-06T10:30:00Z",
-	}, time.Date(2026, 9, 6, 10, 30, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("append: %v", err)
-	}
-	// Sidecar mtimes are compared at second granularity, so a same-second append needs its mtime
-	// bumped to a future second to read as a sidecar-only change (as a synced machine would).
-	future := time.Now().Add(2 * time.Second)
-	if err := os.Chtimes(cfg.MetadataPath(1000), future, future); err != nil {
+	writeNote(t, cfg, 1000, "Saved note", note.Metadata{Title: "Before"})
+	path := cfg.MetadataPath(1000)
+	legacy := `version: 11
+title: Before
+seen_at: "2026-09-01T14:00:00+09:00"
+read_at: "2026-09-01T14:02:00+09:00"
+task_log:
+  - {at: "2026-09-01T14:03:00+09:00", line: 1, from: TODO, to: DONE, text: private-task}
+exec_log:
+  - {at: "2026-09-01T14:04:00+09:00", id: private-attempt, note: 1000, status: completed}
+`
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
-	stale, err := ix.RefreshIfStale()
-	if err != nil || !stale {
-		t.Fatalf("an exec_log append should trigger a refresh, stale=%v err=%v", stale, err)
+	before, found, err := note.ReadMetadata(path)
+	if err != nil || !found || len(before.Extra) != 4 {
+		t.Fatalf("reading legacy fields: %+v, found=%v, err=%v", before, found, err)
 	}
-	meta, _, err = note.ReadMetadata(cfg.MetadataPath(1000))
+	edited := before
+	edited.Title = "Updated"
+	if err := note.WriteMetadataAtomic(path, before, edited); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(cfg, s).FullStrict(); err != nil {
+		t.Fatal(err)
+	}
+	after, found, err := note.ReadMetadata(path)
+	if err != nil || !found || after.Title != edited.Title || after.Version != 11 || !reflect.DeepEqual(after.Extra, before.Extra) {
+		t.Fatalf("unexpected sidecar after indexing: %+v, found=%v, err=%v", after, found, err)
+	}
+	hits, err := s.Search("Updated", 1)
+	if err != nil || len(hits) != 1 || hits[0].NoteID != 1000 {
+		t.Fatalf("search: %+v, err=%v", hits, err)
+	}
+	payload, err := json.Marshal(hits)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(meta.ExecLog) != 2 {
-		t.Fatalf("exec log lost a record across refresh, got %+v", meta.ExecLog)
+	for key := range before.Extra {
+		if bytes.Contains(payload, []byte(key)) {
+			t.Errorf("search disclosed %s: %s", key, payload)
+		}
 	}
-	if meta.ExecLog[0] != rec || meta.ExecLog[1].Status != dispatch.StatusCompleted {
-		t.Fatalf("exec log records changed across refresh, got %+v", meta.ExecLog)
+}
+
+func TestMarkdownPathsRespectPhysicalLayout(t *testing.T) {
+	cfg, s := setup(t)
+	cfg.SplitDocuments = true
+	writeNote(t, cfg, 1, "target", note.Metadata{Title: "Target"})
+	if err := os.MkdirAll(cfg.RecordDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(cfg.NotePath(1), cfg.RecordPath(1)); err != nil {
+		t.Fatal(err)
+	}
+	writeNote(t, cfg, 2, "[first](../record/1.md#part) [same](../record/1.md)", note.Metadata{Title: "Source"})
+	writeNote(t, cfg, 3, "[wrong](1.md) ![asset](../record/1.md) [file](../assets/1.md)", note.Metadata{Title: "Other"})
+	ix := New(cfg, s)
+	report, err := ix.Full()
+	if err != nil || report.Links != 1 {
+		t.Fatalf("report %+v %v", report, err)
+	}
+	back, err := s.Backlinks(1)
+	if err != nil || len(back) != 1 || back[0].NoteID != 2 {
+		t.Fatalf("backlinks %+v %v", back, err)
+	}
+	writeNote(t, cfg, 2, "[gone](../page/1.md)", note.Metadata{Title: "Source"})
+	if err := ix.One(cfg.NotePath(2)); err != nil {
+		t.Fatal(err)
+	}
+	if back, err = s.Backlinks(1); err != nil || len(back) != 0 {
+		t.Fatalf("stale backlink %+v %v", back, err)
 	}
 }

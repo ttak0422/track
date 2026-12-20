@@ -71,14 +71,19 @@ local function default_vault()
 end
 
 M.defaults = {
+   -- A local title-based filename for Neovim, Quickfix and LSP. The CLI
+   -- independently rejects vault paths and known synchronized directories.
+   editor_view = true,
    -- Binary name used when falling back to $PATH lookup.
    bin = "track",
    -- LSP binary name used when falling back to $PATH lookup.
    lsp_bin = "track-lsp",
+   goda_bin = "track-goda",
    -- Vault directory; link highlighting only attaches to files here.
    vault_dir = default_vault(),
-   -- Address used by `:Track web` and `:Track webStop` without an active launcher job.
    web_addr = "127.0.0.1:8765",
+   -- Let Nagi manage Markdown and draw native annotations.
+   nagi = true,
    -- Note file extensions (without dot).
    extensions = { "md" },
    -- Autocommand group name.
@@ -87,23 +92,11 @@ M.defaults = {
    -- surfaced by the server's "unresolved-link" diagnostic instead.
    hl_group = "TrackLink",
    -- Conceal the [[ ]] brackets (and the "target|" of display aliases), showing just the link text.
-   -- Sets conceallevel locally in windows showing vault buffers; the cursor line stays raw for editing.
+   -- Nagi controls its own window settings. Elsewhere Track sets conceallevel locally.
    conceal = true,
    -- Raising conceallevel for links also lets Neovim's bundled treesitter markdown query conceal
    -- code-fence delimiters (```lua disappears). When true, track reveals those fences again.
    reveal_code_fences = true,
-   -- Task-notation decoration (the "Tasks" help note), mirroring the web workspace's inline rendering:
-   -- on a task line, bracket tokens conceal down to chips ("[#A]" → "#A", "[sched:d]" → "▷ d",
-   -- "[due:d]" → "! d", "[done:d]" → "✓ d", cookies lose their brackets) and a done-family line is
-   -- struck through (TrackTaskDone). Concealing follows the conceal option above; the cursor line
-   -- stays raw. task_chars lists the state markers, task_done_chars the done-family subset — they
-   -- mirror the engine's fixed state set (internal/track/task). Set task_chars = "" to disable the
-   -- decoration entirely.
-   task_chars = " /?x-",
-   task_done_chars = "x-",
-   -- Conceal the "[c]" state marker itself to a glyph ("- [ ]" shows "- ☐", "- [x]" shows "- ☑").
-   -- Keyed by marker character; a char without an entry keeps its raw [c] form. {} shows all raw.
-   task_glyphs = { [" "] = "☐", ["/"] = "◐", ["?"] = "⧖", ["x"] = "☑", ["-"] = "☒" },
    -- Debounce for re-highlighting, in milliseconds.
    debounce_ms = 150,
    -- How often to check the vault for notes added or updated elsewhere (another editor, the web
@@ -116,10 +109,6 @@ M.defaults = {
     include_hl = "TrackInclude",
     -- Highlight group for the note title rendered as virtual text on the first line.
     title_hl = "TrackTitle",
-    -- Highlight groups for rendered babel results (status header, stdout, stderr).
-   babel_hl_header = "TrackBabelHeader",
-   babel_hl_result = "TrackBabelResult",
-   babel_hl_error = "TrackBabelError",
    -- Optional hook run once per track note buffer right after it attaches, as on_attach(buf). The place
    -- for buffer-local keymaps (e.g. mapping a references key to require("track.backlinks").show). Left
    -- unset by default; a nil table value is omitted, so it is documented here rather than assigned.
@@ -127,6 +116,14 @@ M.defaults = {
 }
 
 M.options = vim.deepcopy(M.defaults)
+
+function M.nagi()
+   if not M.options.nagi or not vim.g.nagi then return end
+   -- tag_chunk and end-of-line placement shipped together. Use one display
+   -- mode for the whole note, including its window and Markdown settings.
+   local gui = _G.nagi
+   if type(gui) == "table" and type(gui.tag_chunk) == "function" then return gui end
+end
 
 function M.setup(opts)
    if opts and opts.cache_dir then
@@ -141,6 +138,15 @@ function M.setup(opts)
       error("track: vault_dir is required in config.yml or require('track').setup({ vault_dir = ... }).")
    end
    vim.env.TRACK_VAULT = M.options.vault_dir
+   if not M.options.editor_view then
+      vim.env.TRACK_EDITOR_VIEW = nil
+   elseif not vim.env.TRACK_EDITOR_VIEW or vim.env.TRACK_EDITOR_VIEW == "" then
+      local os_name = (vim.uv or vim.loop).os_uname().sysname
+      if os_name == "Darwin" or os_name == "Linux" then
+         local cache = vim.fn.stdpath("cache")
+         vim.env.TRACK_EDITOR_VIEW = ((vim.uv or vim.loop).fs_realpath(cache) or cache) .. "/track/editor"
+      end
+   end
    -- Clear any TRACK_CACHE_DIR a previous plugin version exported: the CLI resolves the cache now, and
    -- a stale export would keep steering spawned processes to the old nvim-private cache until restart.
    vim.env.TRACK_CACHE_DIR = nil

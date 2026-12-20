@@ -1,10 +1,4 @@
-// Package site builds a self-contained static site from a chosen set of notes, suitable for hosting on
-// GitHub Pages or any plain file server. The site is the React web frontend (built in static mode)
-// running against a pre-generated JSON bundle instead of the live `track web` server, so it keeps
-// track's real reading experience — sidebar, graph, hover previews — without a backend.
-//
-// Build takes a selection of vault notes by id, read through the index/store, and hands them to the
-// bundle writer (see bundle.go).
+// Package site publishes selected notes as HTML or an external frontend bundle.
 package site
 
 import (
@@ -21,7 +15,6 @@ import (
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/staticapp"
 	"github.com/ttak0422/track/internal/track/store"
-	"github.com/ttak0422/track/internal/track/task"
 )
 
 // Options selects which notes go into the static site and which one is the entry page.
@@ -44,8 +37,7 @@ type Result struct {
 	Missing []string `json:"missing_assets,omitempty"`
 }
 
-// Build publishes the selected vault notes. frontendDir is the static-mode frontend build copied into
-// the output; outDir receives the data bundle, frontend, and assets.
+// Build writes standalone HTML unless a caller supplies a legacy frontend build.
 func Build(cfg *config.Config, st *store.Store, opts Options, frontendDir, outDir string) (Result, error) {
 	if opts.Root == 0 {
 		return Result{}, fmt.Errorf("root note id is required")
@@ -121,7 +113,6 @@ func Build(cfg *config.Config, st *store.Store, opts Options, frontendDir, outDi
 			icon:       cfg.NoteIcon(n.Kind, n.Meta.Tags, n.Meta.Icon),
 			assetSrc:   assetSrc,
 			dataDir:    cfg.DataDir(),
-			tasks:      docTasks(publishBodyLinks(n.Body, cfg.LinkFormat, cfg.VaultName)),
 			props:      props,
 		})
 		upKeys = append(upKeys, note.UpTargets(props))
@@ -164,7 +155,7 @@ func Build(cfg *config.Config, st *store.Store, opts Options, frontendDir, outDi
 			return Result{}, fmt.Errorf("web.icon: %s: not found", cfg.WebIcon)
 		}
 	}
-	return writeBundle(docs, edges, opts.Root, opts.Calendar, opts.Share, baseURL, appsBaseURL, cfg.VaultDir, apps, iconSrc, cfg.Queries, frontendDir, outDir)
+	return writeBundle(docs, edges, opts.Root, opts.Calendar, opts.Share, baseURL, appsBaseURL, cfg.VaultDir, apps, iconSrc, frontendDir, outDir)
 }
 
 func validateApps(vaultDir string, names []string) ([]string, error) {
@@ -263,16 +254,6 @@ func vaultEdges(st *store.Store, inSet map[int64]bool) ([]edge, error) {
 		}
 	}
 	return edges, nil
-}
-
-// docTasks parses a source body's task lines for the published bundle, or nil when it has none.
-// Tasks parse from the raw body (not the sanitized one) so token extraction matches the live server.
-func docTasks(body string) *task.Set {
-	set := task.NewSet(body)
-	if len(set.Items) == 0 {
-		return nil
-	}
-	return &set
 }
 
 func noteTitle(n *note.Note) string {

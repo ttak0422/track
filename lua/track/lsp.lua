@@ -19,7 +19,6 @@ local attached = {}
 -- kept so cursor moves can repaint (toggle anti-conceal) without another LSP round trip.
 local resolved_cache = {}
 local create_command_registered = false
-local rename_command_registered = false
 
 local function find_binary()
    if cached_binary then
@@ -114,28 +113,7 @@ function M.bin()
    return find_binary()
 end
 
-local function publish_web_follow(buf)
-   local ok, web = pcall(require, "track.web")
-   if ok and type(web.publish_follow) == "function" then
-      web.publish_follow(buf)
-   end
-end
-
--- fenced_rows returns a set (0-based row -> true) of lines that are fence delimiters or inside a fenced code block, plus the buffer lines.
-local function fenced_rows(buf)
-   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-   local rows = {}
-   local in_fence = false
-   for i, line in ipairs(lines) do
-      if vim.trim(line):sub(1, 3) == "```" then
-         in_fence = not in_fence
-         rows[i - 1] = true
-      elseif in_fence then
-         rows[i - 1] = true
-      end
-   end
-   return rows, lines
-end
+local fenced_rows = require("track.prose").fenced_rows
 
 -- highlight_links underlines every [[...]] and, when conceal is on, hides the brackets (and the
 -- "target|" of a display alias) so only the link text shows. The server reports document-link ranges
@@ -194,69 +172,6 @@ local function highlight_links(buf, resolved, cursor, fences, lines)
                })
             end
             init = e + 1
-         end
-      end
-   end
-end
-
--- Bracket tokens of a task line (the "Tasks" help note), highlighted as written — the raw notation is
--- compact enough that only the state marker itself conceals (to its task_glyphs glyph).
-local task_tokens = {
-   { pat = "%[#%a%]", hl = "TrackTaskPriority" },
-   { pat = "%[sched:%d%d%d%d%-%d%d%-%d%d%]", hl = "TrackTaskDate" },
-   { pat = "%[due:%d%d%d%d%-%d%d%-%d%d%]", hl = "TrackTaskDue" },
-   { pat = "%[done:%d%d%d%d%-%d%d%-%d%d%]", hl = "TrackTaskDate" },
-   { pat = "%[%d+/%d+%]", hl = "TrackTaskDate" },
-   { pat = "%[%d+%%%]", hl = "TrackTaskDate" },
-}
-
--- highlight_tasks decorates task notation the way the web workspace renders it inline: on a list
--- item whose marker character is in task_chars, the bracket tokens become concealed chips and a
--- done-family line is struck through. A marker outside the set is not a task and the line is left
--- alone. The cursor line stays raw (same anti-conceal rule as links); highlights always apply.
-local function highlight_tasks(buf, cursor, fences, lines)
-   local chars = config.options.task_chars
-   if chars == "" then
-      return
-   end
-   local conceal = config.options.conceal
-   for i, text in ipairs(lines) do
-      local row = i - 1
-      if not fences[row] then
-         local marker_start, char, marker_end = text:match("^%s*[-*+]%s+()%[(.)%]()")
-         local following = marker_end and text:sub(marker_end, marker_end)
-         if char and (following == "" or following == " " or following == "\t") and chars:find(char, 1, true) then
-            local revealed = cursor ~= nil and cursor.row == row
-            local glyph = config.options.task_glyphs[char]
-            if conceal and not revealed and glyph then
-               vim.api.nvim_buf_set_extmark(buf, ns, row, marker_start - 1, {
-                  end_col = marker_end - 1,
-                  conceal = glyph,
-                  priority = 120,
-               })
-            end
-            if config.options.task_done_chars:find(char, 1, true) and #text > marker_end then
-               vim.api.nvim_buf_set_extmark(buf, ns, row, marker_end, {
-                  end_col = #text,
-                  hl_group = "TrackTaskDone",
-                  priority = 110,
-               })
-            end
-            for _, token in ipairs(task_tokens) do
-               local init = marker_end
-               while true do
-                  local s, e = text:find(token.pat, init)
-                  if not s then
-                     break
-                  end
-                  vim.api.nvim_buf_set_extmark(buf, ns, row, s - 1, {
-                     end_col = e,
-                     hl_group = token.hl,
-                     priority = 120,
-                  })
-                  init = e + 1
-               end
-            end
          end
       end
    end
@@ -331,7 +246,7 @@ end
 
 -- apply_conceal_options enables concealment in every window currently showing buf.
 local function apply_conceal_options(buf)
-   if not config.options.conceal then
+   if config.nagi() or not config.options.conceal then
       return
    end
    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
@@ -366,9 +281,9 @@ local function render(buf)
    vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
    local fences, lines = fenced_rows(buf)
    local cursor = current_cursor(buf)
+   local native = config.nagi()
    highlight_links(buf, resolved_cache[buf] or {}, cursor, fences, lines)
-   highlight_tasks(buf, cursor, fences, lines)
-   highlight_callouts(buf, fences, lines)
+   if not native then highlight_callouts(buf, fences, lines) end
 end
 
 -- refresh re-fetches document links, caches which [[...]] resolve, then renders.
@@ -469,56 +384,6 @@ local function register_create_note_command()
    end
 end
 
--- The "Rename note" code action carries the target note and position; the actual rename runs through
--- textDocument/rename. We register a client-side command so selecting the action prompts for the new
--- title (prefilled with the current one) instead of round-tripping to the server, which cannot prompt.
-local function register_rename_note_command()
-   if rename_command_registered then
-      return
-   end
-   rename_command_registered = true
-
-   vim.lsp.commands = vim.lsp.commands or {}
-   vim.lsp.commands["track.renameNote"] = function(command, ctx)
-      local arg = (command.arguments or {})[1] or {}
-      local title = (type(arg) == "table" and arg.title) or ""
-      local uri = type(arg) == "table" and arg.uri or nil
-      local pos = type(arg) == "table" and arg.position or nil
-      local buf = (ctx and ctx.bufnr) or vim.api.nvim_get_current_buf()
-      local lsp_client = ctx and ctx.client_id and vim.lsp.get_client_by_id(ctx.client_id)
-      if not lsp_client then
-         vim.notify("track: LSP client is not available", vim.log.levels.ERROR)
-         return
-      end
-      vim.ui.input({ prompt = "Rename note: ", default = title }, function(input)
-         if input == nil then
-            return
-         end
-         input = vim.trim(input)
-         if input == "" or input == title then
-            return
-         end
-         lsp_client:request("textDocument/rename", {
-            textDocument = { uri = uri or vim.uri_from_bufnr(buf) },
-            position = pos or { line = 0, character = 0 },
-            newName = input,
-         }, function(err, result)
-            if err then
-               vim.notify("track: " .. tostring(err.message or err), vim.log.levels.ERROR)
-               return
-            end
-            if result then
-               vim.lsp.util.apply_workspace_edit(result, lsp_client.offset_encoding or "utf-8")
-            end
-            vim.notify("track: renamed note to " .. input, vim.log.levels.INFO)
-            vim.schedule(function()
-               refresh(buf)
-            end)
-         end, buf)
-      end)
-   end
-end
-
 local function schedule(buf)
    local timer = timers[buf]
    if not timer then
@@ -610,6 +475,7 @@ local function ensure_client(buf)
    end
    local ok, id = pcall(vim.lsp.start, {
       name = "track-lsp",
+      handlers = { ["track/editorPathChanged"] = require("track.editor_view").path_changed },
       cmd = { find_binary() },
       root_dir = vault,
       cmd_env = {
@@ -657,7 +523,7 @@ local function attach(buf)
          return ""
       end
       return "<CR>"
-   end, { expr = true, buffer = buf, desc = "track: follow link under cursor" })
+   end, { expr = true, buffer = buf, desc = "track: follow link, search tag or navigate headings" })
    vim.keymap.set("n", "K", function()
       if track_client(buf, "textDocument/hover") then
          vim.lsp.buf.hover()
@@ -678,6 +544,7 @@ local function attach(buf)
     end, { expr = true, buffer = buf, desc = "track: reopen the [[ completion" })
 
    require("track.title").attach(buf)
+   require("track.passages").attach(buf)
 
    if attached[buf] then
       return
@@ -723,7 +590,6 @@ local function attach(buf)
          end)
          apply_conceal_options(buf)
          schedule(buf)
-         publish_web_follow(buf)
       end,
    })
    vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "WinScrolled" }, {
@@ -731,7 +597,6 @@ local function attach(buf)
       buffer = buf,
       callback = function()
          schedule(buf)
-         publish_web_follow(buf)
       end,
    })
    vim.api.nvim_create_autocmd("TextChangedI", {
@@ -747,14 +612,9 @@ local function attach(buf)
       buffer = buf,
       callback = function()
          render(buf)
-         publish_web_follow(buf)
       end,
    })
-   -- Leaving the buffer must drop the cursor-row reveal: cursor moves only repaint the buffer they
-   -- happen in, so without this the task line under the cursor stays raw ("- [ ]" instead of its
-   -- glyph) in every window still showing the note. Scheduled so it runs after the switch, when
-   -- current_cursor(buf) returns nil. Two windows on the same buffer still share one reveal (extmarks
-   -- are per-buffer) and a same-buffer window switch fires no BufLeave; the next cursor move repaints.
+   -- Repaint links after switching away so an inactive window hides the raw brackets.
    vim.api.nvim_create_autocmd("BufLeave", {
       group = group,
       buffer = buf,
@@ -793,10 +653,6 @@ end
 
 function M.setup()
    vim.api.nvim_set_hl(0, config.options.hl_group, { default = true, link = "Underlined" })
-   vim.api.nvim_set_hl(0, "TrackTaskPriority", { default = true, link = "Special" })
-   vim.api.nvim_set_hl(0, "TrackTaskDue", { default = true, link = "DiagnosticError" })
-   vim.api.nvim_set_hl(0, "TrackTaskDate", { default = true, link = "Comment" })
-   vim.api.nvim_set_hl(0, "TrackTaskDone", { default = true, strikethrough = true })
    vim.api.nvim_set_hl(0, "TrackCalloutBlock", { default = true, link = "DiffChange" })
    vim.api.nvim_set_hl(0, "TrackCalloutNote", { default = true, link = "DiagnosticInfo" })
    vim.api.nvim_set_hl(0, "TrackCalloutTip", { default = true, link = "DiagnosticHint" })
@@ -804,8 +660,8 @@ function M.setup()
    vim.api.nvim_set_hl(0, "TrackCalloutWarning", { default = true, link = "DiagnosticWarn" })
    vim.api.nvim_set_hl(0, "TrackCalloutCaution", { default = true, link = "DiagnosticError" })
    register_create_note_command()
-   register_rename_note_command()
-   if config.options.conceal and config.options.reveal_code_fences then
+   vim.lsp.commands["track.renameNote"] = require("track.rename").action
+   if not config.nagi() and config.options.conceal and config.options.reveal_code_fences then
       reveal_code_fences()
    end
    local group = vim.api.nvim_create_augroup(config.options.augroup .. "_lsp", { clear = true })

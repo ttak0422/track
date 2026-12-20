@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ttak0422/track/internal/track/babel"
 	"github.com/ttak0422/track/internal/track/link"
 	"gopkg.in/yaml.v3"
 )
@@ -26,12 +25,13 @@ import (
 // IndexSchemaVersion namespaces the disposable database filename as well as the
 // schema. Bump it when internal/track/store/schema.go changes incompatibly: an
 // older CLI must not replace the cache held open by a newer web/native server.
-const IndexSchemaVersion = 11
+const IndexSchemaVersion = 15
 
 func indexDBName() string { return fmt.Sprintf("index-v%d.db", IndexSchemaVersion) }
 
 type Config struct {
-	Provisional bool
+	SplitDocuments bool // page/ and record/ share the note ID and title namespace
+	Provisional    bool
 
 	// LinkFormat opts this source vault into explicit ID body links. Empty/title is legacy.
 	LinkFormat        string
@@ -40,15 +40,6 @@ type Config struct {
 	Extensions        []string
 	DateFormat        string
 	JournalDateFormat string
-	// BabelLanguages maps a source-block language to the command that runs it. lua and viml ship as
-	// samples; TRACK_BABEL_<LANG> overrides or adds languages (value is "command arg arg...").
-	BabelLanguages map[string]babel.Executor
-	// WebTheme is the default theme the web UI boots with ("system", "light", or "dark"); empty means
-	// "system". A user's in-browser choice is still stored client-side and overrides this default.
-	WebTheme string
-	// WebColorsPath is the resolved path to an optional palette file overriding the web UI's themeable
-	// CSS colors. Empty means use the built-in palette. The file is read by the web layer, not here.
-	WebColorsPath string
 	// VaultDirDisplay is the configured vault path made absolute but with symlinks left intact, for
 	// user-facing output (e.g. a copy-path action). VaultDir resolves symlinks for a stable cache key;
 	// this keeps the friendlier path the user configured.
@@ -59,19 +50,9 @@ type Config struct {
 	// path is accepted, same as the --template flag.
 	DefaultTemplate string
 	JournalTemplate string
-	// GenKeep is how many generation snapshots `gen increment` retains (count-based pruning).
-	GenKeep int
-	// JournalOff and GenOff turn off this vault's daily journals and generation snapshots. They are
-	// named for the disabled state so a zero-value Config keeps the default behaviour, while the
-	// config file reads positively (`journal: false`). A vault that is checked into a repository or
-	// published wants both off: the journal tree records when its author worked, and .track/gen/
-	// carries a full copy of every past state — neither belongs in a public history, and both are
-	// written without anyone asking for them.
+	// JournalOff disables daily journals in vaults with journal: false.
 	JournalOff bool
-	GenOff     bool
-	// WebHome names the note (by title or numeric id) that the web workspace opens as its landing view
-	// instead of the search hero. Empty keeps the search home. A dashboard note (one with ```dashboard
-	// widget blocks) is the intended target. Resolved to a note id by the web layer, not here.
+	// WebHome is the default landing note for static exports.
 	WebHome string
 	// WebIcon is the site icon image, as a path relative to the vault root (e.g. "assets/logo.png").
 	// The static-site exporter publishes it as the site's brand mark and favicon; empty keeps the
@@ -84,10 +65,6 @@ type Config struct {
 	// Properties is the optional per-key note-property schema (config `properties:`): a declared
 	// value type and/or enum candidates. Keys not listed here are unconstrained.
 	Properties map[string]PropSpec
-	// Queries names saved query expressions (config `queries:`), runnable as `track query --saved
-	// <name>` and referenced from a ```track-query fence as "saved: <name>". A bad expression fails
-	// when run, not at load, so a typo never blocks unrelated commands.
-	Queries map[string]string
 	// CaptureInbox is the default target for `track capture` when --target is omitted: a note title,
 	// optionally with a "#heading" anchor (e.g. "Inbox#Tasks"). The note is created on first capture
 	// when missing; a named heading must already exist.
@@ -154,42 +131,42 @@ type machineFileConfig struct {
 	// machine is machine state, and a synced vault must never introduce new vault paths.
 	Vaults map[string]string `yaml:"vaults"`
 	// Accept retired request settings without activating them or rewriting user credentials.
-	Agents yaml.Node `yaml:"agents"`
+	LegacyAgents yaml.Node `yaml:"agents"`
 }
 
 // vaultFileConfig is <vault>/.track/config.yml: the note semantics a vault carries with it — id/date
-// formats, task states, property schema, saved queries, icons, templates, capture targets. Path and
+// formats, property schema, icons, templates, capture targets. Path and
 // command values are deliberately excluded: a cloned or synced vault must never decide which commands
 // run on this machine or where its index lives, so those keys are a hard error here.
 type vaultFileConfig struct {
-	LinkFormat        string              `yaml:"link_format"`
-	Extensions        []string            `yaml:"extensions"`
-	DateFormat        string              `yaml:"date_format"`
-	JournalDateFormat string              `yaml:"journal_date_format"`
-	DefaultTemplate   string              `yaml:"default_template"`
-	JournalTemplate   string              `yaml:"journal_template"`
-	GenKeep           int                 `yaml:"gen_keep"`
-	Journal           *bool               `yaml:"journal"`
-	Gen               *bool               `yaml:"gen"`
-	Properties        map[string]PropSpec `yaml:"properties"`
-	Queries           map[string]string   `yaml:"queries"`
-	CaptureInbox      string              `yaml:"capture_inbox"`
-	ArchiveNote       string              `yaml:"archive_note"`
-	Web               vaultWebConfig      `yaml:"web"`
-	Icons             iconsFileConfig     `yaml:"icons"`
+	LinkFormat        string   `yaml:"link_format"`
+	Extensions        []string `yaml:"extensions"`
+	DateFormat        string   `yaml:"date_format"`
+	JournalDateFormat string   `yaml:"journal_date_format"`
+	DefaultTemplate   string   `yaml:"default_template"`
+	JournalTemplate   string   `yaml:"journal_template"`
+	Journal           *bool    `yaml:"journal"`
+	// Strict YAML decoding must still open vaults with retired snapshot settings.
+	LegacyGen     yaml.Node           `yaml:"gen"`
+	LegacyGenKeep yaml.Node           `yaml:"gen_keep"`
+	Properties    map[string]PropSpec `yaml:"properties"`
+	// Older vaults can still contain saved expressions. Keep them inert.
+	LegacyQueries yaml.Node       `yaml:"queries"`
+	CaptureInbox  string          `yaml:"capture_inbox"`
+	ArchiveNote   string          `yaml:"archive_note"`
+	Web           vaultWebConfig  `yaml:"web"`
+	Icons         iconsFileConfig `yaml:"icons"`
 }
 
-// machineWebConfig is the machine config's `web:` block: how the web UI looks on this machine. The
-// colorscheme is kept out of the config file itself: colors_path points to a separate palette file
-// (see webui.LoadPalette) so the palette can be edited and shared independently of the main config.
+// Accept retired appearance keys so strict decoding still opens existing machine configs.
 type machineWebConfig struct {
 	Theme      string `yaml:"theme"`
 	ColorsPath string `yaml:"colors_path"`
 }
 
-// vaultWebConfig is the vault config's `web:` block: what the workspace shows for this vault.
+// vaultWebConfig is the vault config's `web:` block: static publication settings.
 type vaultWebConfig struct {
-	// Home names the landing note (title or numeric id) the workspace opens instead of the search hero.
+	// Home names the landing note (title or numeric id) for export-site.
 	Home string `yaml:"home"`
 	// Icon is the site icon image, as a path relative to the vault root (see Config.WebIcon).
 	Icon string `yaml:"icon"`
@@ -202,9 +179,11 @@ type iconsFileConfig struct {
 }
 
 const (
-	KindNote     = "note"
-	KindJournal  = "journal"
-	KindTemplate = "template"
+	KindNote      = "note"
+	PageDirName   = "page"
+	RecordDirName = "record"
+	KindJournal   = "journal"
+	KindTemplate  = "template"
 )
 
 // AssetsDirName is the single top-level vault directory that holds media/attachments for every note
@@ -225,7 +204,7 @@ const DataDirName = "data"
 // are decoded strictly: a key in the wrong file is a hard error, never a silent fallback.
 //
 // Every configuration key can be overridden from the environment by one rule: TRACK_ plus the key,
-// upper-snake — TRACK_CACHE_DIR sets cache_dir, TRACK_GEN_KEEP sets gen_keep, and TRACK_VAULTS_<NAME>
+// upper-snake — TRACK_CACHE_DIR sets cache_dir, and TRACK_VAULTS_<NAME>
 // sets one entry of vaults:. Each variable sets exactly the thing it names, so a TRACK_VAULTS_ entry
 // adds (or replaces) one vault and leaves the rest of the registry alone.
 //
@@ -250,14 +229,30 @@ func LoadAt(vaultPath string) (*Config, error) {
 
 func load(fixedVault string) (*Config, error) { return loadPolicy(fixedVault, true) }
 
+// LoadForCachedSearch resolves the same registry and cache paths as Load.
+// The refresh process owns the vault-wide title audit. This provisional
+// configuration may only be used to read an already published index.
+func LoadForCachedSearch(fixedVault string) (*Config, error) {
+	return readConfig(fixedVault, configChecks{canonicalRegistry: true})
+}
+
+type configChecks struct {
+	canonicalRegistry bool
+	auditTitles       bool
+}
+
 func loadPolicy(fixedVault string, audit bool) (*Config, error) {
+	return readConfig(fixedVault, configChecks{canonicalRegistry: audit, auditTitles: audit})
+}
+
+func readConfig(fixedVault string, checks configChecks) (*Config, error) {
 	mc, err := loadMachineConfig()
 	if err != nil {
 		return nil, err
 	}
 	// Validate the registry on every load so a malformed entry fails loudly now, not on the first
 	// --vault.
-	registry, namesByPath, err := resolveVaultsPolicy(vaultEntries(mc), audit)
+	registry, namesByPath, err := resolveVaultsPolicy(vaultEntries(mc), checks.canonicalRegistry)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +273,7 @@ func loadPolicy(fixedVault string, audit bool) (*Config, error) {
 	if err := validateVaultConfig(vc); err != nil {
 		return nil, err
 	}
-	if audit {
+	if checks.auditTitles {
 		if err := auditLinkFormat(vault, vc.LinkFormat, registry); err != nil {
 			return nil, err
 		}
@@ -314,16 +309,6 @@ func loadPolicy(fixedVault string, audit bool) (*Config, error) {
 		journalTemplate = env
 	}
 
-	genKeep := vc.GenKeep
-	if env := os.Getenv("TRACK_GEN_KEEP"); env != "" {
-		if n, err := strconv.Atoi(env); err == nil {
-			genKeep = n
-		}
-	}
-	if genKeep < 1 {
-		genKeep = 10
-	}
-
 	if err := validateProperties(vc.Properties); err != nil {
 		return nil, err
 	}
@@ -344,34 +329,36 @@ func loadPolicy(fixedVault string, audit bool) (*Config, error) {
 	}
 
 	activeName := namesByPath[vault]
-	if !audit && activeName == "" {
+	if !checks.canonicalRegistry && activeName == "" {
 		activeName = namesByPath[displayVault]
 	}
+	split := HasDocumentLayout(vault)
+	if split {
+		if _, err := vaultfile.Stat(filepath.Join(vault, KindNote)); err == nil {
+			return nil, fmt.Errorf("mixed note/ and page/ or record/ layout in %s", vault)
+		}
+	}
 	return &Config{
-		Provisional:       !audit,
+		Provisional:       !checks.auditTitles,
 		LinkFormat:        vc.LinkFormat,
 		VaultDir:          vault,
+		SplitDocuments:    split,
 		DBPath:            db,
 		Extensions:        extensions,
 		DateFormat:        dateFormat,
 		JournalDateFormat: journalDateFormat,
-		BabelLanguages:    loadBabelLanguages(),
-		WebTheme:          normalizeWebTheme(mc.Web.Theme),
-		WebColorsPath:     resolveColorsPath(mc.Web.ColorsPath),
-		VaultDirDisplay:   displayVault,
-		DefaultTemplate:   defaultTemplate,
-		JournalTemplate:   journalTemplate,
-		GenKeep:           genKeep,
-		JournalOff:        vc.Journal != nil && !*vc.Journal,
-		GenOff:            vc.Gen != nil && !*vc.Gen,
-		WebHome:           strings.TrimSpace(vc.Web.Home),
-		WebIcon:           strings.TrimSpace(vc.Web.Icon),
-		Icons:             IconMap{Tags: vc.Icons.Tags, Kinds: vc.Icons.Kinds},
-		Properties:        vc.Properties,
-		Queries:           vc.Queries,
-		CaptureInbox:      captureInbox,
-		ArchiveNote:       archiveNote,
-		Vaults:            registry,
+
+		VaultDirDisplay: displayVault,
+		DefaultTemplate: defaultTemplate,
+		JournalTemplate: journalTemplate,
+		JournalOff:      vc.Journal != nil && !*vc.Journal,
+		WebHome:         strings.TrimSpace(vc.Web.Home),
+		WebIcon:         strings.TrimSpace(vc.Web.Icon),
+		Icons:           IconMap{Tags: vc.Icons.Tags, Kinds: vc.Icons.Kinds},
+		Properties:      vc.Properties,
+		CaptureInbox:    captureInbox,
+		ArchiveNote:     archiveNote,
+		Vaults:          registry,
 		// The registry is already indexed by canonical path (that is how it refuses two names for one
 		// vault), so this vault's name is a lookup on the path it resolved to — including under LoadAt,
 		// where the Config represents whichever vault was named rather than the configured one.
@@ -635,28 +622,6 @@ func (c *Config) ArchiveNoteTitle(now time.Time) string {
 	return archiveYear.ReplaceAllString(c.ArchiveNote, strconv.Itoa(now.Year()))
 }
 
-// resolveColorsPath expands and absolutizes an optional palette path; empty stays empty.
-func resolveColorsPath(path string) string {
-	if strings.TrimSpace(path) == "" {
-		return ""
-	}
-	if abs, err := filepath.Abs(expandHome(path)); err == nil {
-		return abs
-	}
-	return expandHome(path)
-}
-
-// normalizeWebTheme keeps only the recognized theme values; anything else (including empty) becomes
-// "system", so a stray config value can never inject an unexpected attribute into the served page.
-func normalizeWebTheme(theme string) string {
-	switch theme {
-	case "light", "dark", "system":
-		return theme
-	default:
-		return "system"
-	}
-}
-
 // ConfigPath returns the fixed machine config path, or TRACK_CONFIG when set for tests and one-off runs.
 func ConfigPath() string {
 	if path := os.Getenv("TRACK_CONFIG"); path != "" {
@@ -685,7 +650,7 @@ func loadMachineConfig() (machineFileConfig, error) {
 			if strings.Contains(err.Error(), "db_path") {
 				return machineFileConfig{}, fmt.Errorf("%w (db_path was removed; the index is a derived cache keyed by the vault path — use cache_dir to relocate it)", err)
 			}
-			return machineFileConfig{}, fmt.Errorf("%w (vault-scope keys such as properties, queries, and icons now live in <vault>/.track/config.yml)", err)
+			return machineFileConfig{}, fmt.Errorf("%w (vault-scope keys such as properties and icons now live in <vault>/.track/config.yml)", err)
 		}
 		return machineFileConfig{}, err
 	}
@@ -793,33 +758,6 @@ func vaultCacheKey(vault string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// loadBabelLanguages returns the sample executors (lua, viml), overlaid with TRACK_BABEL_<LANG> env
-// overrides. Each override value is split on whitespace into command and arguments; "{{file}}" in an
-// argument is replaced with the block's temp script path at run time.
-func loadBabelLanguages() map[string]babel.Executor {
-	langs := map[string]babel.Executor{
-		"lua":  {Command: "lua", Args: []string{"{{file}}"}},
-		"viml": {Command: "nvim", Args: []string{"--headless", "-S", "{{file}}", "-c", "qa!"}},
-	}
-	const prefix = "TRACK_BABEL_"
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, prefix) {
-			continue
-		}
-		eq := strings.IndexByte(kv, '=')
-		if eq < 0 {
-			continue
-		}
-		name := strings.ToLower(kv[len(prefix):eq])
-		fields := strings.Fields(kv[eq+1:])
-		if name == "" || len(fields) == 0 {
-			continue
-		}
-		langs[name] = babel.Executor{Command: fields[0], Args: fields[1:]}
-	}
-	return langs
-}
-
 // PrimaryExt is the extension used for newly created notes.
 func (c *Config) PrimaryExt() string {
 	if len(c.Extensions) == 0 {
@@ -830,11 +768,42 @@ func (c *Config) PrimaryExt() string {
 
 // NotePath returns the absolute path for a note with the given id.
 func (c *Config) NotePath(id int64) string {
+	if c.SplitDocuments {
+		record := c.RecordPath(id)
+		if _, err := vaultfile.Stat(record); !os.IsNotExist(err) {
+			return record
+		}
+	}
 	return filepath.Join(c.NoteDir(), strconv.FormatInt(id, 10)+c.PrimaryExt())
+}
+
+func HasDocumentLayout(root string) bool {
+	for _, dir := range []string{PageDirName, RecordDirName} {
+		if info, err := vaultfile.Stat(filepath.Join(root, dir)); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Config) RecordDir() string { return filepath.Join(c.VaultDir, RecordDirName) }
+func (c *Config) RecordPath(id int64) string {
+	return filepath.Join(c.RecordDir(), strconv.FormatInt(id, 10)+c.PrimaryExt())
+}
+
+func (c *Config) ContentDirs() []string {
+	dirs := []string{c.NoteDir(), c.JournalDir()}
+	if c.SplitDocuments {
+		dirs = append(dirs, c.RecordDir())
+	}
+	return dirs
 }
 
 // NoteDir returns the directory used for regular notes.
 func (c *Config) NoteDir() string {
+	if c.SplitDocuments {
+		return filepath.Join(c.VaultDir, PageDirName)
+	}
 	return filepath.Join(c.VaultDir, KindNote)
 }
 
@@ -868,14 +837,7 @@ func (c *Config) AssetsDir() string {
 // the shared assets directory, the template directory, the canonical-data directory, and the sidecar
 // metadata directory.
 func (c *Config) VaultSkeleton() []string {
-	return []string{
-		c.NoteDir(),
-		c.JournalDir(),
-		c.AssetsDir(),
-		c.TemplateDir(),
-		c.DataDir(),
-		c.MetadataDir(),
-	}
+	return append(c.ContentDirs(), c.AssetsDir(), c.TemplateDir(), c.DataDir(), c.MetadataDir())
 }
 
 // EnsureVaultSkeleton creates any missing directories of the vault layout and returns the ones it
@@ -947,7 +909,10 @@ func (c *Config) KindFromPath(path string) (string, bool) {
 	}
 	name := parts[1]
 	switch parts[0] {
-	case KindNote:
+	case KindNote, PageDirName, RecordDirName:
+		if (parts[0] != KindNote) != c.SplitDocuments {
+			return "", false
+		}
 		stem := strings.TrimSuffix(name, c.PrimaryExt())
 		if filepath.Ext(name) == c.PrimaryExt() && isNumericID(stem) {
 			return KindNote, true
@@ -980,11 +945,6 @@ func (c *Config) TrackDir() string {
 	return filepath.Join(c.VaultDir, ".track")
 }
 
-// RequestsDir returns the preserved history of the retired agent request gateway.
-func (c *Config) RequestsDir() string {
-	return filepath.Join(c.TrackDir(), "requests")
-}
-
 // MetadataDir returns the directory for versioned per-note metadata sidecars.
 func (c *Config) MetadataDir() string {
 	return filepath.Join(c.TrackDir(), "notes")
@@ -993,13 +953,6 @@ func (c *Config) MetadataDir() string {
 // MetadataPath returns the sidecar metadata path for a note id.
 func (c *Config) MetadataPath(id int64) string {
 	return filepath.Join(c.MetadataDir(), strconv.FormatInt(id, 10)+".yaml")
-}
-
-// GenDir returns the generation snapshot store (<vault>/.track/gen). It lives under .track so note
-// scanning never indexes it, and generations never snapshot it; it stays inside the vault so cloud
-// sync carries undo history to every device.
-func (c *Config) GenDir() string {
-	return filepath.Join(c.TrackDir(), "gen")
 }
 
 // TrashDir returns where `track rm` moves soft-deleted note files and their sidecars.

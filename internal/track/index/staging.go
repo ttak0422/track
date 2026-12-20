@@ -67,7 +67,7 @@ func (ix *Indexer) Stage(ctx context.Context, progress func(*note.Note)) (*Snaps
 	}
 	var paths []string
 	seen := map[int64]bool{}
-	for _, root := range []string{ix.cfg.NoteDir(), ix.cfg.JournalDir()} {
+	for _, root := range ix.cfg.ContentDirs() {
 		if info, err := vaultfile.StatContext(ctx, root); err == nil && !info.IsDir() {
 			return nil, fmt.Errorf("vault content root is not a directory: %s", root)
 		}
@@ -83,6 +83,9 @@ func (ix *Indexer) Stage(ctx context.Context, progress func(*note.Note)) (*Snaps
 				path := filepath.Join(root, entry.Name())
 				paths = append(paths, path)
 				if id, err := note.IDFromPath(path); err == nil {
+					if ix.cfg.SplitDocuments && seen[id] {
+						return nil, fmt.Errorf("duplicate document ID %d at %s", id, path)
+					}
 					seen[id] = true
 				}
 			}
@@ -180,7 +183,7 @@ func (ix *Indexer) Stage(ctx context.Context, progress func(*note.Note)) (*Snaps
 		if initialized && existing[id] != item.n.Mtime && item.n.Kind != config.KindJournal && item.n.Snapshot.Found {
 			snap.Activity[id] = item.n.Mtime
 		}
-		size := len(item.n.Body) + len(item.n.Snapshot.Metadata) + len(item.n.Tasks)*512
+		size := len(item.n.Body) + len(item.n.Snapshot.Metadata)
 		if stagedBytes+size > 64<<20 || len(snap.Notes) >= 10000 {
 			snap.State.Add(store.ReadIssue{Path: ix.cfg.VaultDir, Reason: "staging budget reached; remaining files unverified", Cached: len(existing) > 0})
 			stopScan()
@@ -230,12 +233,16 @@ func (ix *Indexer) Publish(snap *Snapshot) error {
 				return err
 			}
 		}
-		dict, err := New(ix.cfg, tx).keywordDict()
+		indexed := New(ix.cfg, tx)
+		dict, err := indexed.keywordDict()
 		if err != nil {
 			return err
 		}
 		for _, n := range snap.Notes {
-			targets, external := ix.resolveLinks(n.Body, dict)
+			targets, external, err := indexed.resolveLinks(n, dict)
+			if err != nil {
+				return err
+			}
 			if err := tx.ReplaceLinks(n.ID, targets); err != nil {
 				return err
 			}
@@ -318,7 +325,7 @@ func (ix *Indexer) finalize(ctx context.Context, snap *Snapshot, applyActivity b
 					continue
 				}
 				n.Meta = updated
-				n.MetaMtime = info.ModTime().Unix()
+				n.SetMetadataInfo(ix.cfg.MetadataPath(n.ID), info)
 			}
 		}
 		verified = append(verified, n)

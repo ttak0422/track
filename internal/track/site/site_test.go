@@ -591,9 +591,7 @@ func TestBuildPublishesActivityDays(t *testing.T) {
 	}
 }
 
-// TestBuildPublishesFlags pins the note-flags half of the static export: flags are author metadata
-// (unlike the reading milestones, which stay per-visitor and are deliberately stripped), so a flagged
-// note's stamp and badges must draw on the published site. The note JSON carries them through
+// Author-assigned flags must appear on notes and in listings. The note JSON carries them through
 // jsonSearchResult (embedded by jsonNoteDetail), notes.json carries them on the listing, and every
 // reference — backlinks, trail, children, resolve — carries them through jsonRef.
 func TestBuildPublishesFlags(t *testing.T) {
@@ -992,7 +990,6 @@ func TestBuildWritesSitemapForPublishedPages(t *testing.T) {
 		base + "/calendar/":                     "",
 		base + "/day/2026-07-01/":               "",
 		base + "/day/2026-07-02/":               "",
-		base + "/day/2026-07-08/":               "",
 		base + "/tags/docs/":                    "",
 		base + "/tags/docs/guide/":              "",
 	}
@@ -1008,7 +1005,7 @@ func TestBuildWritesSitemapForPublishedPages(t *testing.T) {
 			t.Errorf("sitemap %s lastmod = %q, want %q", loc, got[loc], lastmod)
 		}
 	}
-	for _, forbidden := range []string{"/tasks/", "/assets/", "/data/", ".bin"} {
+	for _, forbidden := range []string{"/tasks/", "/day/2026-07-08/", "/assets/", "/data/", ".bin"} {
 		if strings.Contains(string(raw), forbidden) {
 			t.Errorf("sitemap must not list %q: %s", forbidden, raw)
 		}
@@ -1417,5 +1414,41 @@ func TestPublishedGraphIgnoresPrivateLinks(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, after) || generation != afterGeneration {
 		t.Fatal("private-only links changed published data or generation")
+	}
+}
+
+func TestStandaloneHTML(t *testing.T) {
+	cfg, s := vaultStore(t)
+	writeVaultNote(t, cfg, 100, "Home", "# Home\n\nSee [[Child#Example|next]]\n\n![image](../assets/photo.png)\n\n<script>alert(1)</script>\n")
+	writeVaultNote(t, cfg, 200, "Child", "## Example\n\n[[Home]]\n")
+	if err := os.MkdirAll(cfg.AssetsDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.AssetsDir(), "photo.png"), []byte("photo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := index.New(cfg, s).Full(); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	result, err := Build(cfg, s, Options{Root: 100, IDs: []int64{200}}, "", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Assets) != 1 || fileExists(filepath.Join(out, "data")) {
+		t.Fatalf("unexpected output: %+v", result)
+	}
+	for _, prefix := range []string{"", "../../"} {
+		file := filepath.Join(out, "index.html")
+		if prefix != "" {
+			file = filepath.Join(out, "notes", PublishID(100), "index.html")
+		}
+		data, err := os.ReadFile(file)
+		page := string(data)
+		if err != nil || strings.Contains(page, "<script") || strings.Contains(page, "photo.png") ||
+			!strings.Contains(page, `href="`+prefix+"notes/"+PublishID(200)+`/index.html#example">next</a>`) ||
+			!strings.Contains(page, `src="`+prefix+"assets/") {
+			t.Fatalf("bad HTML %s %v", data, err)
+		}
 	}
 }

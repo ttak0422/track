@@ -24,6 +24,8 @@ export interface FloatingWin {
   initialCollapsed: boolean;
   // Pinned windows persist across navigation; unpinned ones are dropped when the route changes.
   pinned: boolean;
+  // A kept window can yield the page without losing its live geometry or reading position.
+  parked?: boolean;
   // A transient window belongs to the pointer that opened it: it closes once the pointer has left
   // both its opener and the window itself. Note-link previews settle on drag/resize; graph previews
   // stay transient until explicitly pinned.
@@ -53,6 +55,7 @@ interface FloatingApi {
   ) => string;
   setPinned: (id: string, pinned: boolean) => void;
   remove: (id: string) => void;
+  moveAside: () => void;
   bringToFront: (id: string) => void;
   // Swap one window's content in place — the popup↔page trade: the note the window showed becomes the
   // page and the page's note takes its place, so the window keeps the id, bounds, and stack slot the
@@ -127,6 +130,8 @@ export function FloatingProvider({ children }: { children: ReactNode }) {
       const key = contentKey(content);
       const existing = windowsRef.current.find((w) => contentKey(w.content) === key);
       if (existing) {
+        // Passing over a link should not pull a window back across the page.
+        if (existing.parked && options.transient) return existing.id;
         bringPreviewToFront(existing.id);
         clearCloseTimer(existing.id);
         setWindows((current) =>
@@ -134,6 +139,7 @@ export function FloatingProvider({ children }: { children: ReactNode }) {
             w.id === existing.id
               ? {
                   ...w,
+                  parked: false,
                   pinned: w.pinned || options.pinned === true,
                   // Anything opened as a keeper settles the window; a fresh hover leaves a settled
                   // one settled, and re-places one that is still transient.
@@ -202,7 +208,7 @@ export function FloatingProvider({ children }: { children: ReactNode }) {
         setWindows((current) =>
           current.map((w) =>
             w.id === existing.id
-              ? { ...w, pinned: w.pinned || options.pinned === true, transient: false, origin: undefined }
+              ? { ...w, parked: false, pinned: w.pinned || options.pinned === true, transient: false, origin: undefined }
               : w,
           ),
         );
@@ -217,6 +223,7 @@ export function FloatingProvider({ children }: { children: ReactNode }) {
             ? {
                 ...w,
                 content,
+                parked: false,
                 pinned: w.pinned || options.pinned === true,
                 transient: false,
                 origin: undefined,
@@ -229,7 +236,17 @@ export function FloatingProvider({ children }: { children: ReactNode }) {
     [clearCloseTimer, drop],
   );
 
+  const moveAside = useCallback(() => {
+    setWindows((current) => {
+      if (!current.some((w) => !w.transient && !w.parked)) return current;
+      return current.map((w) => w.transient || w.parked ? w : { ...w, parked: true });
+    });
+  }, []);
+
   const bringToFront = useCallback<FloatingApi["bringToFront"]>((id) => {
+    if (windowsRef.current.some((w) => w.id === id && w.parked)) {
+      setWindows((current) => current.map((w) => w.id === id ? { ...w, parked: false } : w));
+    }
     bringPreviewToFront(id);
   }, []);
 
@@ -261,8 +278,8 @@ export function FloatingProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo<FloatingApi>(
-    () => ({ windows, open, setPinned, remove, replace, bringToFront, hold, scheduleClose, settle }),
-    [windows, open, setPinned, remove, replace, bringToFront, hold, scheduleClose, settle],
+    () => ({ windows, open, setPinned, remove, replace, moveAside, bringToFront, hold, scheduleClose, settle }),
+    [windows, open, setPinned, remove, replace, moveAside, bringToFront, hold, scheduleClose, settle],
   );
 
   return <FloatingContext.Provider value={api}>{children}</FloatingContext.Provider>;

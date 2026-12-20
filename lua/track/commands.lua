@@ -103,6 +103,18 @@ function M.setup()
       return require("track.backup").complete(lead, line, cursor)
    end, desc = "Back up saved vault files asynchronously to a checked .tar.gz archive" })
 
+   register("web", function(opts)
+      require("track.web").open(opts.fargs)
+   end, { nargs = "*", desc = "Open the read-only local Web reader" })
+
+   register("webSplit", function(opts)
+      require("track.web").open(opts.fargs, true)
+   end, { nargs = "*", desc = "Open or refresh the read-only Web reader in a Nagi split" })
+
+   register("webStop", function()
+      require("track.web").stop()
+   end, { desc = "Stop the Web reader started by this editor" })
+
    register("dump", function()
       util.open_scratch("track://dump", "json", client.run({ "dump" }))
    end, { desc = "Open a diagnostic dump of track state" })
@@ -120,6 +132,22 @@ function M.setup()
          create.prompt()
       end
    end, { nargs = "*", range = true, desc = "Open or create a track note by title (selection, args, or prompt); existing titles are reused" })
+
+   register("extract", function(opts)
+      require("track.create").extract(opts)
+   end, { nargs = "*", range = true, desc = "Create a page from the selection and replace it with a link (--copy keeps the selection)" })
+
+   register("paste_image", function()
+      require("track.image").paste()
+   end, { desc = "Import a clipboard image into this vault and insert a Markdown image" })
+
+   register("rename", function()
+      require("track.rename").at_cursor()
+   end, { desc = "Rename this note or the local note linked under the cursor" })
+
+   register("new", function(opts)
+      require("track.create").distinct(table.concat(opts.fargs, " "))
+   end, { nargs = "*", desc = "Create a distinct note, choosing another title when one is taken" })
 
    register("template", function(opts)
       require("track.template").open(table.concat(opts.fargs, " "))
@@ -194,45 +222,21 @@ function M.setup()
       require("track.links").show()
    end, { desc = "Show links from the current note" })
 
-   register("timeline", function(opts)
-      require("track.timeline_view").open(opts.fargs[1])
-   end, { nargs = "?", desc = "Open an agent timeline project or choose one" })
-
    register("graph", function()
       require("track.graph").show()
    end, { desc = "Show a local note graph around the current note" })
 
-   register("web", function(opts)
-      require("track.web").open(opts.fargs)
-   end, { nargs = "*", desc = "Start the local web workspace and open it in a browser" })
-
-   register("webStop", function(opts)
-      require("track.web").stop(opts.fargs)
-   end, { nargs = "*", desc = "Stop the local web workspace using its CLI PID record" })
-
-   register("markdown", function()
-      require("track.web").markdown()
-   end, { desc = "Read the saved current Markdown file in Track without importing it" })
-
-   register("babel_exec", function()
-      require("track.babel").exec()
-   end, { desc = "Run the source block under the cursor and show its result" })
-
-   register("babel_restore", function()
-      require("track.babel").restore()
-   end, { desc = "Restore stored source block results in the buffer" })
-
-   register("babel_clear", function()
-      require("track.babel").clear()
-   end, { desc = "Clear rendered babel results in the buffer" })
-
+   register("comment", function(opts)
+      local passages = require("track.passages")
+      local buf = vim.api.nvim_get_current_buf()
+      if opts.args == "retry" then passages.retry(buf)
+      elseif opts.args == "reattach" then passages.list(buf, true)
+      elseif opts.range > 0 then passages.add(buf)
+      else passages.list(buf) end
+   end, { range = true, nargs = "?", desc = "Comment on selected text or open threads" })
    register("include_toggle", function()
       require("track.include").toggle()
    end, { desc = "Expand or truncate the ![[...]] include under the cursor" })
-
-   register("task_cycle", function()
-      require("track.tasks").cycle()
-   end, { desc = "Cycle the task on the cursor line to the next state (wraps)" })
 
    register("today", function()
       require("track.journal").open(0)
@@ -249,6 +253,10 @@ function M.setup()
    register("journal", function(opts)
       require("track.journal").open(tonumber(opts.args) or 0)
    end, { nargs = "?", desc = "Open the journal note at a day offset (default 0)" })
+
+   register("journals", function(opts)
+      require("track.journal").pick(opts.fargs)
+   end, { nargs = "*", desc = "Pick an existing daily journal, optionally within an inclusive date range" })
 
    -- No command creates a vault root implicitly any more, so the editor needs a way to say "yes, here".
    -- It reports the path it initialized: if the configured vault_dir holds a typo, seeing the wrong

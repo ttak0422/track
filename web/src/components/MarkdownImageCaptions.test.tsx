@@ -31,7 +31,7 @@ describe("Markdown image captions", () => {
   it("renders nonempty titles as text while preserving alt, source, and lazy decoding", () => {
     const { container, getByAltText } = render(reader());
     const image = getByAltText("A red square");
-    expect(image).toHaveAttribute("src", "/api/asset?kind=note&name=red.png");
+    expect(image).toHaveAttribute("src", "/assets/red.png");
     expect(image).toHaveAttribute("loading", "lazy");
     expect(image).toHaveAttribute("decoding", "async");
     expect(image.nextElementSibling).toHaveTextContent(caption);

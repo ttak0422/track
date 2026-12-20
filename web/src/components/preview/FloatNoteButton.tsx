@@ -6,8 +6,6 @@ import { useFloating } from "./floatingStore";
 
 interface FloatNoteButtonProps {
   noteID: NoteID;
-  // The caller's own control class: the button belongs to whatever chrome it stands in (a tab, a
-  // search result), and only its behaviour is shared.
   className: string;
   // What this button floats, spelled out — a column of them all reading "Float this note" tells a
   // screen reader nothing about which row it is on.
@@ -23,7 +21,7 @@ export function FloatNoteButton({ noteID, className, label }: FloatNoteButtonPro
   // A note that already has a window is already on screen, so there is nothing here to offer: open()
   // would only raise the window standing in front of the reader anyway.
   const floated = floating.windows.some(
-    (win) => win.content.kind === "note" && win.content.noteID === noteID,
+    (win) => !win.parked && win.content.kind === "note" && win.content.noteID === noteID,
   );
 
   function float() {

@@ -6,21 +6,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App, clientAppRouter, hydratePrerenderedState } from "./App";
 import { reloadOnce, setStalePageHandler } from "./runtime";
-import { applyDesignPreview, parseDesignPreview } from "./dev/preview";
+
 
 const root = document.getElementById("root");
 
 if (!root) {
   throw new Error("missing #root");
-}
-
-// Dev-only (dead code in both builds): ?theme=…&variant=… selects a design-candidate preview
-// (ADR 0068) before first render, so design-shots screenshots address combinations as plain URLs.
-// The candidate token blocks ship in their own dev-only import — on /gallery the playground also
-// loads them, but any other dev URL needs them injected here for the variant to render.
-if (import.meta.env.DEV) {
-  applyDesignPreview(parseDesignPreview(window.location.search));
-  void import("./dev/candidates.css");
 }
 
 setStalePageHandler(reloadOnce);

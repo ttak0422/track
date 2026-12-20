@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/ttak0422/track/internal/track/config"
-	"github.com/ttak0422/track/internal/track/gen"
 	"github.com/ttak0422/track/internal/track/note"
 )
 
@@ -28,7 +27,7 @@ func evidenceNote(t *testing.T, cfg *config.Config, id int64, body string) {
 }
 
 func TestSourceAndDerivedVersions(t *testing.T) {
-	cfg := &config.Config{VaultDir: t.TempDir(), Extensions: []string{".md"}, GenKeep: 1}
+	cfg := &config.Config{VaultDir: t.TempDir(), Extensions: []string{".md"}}
 	evidenceNote(t, cfg, 100, "## Findings\nOriginal evidence\n")
 	original := filepath.Join(t.TempDir(), "original.pdf")
 	if err := os.WriteFile(original, []byte("PDF bytes\x00"), 0644); err != nil {
@@ -90,18 +89,6 @@ func TestSourceAndDerivedVersions(t *testing.T) {
 	_, created, err = Save(cfg, 200, derivedOpts)
 	if err != nil || created {
 		t.Fatalf("regeneration retry: %v %v", created, err)
-	}
-	// Vault generations, including pruning, cannot rewrite saved source versions.
-	g := gen.New(cfg)
-	if _, err := g.Increment(""); err != nil {
-		t.Fatal(err)
-	}
-	evidenceNote(t, cfg, 100, "latest working body")
-	if _, err := g.Increment(""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Read(cfg, first.Reference); err != nil {
-		t.Fatal(err)
 	}
 	records, err := List(cfg, 200)
 	if err != nil || len(records) != 3 {

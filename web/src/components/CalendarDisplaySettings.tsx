@@ -23,7 +23,7 @@ export function CalendarDisplaySettings() {
       <label>Display time zone<input value={timeZone} placeholder="Device time zone" maxLength={128} onChange={(event) => setTimeZone(event.target.value)} /></label>
       <div className="calendar-nav"><button type="submit">Apply display</button><button type="button" onClick={() => apply({ weekStartsOn: 0, timeZone: "" })}>Use defaults</button></div>
     </form>
-    <p className="muted">Blank uses the device time zone. Saved for this browser and server address across vaults; event dates and authored time zones stay unchanged.</p>
+    <p className="muted">Blank uses the device time zone. This browser shares the display settings across vaults on this server. Activity dates stay as written.</p>
     {error || warning ? <p className="error" role="alert">{error || warning}</p> : null}
     {notice ? <p role="status">{notice}</p> : null}
   </details>;

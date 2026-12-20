@@ -17,7 +17,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/ttak0422/track/internal/track/notedata"
-	"github.com/ttak0422/track/internal/track/task"
 	"gopkg.in/yaml.v3"
 )
 
@@ -52,6 +51,17 @@ func infoOf(i os.FileInfo) fileInfo {
 	return v
 }
 
+// Version describes the file seen during a read or a later stat. A sync
+// client may preserve the modification time when replacing a file. Keep
+// the identity of the file and its directory (e.g. page vs record) too.
+func Version(path string, info os.FileInfo) string {
+	v, ok := info.(fileInfo)
+	if !ok {
+		v = infoOf(info)
+	}
+	return fmt.Sprintf("%s:%x:%x:%x:%x", filepath.Base(filepath.Dir(path)), v.Modified, v.Bytes, v.Device, v.Inode)
+}
+
 type dirEntry struct{ fileInfo }
 
 func (d dirEntry) Type() os.FileMode          { return d.Mode().Type() }
@@ -62,7 +72,6 @@ type NoteRead struct {
 	Metadata           []byte
 	Found, Legacy      bool
 	BodyInfo, MetaInfo fileInfo
-	Tasks              []task.Task
 }
 type response struct {
 	Data               []byte
@@ -311,7 +320,7 @@ func parseNote(r request) (*NoteRead, error) {
 		}
 	}
 
-	return &NoteRead{Body: body, Metadata: data, Found: found, Legacy: hasLegacy, BodyInfo: bodyInfo, MetaInfo: metaInfo, Tasks: task.Parse(body)}, nil
+	return &NoteRead{Body: body, Metadata: data, Found: found, Legacy: hasLegacy, BodyInfo: bodyInfo, MetaInfo: metaInfo}, nil
 }
 
 type childProcess struct {

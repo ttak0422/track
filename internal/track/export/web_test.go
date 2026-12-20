@@ -49,8 +49,7 @@ func TestWebRendererKeepsCodeBlock(t *testing.T) {
 }
 
 func TestWebRendererKeepsFenceHeaderArguments(t *testing.T) {
-	// Header arguments carry rendering options resolved after sanitization (e.g. a track-query
-	// fence's :layout), so the web renderer must round-trip the full info string.
+	// A legacy query fence is ordinary code, including its info string.
 	got := renderWeb(t, "```track-query :layout board :by state\nTABLE title, state\n```\n")
 	want := "```track-query :layout board :by state\nTABLE title, state\n```\n"
 	if got != want {

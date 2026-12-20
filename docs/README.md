@@ -13,12 +13,12 @@ The user-facing documentation is not here: it is the track vault under `help/`, 
 - `spec/storage.md`: vault layout, sidecar metadata, and SQLite cache shape.
 - `spec/links.md`: `[[...]]` link syntax, keyword resolution, and link graph behavior.
 - `spec/templates.md`: template file format, substitutions, and creation flows.
-- `spec/babel.md`: Markdown-first Org Babel compatibility and support matrix.
+- [Backup](spec/backup.md) covers recovery copies of canonical vault files.
+- [ADR 0089](adr/0089-focus-track-on-notes.md) records the v1 feature changes.
 - `spec/export.md`: single-note Markdown export rendering and options.
-- `spec/web.md`: local web workspace HTTP API, save conflict detection, graph scopes, and theme/palette config.
-- `spec/design.md`: the reference for styling web UI; pick a control variant from here rather than inventing one.
+- [ADR 0088](adr/0088-markdown-in-neovim.md) describes the move to ordinary Markdown in Neovim.
 - `spec/visualization.md`: Canonical Data Model, View Spec, and chart rendering.
-- `spec/fetch.md`: the contract `track-fetch-*` tools target to bring outside data into the Canonical Data Model.
+- [Track Lab fetch tools](https://github.com/ttak0422/track-lab) convert external data into the Canonical Data Model.
 
 ## Agent guides
 

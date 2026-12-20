@@ -2,7 +2,6 @@ package cli
 
 import (
 	"flag"
-	"slices"
 	"strings"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/search"
 	"github.com/ttak0422/track/internal/track/store"
-	"github.com/ttak0422/track/internal/track/task"
 	"github.com/ttak0422/track/internal/track/vaultref"
 )
 
@@ -85,59 +83,132 @@ func cmdResolve(args []string) int {
 	return emitRead(s, map[string]any{"found": true, "note_id": ref.NoteID, "path": cfg.PathForKind(ref.FileKind, ref.NoteID)})
 }
 
+type searchRequest struct {
+	query       string
+	limit       int
+	scope       store.SearchScope
+	cached      bool
+	refreshOnly bool
+}
+
+func (r searchRequest) response(page search.Page, active string, pending bool) map[string]any {
+	if r.refreshOnly {
+		out := map[string]any{"refreshed": true}
+		if active != "" {
+			out["active_vault"] = active
+		}
+		return out
+	}
+	if page.Results == nil {
+		page.Results = []store.SearchResult{}
+	}
+	out := map[string]any{"results": page.Results}
+	if page.Truncated {
+		out["truncated"] = true
+	}
+	if r.cached {
+		out["cached"] = true
+	}
+	if pending {
+		out["cache_pending"] = true
+	}
+	return out
+}
+
+func (r searchRequest) config(path string) (*config.Config, error) {
+	if r.cached {
+		return config.LoadForCachedSearch(path)
+	}
+	if path == "" {
+		return config.Load()
+	}
+	return config.LoadAt(path)
+}
+
+func (r searchRequest) open(cfg *config.Config) (*store.Store, error) {
+	if err := requireVaultDir(cfg); err != nil {
+		return nil, err
+	}
+	if r.cached {
+		return store.OpenSearchSnapshot(cfg.DBPath, cfg.LinkFormat)
+	}
+	s, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return nil, err
+	}
+	ix := index.New(cfg, s)
+	// A bounded cold start can publish a partial index. Let the usual freshness
+	// check reconcile newly discovered files before the first search.
+	if _, err = ix.EnsureInitialized(); err == nil {
+		_, err = ix.RefreshIfStale()
+	}
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
 func cmdSearch(args []string) int {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	query := fs.String("query", "", "search query: space-separated terms are ANDed, an uppercase OR splits\nalternatives ('a b OR c' is (a AND b) OR c), and a lowercase and/or is an\nordinary term. There is no negation, no quoted phrase and no field: prefix.\nMatching is case-insensitive substring, so a short term over-matches -\nlengthen it rather than quoting. '#tag' filters tags (hierarchically: #a\nmatches a/b, never ab) on the title path only")
-	limit := fs.Int("limit", 50, "max results, shared by the title and body groups under --scope all: a query\nmatching this many titles leaves no room for full-text hits")
+	limit := fs.Int("limit", search.DefaultLimit, "max results, shared by title, body and path hits under --scope all.\nIf more matches exist, the response includes truncated=true.\nRaise --limit or narrow --scope to see more results.")
 	scope := fs.String("scope", string(store.SearchAll), "search scope: all, title, body, path. 'all' is the title hits, ranked, then the\nbody hits, ranked separately - one list, two scales - and last the note whose\nfile the query names, if it named one. 'path' asks only that: a whole note id,\nwith or without a directory and a .md suffix. A '#tag' term is a tag filter only\non the title path; under 'body' it is hunted as literal body text, and tags live\nin sidecars, so it matches nothing")
+	cached := fs.Bool("cached", false, "query the last published index without refreshing it (interactive searches only)")
+	refreshOnly := fs.Bool("refresh-only", false, "check for external changes and publish the index without running a query")
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
 	}
-	if *query == "" {
+	if *refreshOnly && (*cached || *query != "") {
+		return fail("--refresh-only cannot be combined with --query or --cached")
+	}
+	if !*refreshOnly && *query == "" {
 		return fail("--query is required")
 	}
-
-	// With a vault registry (and no --vault selection), search crosses the active and every
-	// registered vault: one federated connection, results labeled with their vault.
-	targets, cross, err := crossVaultTargets()
+	req := searchRequest{query: *query, limit: *limit, scope: store.SearchScope(*scope), cached: *cached, refreshOnly: *refreshOnly}
+	switch req.scope {
+	case store.SearchTitle, store.SearchBody, store.SearchPath, store.SearchAll:
+	default:
+		return fail("search: unknown search scope %q", *scope)
+	}
+	vaults, err := config.Vaults()
 	if err != nil {
 		return fail("%v", err)
 	}
-	if cross {
-		out, err := federatedSearchResults(targets, *query, *limit, store.SearchScope(*scope))
+	cfg, err := req.config("")
+	if err != nil {
+		return fail("%v", err)
+	}
+	active := activeVaultName(cfg, vaults)
+	if selectedVault == "" && len(vaults) > 0 {
+		out, err := req.federated(registryTargets(cfg, vaults), cfg, active)
 		if err != nil {
 			return fail("search: %v", err)
 		}
 		return emit(out)
 	}
-
-	cfg, s, err := open()
+	s, err := req.open(cfg)
 	if err != nil {
-		return fail("%v", err)
+		return fail("open search index: %v", err)
+	}
+	if s == nil {
+		return emit(req.response(search.Page{}, active, true))
 	}
 	defer s.Close()
-
-	// Self-heal before reading: the index is a cache keyed by (cache_dir, vault), so another editor's
-	// CLI, the web server, or an external/cloud sync may have changed notes this process never indexed.
-	// A cheap mtime scan reconciles those before search, so results match the files on disk.
-	if _, err := index.New(cfg, s).RefreshIfStale(); err != nil {
-		return fail("refresh index: %v", err)
+	var page search.Page
+	if !req.refreshOnly {
+		page, err = search.Scoped(cfg, s, req.query, req.limit, req.scope)
+		if err != nil {
+			return fail("search: %v", err)
+		}
 	}
-
-	results, err := search.Scoped(cfg, s, *query, *limit, store.SearchScope(*scope))
-	if err != nil {
-		return fail("search: %v", err)
-	}
-	if results == nil {
-		results = []store.SearchResult{}
-	}
-	return emitRead(s, map[string]any{"results": results})
+	return emitRead(s, req.response(page, active, false))
 }
 
 // cmdNotes lists indexed notes as JSON, most recently updated first — the CLI counterpart of the web
 // workspace's note listing. --untagged narrows it to notes that carry no tags, so a curation pass (human
 // or agent) can pull exactly the notes that still need tagging and add them with `track append --tag`.
-// Journals are date-titled aggregation hubs with their own surfaces (agenda/journal) and are expected to
+// Journals are date-titled aggregation hubs with their own surfaces (journal) and are expected to
 // be untagged, so they are omitted from this note-curation listing.
 func cmdNotes(args []string) int {
 	fs := flag.NewFlagSet("notes", flag.ContinueOnError)
@@ -268,7 +339,7 @@ as well, so the parent gains a backlink and track rename rewrites it. The title 
 case included; a near miss is stored happily and produces no parent and no error. Several parents
 are legal but the trail follows the first.
 
-Unlike search/notes/query/agenda/tasks, nav does not self-heal a stale index, so an "up" written by
+Unlike search/notes, nav does not self-heal a stale index, so an "up" written by
 an editor rather than by track shows up only after the next reindex.
 `
 
@@ -320,19 +391,17 @@ func cmdNav(args []string) int {
 	return emitRead(s, map[string]any{"trail": trail, "children": children})
 }
 
-// cmdAgenda serves two views of one day, selected by --mode. The default activity view lists the notes
-// active (created or updated) on the day, derived from the activity days recorded in each note's
-// sidecar; it powers "what did I work on that day" lookups from a day's journal and, later, a
-// calendar. The planning view (--mode planning) lists the open dated tasks a working session on the
-// day should pick up — overdue, scheduled that day, or due soon — in urgency order.
 func cmdAgenda(args []string) int {
 	fs := flag.NewFlagSet("agenda", flag.ContinueOnError)
 	date := fs.String("date", "", "calendar day (default: today)")
-	mode := fs.String("mode", "activity", "view mode: activity (notes created or updated on the day) or\nplanning (open tasks to work, by urgency)")
+	mode := fs.String("mode", "activity", "list notes created or updated on the day")
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
 	}
 
+	if *mode != "activity" {
+		return fail("agenda supports only --mode activity")
+	}
 	cfg, s, err := open()
 	if err != nil {
 		return fail("%v", err)
@@ -350,18 +419,6 @@ func cmdAgenda(args []string) int {
 		day = time.Now().Format(cfg.DateFormat)
 	}
 
-	switch *mode {
-	case "activity":
-		return cmdAgendaActivity(cfg, s, day)
-	case "planning":
-		return cmdAgendaPlanning(cfg, s, day)
-	default:
-		return fail("agenda --mode must be activity or planning, got %q", *mode)
-	}
-}
-
-// cmdAgendaActivity is the default agenda view: notes created or updated on the day.
-func cmdAgendaActivity(cfg *config.Config, s *store.Store, day string) int {
 	notes, err := s.NotesOnDay(day)
 	if err != nil {
 		return fail("agenda: %v", err)
@@ -375,42 +432,10 @@ func cmdAgendaActivity(cfg *config.Config, s *store.Store, day string) int {
 	return emitRead(s, map[string]any{"date": day, "notes": notes})
 }
 
-// cmdAgendaPlanning is the planning view of `track agenda`: it cross-sections the open dated tasks —
-// overdue deadlines, tasks scheduled on the day itself, and deadlines due within the planning horizon
-// — and returns them in urgency order (nearest date first, then priority [#A] > [#B] > [#C] > none).
-// It reuses the same indexed tasks table and open/done logic as `track tasks` and the web board's
-// /api/tasks?open=1, so one parser, one index, and one ordering story feed every surface.
-func cmdAgendaPlanning(cfg *config.Config, s *store.Store, day string) int {
-	if _, err := time.Parse("2006-01-02", day); err != nil {
-		return fail("agenda --mode planning: --date must be YYYY-MM-DD, got %q", day)
-	}
-	rows, err := s.Tasks(store.TaskFilter{Dated: true, Open: true})
-	if err != nil {
-		return fail("agenda --mode planning: %v", err)
-	}
-	sel := rows[:0]
-	for _, r := range rows {
-		if task.OnPlanningAgenda(r.Task, day, task.PlanningHorizonDays) {
-			sel = append(sel, r)
-		}
-	}
-	if sel == nil {
-		sel = []store.TaskRow{}
-	}
-	slices.SortStableFunc(sel, func(a, b store.TaskRow) int {
-		return task.CompareUrgency(a.Task, b.Task)
-	})
-	for i := range sel {
-		sel[i].Path = cfg.PathForKind(sel[i].FileKind, sel[i].NoteID)
-	}
-	return emitRead(s, map[string]any{"date": day, "mode": "planning", "tasks": sel})
-}
-
 func cmdGraph(args []string) int {
 	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
 	id := fs.Int64("id", 0, "note id")
 	path := fs.String("path", "", "note path (alternative to --id)")
-	orphans := fs.Bool("orphans", false, "report notes with no inbound links and notes with a missing parent scope (ignores --id/--path)")
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
 	}
@@ -420,21 +445,6 @@ func cmdGraph(args []string) int {
 		return fail("%v", err)
 	}
 	defer s.Close()
-
-	if *orphans {
-		// Self-heal so orphan status reflects links/titles as they are on disk, not a stale index.
-		if _, err := index.New(cfg, s).RefreshIfStale(); err != nil {
-			return fail("refresh index: %v", err)
-		}
-		report, err := s.Orphans()
-		if err != nil {
-			return fail("graph orphans: %v", err)
-		}
-		for i := range report.Orphans {
-			report.Orphans[i].Path = cfg.PathForKind(report.Orphans[i].FileKind, report.Orphans[i].NoteID)
-		}
-		return emit(report)
-	}
 
 	noteID := *id
 	if noteID == 0 {

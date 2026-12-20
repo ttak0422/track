@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,10 +59,13 @@ func (ix *Indexer) FullStrict() (Report, error) {
 // Any failed read/listing prevents all pruning and preserves the previous cache.
 func (ix *Indexer) ReconcileMissing() (Report, error) { return ix.full(true, nil) }
 
-func (ix *Indexer) full(prune bool, activity map[int64]int64) (Report, error) {
+func (ix *Indexer) full(prune bool, activity map[int64]bool) (Report, error) {
 	var rep Report
 	// An invalid content root is a vault-wide failure, not one unreadable item.
 	roots := []string{ix.cfg.VaultDir, ix.cfg.NoteDir()}
+	if ix.cfg.SplitDocuments {
+		roots = append(roots, ix.cfg.RecordDir())
+	}
 	if !ix.cfg.JournalOff {
 		roots = append(roots, ix.cfg.JournalDir())
 	}
@@ -105,6 +109,9 @@ func (ix *Indexer) full(prune bool, activity map[int64]int64) (Report, error) {
 	for _, path := range paths {
 		id, idErr := note.IDFromPath(path)
 		if idErr == nil {
+			if ix.cfg.SplitDocuments && seen[id] {
+				return rep, fmt.Errorf("duplicate document ID %d at %s", id, path)
+			}
 			seen[id] = true
 		}
 		_, cached := existing[id]
@@ -143,7 +150,7 @@ func (ix *Indexer) full(prune bool, activity map[int64]int64) (Report, error) {
 		}
 		// Activity writes are made only after both body and metadata were read. A write
 		// failure stays fatal and never gets misclassified as an unavailable input.
-		if _, changed := activity[id]; changed && n.Kind != config.KindJournal {
+		if activity[id] && n.Kind != config.KindJournal {
 			if err := ix.recordActivity(map[int64]int64{id: n.Mtime}); err != nil {
 				return rep, err
 			}
@@ -226,7 +233,10 @@ func (ix *Indexer) full(prune bool, activity map[int64]int64) (Report, error) {
 			return err
 		}
 		for _, n := range notes {
-			targets, ext := indexed.resolveLinks(n.Body, dict)
+			targets, ext, err := indexed.resolveLinks(n, dict)
+			if err != nil {
+				return err
+			}
 			if err := tx.ReplaceLinks(n.ID, targets); err != nil {
 				return err
 			}
@@ -249,8 +259,8 @@ func (ix *Indexer) full(prune bool, activity map[int64]int64) (Report, error) {
 	return rep, nil
 }
 
-// RefreshIfStale keeps the existing API while publishing read status in the
-// store. A partial refresh retries on the next request, even if mtimes agree.
+// RefreshIfStale checks file versions without reading unchanged note bodies.
+// A partial refresh retries immediately on changes or after 30 seconds.
 func (ix *Indexer) RefreshIfStale() (bool, error) {
 	if initialized, err := ix.EnsureInitialized(); initialized || err != nil {
 		return initialized, err
@@ -264,52 +274,49 @@ func (ix *Indexer) RefreshIfStale() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	disk, journals, skipped, scanErr := ix.scanMtimes()
-	indexed, err := ix.store.NoteMtimes()
+	disk, skipped, scanErr := ix.scanVersions()
+	indexed, err := ix.store.NoteVersions()
 	if err != nil {
 		return false, err
 	}
-	metaIndexed, err := ix.store.NoteMetaMtimes()
-	if err != nil {
-		return false, err
-	}
-	// Retry unchanged failures at most once per 30 seconds. Healthy file changes
-	// still trigger an immediate refresh, while retained rows stay explicitly stale.
-	if previous.Partial && time.Now().UnixMilli()-previous.CheckedAt < 30000 && format == ix.cfg.LinkFormat && scanErr == nil {
-		compareDisk, compareIndex := cloneMtimes(disk), cloneMtimes(indexed)
-		compareMeta := ix.scanMetaMtimes(disk)
-		retryChangedFailure := false
-		for _, issue := range previous.Issues {
-			if issue.NoteID != 0 && (disk[issue.NoteID] != issue.BodyMtime || compareMeta[issue.NoteID] != issue.MetaMtime) {
-				retryChangedFailure = true
-				break
-			}
+	if format == ix.cfg.LinkFormat && scanErr == nil {
+		if !previous.Partial && !skipped && maps.Equal(disk, indexed) {
+			return false, nil
 		}
-		for _, issue := range previous.Issues {
-			if issue.NoteID != 0 {
-				delete(compareDisk, issue.NoteID)
-				delete(compareIndex, issue.NoteID)
-				delete(compareMeta, issue.NoteID)
-				delete(metaIndexed, issue.NoteID)
-			}
-		}
-		if !retryChangedFailure && sameMtimes(compareDisk, compareIndex) && sameMtimes(compareMeta, metaIndexed) {
+		if previous.Partial && time.Now().UnixMilli()-previous.CheckedAt < 30000 && unchangedPartial(disk, indexed, previous) {
 			return false, nil
 		}
 	}
-	if !previous.Partial && format == ix.cfg.LinkFormat && scanErr == nil && sameMtimes(disk, indexed) && sameMtimes(ix.scanMetaMtimes(disk), metaIndexed) && len(skipped) == 0 {
-		return false, nil
-	}
-	changed := map[int64]int64{}
-	for id, m := range disk {
-		if !journals[id] {
-			if im, ok := indexed[id]; !ok || im != m {
-				changed[id] = m
-			}
+	changed := map[int64]bool{}
+	for id, v := range disk {
+		if v.Body != indexed[id].Body {
+			changed[id] = true
 		}
 	}
 	_, err = ix.full(false, changed)
 	return err == nil, err
+}
+
+// For failed reads compare against the last observed files, since the index
+// may still contain an older good version or no row at all.
+func unchangedPartial(disk, indexed map[int64]note.FileVersions, previous store.ReadState) bool {
+	expected := maps.Clone(indexed)
+	for _, issue := range previous.Issues {
+		id := issue.NoteID
+		if id == 0 {
+			continue
+		}
+		got, exists := disk[id]
+		if got != issue.Versions {
+			return false
+		}
+		if exists {
+			expected[id] = got
+		} else {
+			delete(expected, id)
+		}
+	}
+	return maps.Equal(disk, expected)
 }
 
 // scanReadableFiles keeps a failed directory separate from the directories that
@@ -317,7 +324,7 @@ func (ix *Indexer) RefreshIfStale() (bool, error) {
 func (ix *Indexer) scanReadableFiles(expected map[string]bool) ([]string, []store.ReadIssue) {
 	var paths []string
 	var issues []store.ReadIssue
-	for _, root := range []string{ix.cfg.NoteDir(), ix.cfg.JournalDir()} {
+	for _, root := range ix.cfg.ContentDirs() {
 		entries, err := ix.readDir(root)
 		if err != nil {
 			if !os.IsNotExist(err) || expected[root] {
@@ -368,47 +375,38 @@ func (ix *Indexer) recordActivity(ids map[int64]int64) error {
 	return nil
 }
 
-// scanMetaMtimes maps note id -> sidecar mtime (0 when absent) for exactly the notes present on
-// disk, mirroring how ParseFile records Note.MetaMtime. Restricting to disk ids keeps orphan
-// sidecars out of the staleness comparison.
-func (ix *Indexer) scanMetaMtimes(disk map[int64]int64) map[int64]int64 {
-	out := make(map[int64]int64, len(disk))
-	for id := range disk {
-		out[id] = 0
-		if fi, err := vaultfile.Stat(ix.cfg.MetadataPath(id)); err == nil {
-			out[id] = fi.ModTime().Unix()
-		}
-	}
-	return out
-}
-
-// scanMtimes maps note id -> file mtime (Unix seconds) for every note/journal file, mirroring how
-// UpsertNote records mtime. Files whose basename is not a numeric note id are skipped, matching the ids
-// the indexer assigns; reading mtimes never parses a file.
-func (ix *Indexer) scanMtimes() (map[int64]int64, map[int64]bool, []*note.ParseError, error) {
-	out := map[int64]int64{}
-	journals := map[int64]bool{}
-	var skipped []*note.ParseError
+// Only inspect sidecars for documents on disk. Orphaned sidecars do not
+// represent additional documents.
+func (ix *Indexer) scanVersions() (map[int64]note.FileVersions, bool, error) {
 	paths, err := ix.scanFiles()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, false, err
 	}
+	out := make(map[int64]note.FileVersions, len(paths))
+	skipped := false
 	for _, path := range paths {
 		id, err := note.IDFromPath(path)
 		if err != nil {
-			skipped = append(skipped, &note.ParseError{Path: path, Err: fmt.Errorf("invalid note filename (expected a numeric id): %w", err)})
+			skipped = true
 			continue
+		}
+		if _, dup := out[id]; dup && ix.cfg.SplitDocuments {
+			return nil, false, fmt.Errorf("duplicate document ID %d at %s", id, path)
 		}
 		info, err := vaultfile.Stat(path)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, false, err
 		}
-		out[id] = info.ModTime().Unix()
-		if filepath.Dir(path) == ix.cfg.JournalDir() {
-			journals[id] = true
+		v := note.FileVersions{Body: vaultfile.Version(path, info)}
+		metaPath := ix.cfg.MetadataPath(id)
+		if fi, err := vaultfile.Stat(metaPath); err == nil {
+			v.Metadata = vaultfile.Version(metaPath, fi)
+		} else if !os.IsNotExist(err) {
+			return nil, false, err
 		}
+		out[id] = v
 	}
-	return out, journals, skipped, nil
+	return out, skipped, nil
 }
 
 func warnSkipped(err *note.ParseError) {
@@ -417,18 +415,6 @@ func warnSkipped(err *note.ParseError) {
 		reason = "invalid note filename"
 	}
 	vaultfile.Warn(err.Path, reason)
-}
-
-func sameMtimes(disk, indexed map[int64]int64) bool {
-	if len(disk) != len(indexed) {
-		return false
-	}
-	for id, m := range disk {
-		if im, ok := indexed[id]; !ok || im != m {
-			return false
-		}
-	}
-	return true
 }
 
 // One updates a single note and recomputes its outgoing links.
@@ -480,7 +466,7 @@ func (ix *Indexer) One(path string) error {
 			// Re-stat so the stored sidecar mtime matches the write above; a stale value would make
 			// the next RefreshIfStale see a phantom sidecar change and rebuild for nothing.
 			if fi, err := vaultfile.Stat(metaPath); err == nil {
-				n.MetaMtime = fi.ModTime().Unix()
+				n.SetMetadataInfo(ix.cfg.MetadataPath(n.ID), fi)
 			}
 		}
 	}
@@ -491,7 +477,10 @@ func (ix *Indexer) One(path string) error {
 	if err != nil {
 		return err
 	}
-	targets, ext := ix.resolveLinks(n.Body, dict)
+	targets, ext, err := ix.resolveLinks(n, dict)
+	if err != nil {
+		return err
+	}
 	if err := ix.store.ReplaceLinks(n.ID, targets); err != nil {
 		return err
 	}
@@ -566,14 +555,14 @@ func (ix *Indexer) keywordDict() (map[string]int64, error) {
 	return dict, nil
 }
 
-// resolveLinks returns the deduplicated note ids referenced by body's [[...]] links, in first-seen
+// resolveLinks returns the deduplicated note ids referenced by wiki and Markdown links, in stable
 // order, plus the cross-vault references ([[vault:title]], gated on the *other* registered vault
 // names). The qualifier gate runs before the local dictionary so a registered name always reads as
 // a qualifier — doctor lints local titles that shadowing affects. The active vault's own name is
 // not a qualifier: it falls through to the dictionary, which carries the "self:Title" spelling
 // (keywordDict), so the edge is an ordinary local link. Unresolved local references (no matching
 // title) are skipped.
-func (ix *Indexer) resolveLinks(body string, dict map[string]int64) ([]int64, []store.ExtRef) {
+func (ix *Indexer) resolveLinks(n *note.Note, dict map[string]int64) ([]int64, []store.ExtRef, error) {
 	isVault := func(name string) bool {
 		if name == ix.cfg.VaultName {
 			return false
@@ -585,7 +574,7 @@ func (ix *Indexer) resolveLinks(body string, dict map[string]int64) ([]int64, []
 	var ext []store.ExtRef
 	seen := make(map[int64]bool)
 	seenExt := make(map[store.ExtRef]bool)
-	for _, ref := range link.Refs(body) {
+	for _, ref := range link.Refs(n.Body) {
 		if vault, title, ok := link.SplitVaultRef(ref.Text, isVault); ok {
 			key, valid := store.NewExtRef(vault, title, ix.cfg.LinkFormat)
 			if valid && !seenExt[key] {
@@ -601,12 +590,22 @@ func (ix *Indexer) resolveLinks(body string, dict map[string]int64) ([]int64, []
 		seen[id] = true
 		ids = append(ids, id)
 	}
-	return ids, ext
+	for _, dest := range link.ParseMarkdown(n.Body) {
+		target, ok, err := ix.store.MarkdownTarget(ix.cfg, n.Path, dest)
+		if err != nil {
+			return nil, nil, err
+		}
+		if ok && !seen[target.NoteID] {
+			seen[target.NoteID] = true
+			ids = append(ids, target.NoteID)
+		}
+	}
+	return ids, ext, nil
 }
 
 func (ix *Indexer) scanFiles() ([]string, error) {
 	var out []string
-	for _, root := range []string{ix.cfg.NoteDir(), ix.cfg.JournalDir()} {
+	for _, root := range ix.cfg.ContentDirs() {
 		entries, err := vaultfile.ReadDir(root)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -632,12 +631,4 @@ func countExcludingSelf(ids []int64, self int64) int {
 		}
 	}
 	return n
-}
-
-func cloneMtimes(in map[int64]int64) map[int64]int64 {
-	out := make(map[int64]int64, len(in))
-	for id, m := range in {
-		out[id] = m
-	}
-	return out
 }

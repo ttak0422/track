@@ -4,20 +4,22 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
+
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/vaultfile"
-	"time"
 )
 
 // ReadIssue identifies data that was not verified by the current read. Cached
 // means its previous index entry was retained; it does not certify freshness.
 type ReadIssue struct {
-	NoteID    int64  `json:"note_id,omitempty"`
-	Path      string `json:"path"`
-	Reason    string `json:"reason"`
-	Cached    bool   `json:"cached,omitempty"`
-	BodyMtime int64  `json:"body_mtime,omitempty"`
-	MetaMtime int64  `json:"meta_mtime,omitempty"`
+	Versions  note.FileVersions `json:"-"`
+	NoteID    int64             `json:"note_id,omitempty"`
+	Path      string            `json:"path"`
+	Reason    string            `json:"reason"`
+	Cached    bool              `json:"cached,omitempty"`
+	BodyMtime int64             `json:"body_mtime,omitempty"`
+	MetaMtime int64             `json:"meta_mtime,omitempty"`
 }
 
 // ReadState travels with partial responses and survives subsequent CLI processes.
@@ -45,6 +47,13 @@ func (r *ReadState) Add(issue ReadIssue) {
 	r.Issues = append(r.Issues, issue)
 }
 
+// Keep the observations for retries across processes without exposing local
+// file identifiers in the public read_state response.
+type storedReadState struct {
+	ReadState
+	Versions []note.FileVersions `json:"file_versions,omitempty"`
+}
+
 func (s *Store) ReadState() (ReadState, error) {
 	var raw string
 	err := s.runner().QueryRow(`SELECT value FROM index_state WHERE key='read_state'`).Scan(&raw)
@@ -54,13 +63,24 @@ func (s *Store) ReadState() (ReadState, error) {
 	if err != nil {
 		return ReadState{}, err
 	}
-	var state ReadState
-	err = json.Unmarshal([]byte(raw), &state)
-	return state, err
+	var state storedReadState
+	if err := json.Unmarshal([]byte(raw), &state); err != nil {
+		return ReadState{}, err
+	}
+	for i, v := range state.Versions {
+		if i < len(state.Issues) {
+			state.Issues[i].Versions = v
+		}
+	}
+	return state.ReadState, nil
 }
 
 func (s *Store) SetReadState(state ReadState) error {
-	raw, err := json.Marshal(state)
+	stored := storedReadState{ReadState: state}
+	for _, issue := range state.Issues {
+		stored.Versions = append(stored.Versions, issue.Versions)
+	}
+	raw, err := json.Marshal(stored)
 	if err != nil {
 		return err
 	}
@@ -150,12 +170,15 @@ func (s *Store) RequireMetadata(id int64, path string) error {
 
 // FileReadIssue keeps retry observations identical for indexing and query paths.
 func FileReadIssue(id int64, path, metaPath, reason string, cached bool) ReadIssue {
-	stamp := func(p string) int64 {
+	stamp := func(p string) (int64, string) {
 		info, err := vaultfile.Stat(p)
 		if err != nil {
-			return 0
+			return 0, ""
 		}
-		return info.ModTime().Unix()
+		return info.ModTime().Unix(), vaultfile.Version(p, info)
 	}
-	return ReadIssue{NoteID: id, Path: path, Reason: reason, Cached: cached, BodyMtime: stamp(path), MetaMtime: stamp(metaPath)}
+	issue := ReadIssue{NoteID: id, Path: path, Reason: reason, Cached: cached}
+	issue.BodyMtime, issue.Versions.Body = stamp(path)
+	issue.MetaMtime, issue.Versions.Metadata = stamp(metaPath)
+	return issue
 }

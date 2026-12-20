@@ -35,26 +35,31 @@ func cmdEditorPath(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	var e editorview.Entry
 	if editorview.IsViewPath(*path) {
-		aliasCfg, _, err := editorview.Discover(*path)
+		aliasCfg, entry, err := editorview.Discover(*path)
 		if err != nil {
 			return fail("%v", err)
 		}
 		if selectedVault != "" && aliasCfg.VaultDir != cfg.VaultDir {
 			return fail("editor alias belongs to a different vault")
 		}
-		cfg = aliasCfg
+		cfg, e = aliasCfg, entry
+	} else {
+		e, err = editorview.Resolve(cfg, *path)
+		if err != nil {
+			return fail("%v", err)
+		}
 	}
-	e, err := editorview.Resolve(cfg, *path)
+	meta, found, err := note.ReadMetadata(cfg.MetadataPath(e.ID))
 	if err != nil {
 		return fail("%v", err)
 	}
-	meta, _, err := note.ReadMetadata(cfg.MetadataPath(e.ID))
-	if err != nil {
-		return fail("%v", err)
+	current := e.EditorPath != e.Path && (!found || meta.Title == e.Title)
+	if found {
+		e.Title = meta.Title
 	}
-	e.Title = meta.Title
-	if !*check {
+	if !*check && !current {
 		e, err = editorview.Ensure(cfg, e.FileKind, e.ID, e.Title)
 		if err != nil {
 			return fail("%v", err)
@@ -100,6 +105,14 @@ func cmdEditorPath(args []string) int {
 }
 func cmdEditorView(args []string) int {
 	fs := flag.NewFlagSet("editor-view", flag.ContinueOnError)
+	var paths []string
+	fs.Func("path", "prepare only these note paths in this vault (repeatable)", func(path string) error {
+		if strings.TrimSpace(path) == "" {
+			return fmt.Errorf("empty note path")
+		}
+		paths = append(paths, path)
+		return nil
+	})
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
 	}
@@ -108,6 +121,32 @@ func cmdEditorView(args []string) int {
 	}
 	if !editorview.Enabled() {
 		return fail("set TRACK_EDITOR_VIEW to an absolute nonsynced machine-local directory first")
+	}
+	// Quickfix already has a concrete selection. Resolve its current identities
+	// together without indexing or publishing the rest of the vault.
+	if len(paths) > 0 {
+		cfg, err := config.Load()
+		if err != nil {
+			return fail("%v", err)
+		}
+		requested := make([]editorview.Entry, 0, len(paths))
+		for _, path := range paths {
+			e, err := editorview.Resolve(cfg, path)
+			if err != nil {
+				return fail("%v", err)
+			}
+			meta, _, err := note.ReadMetadata(cfg.MetadataPath(e.ID))
+			if err != nil {
+				return fail("%v", err)
+			}
+			e.Title = meta.Title
+			requested = append(requested, e)
+		}
+		out, err := publishEditorView(cfg, requested)
+		if err != nil {
+			return fail("%v", err)
+		}
+		return emit(out)
 	}
 	cfg, s, err := open()
 	if err != nil {
@@ -121,22 +160,34 @@ func cmdEditorView(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	root, err := editorview.Initialize(cfg)
-	if err != nil {
-		return fail("%v", err)
-	}
-	rows := make([]editorResult, 0, len(refs))
+	requested := make([]editorview.Entry, 0, len(refs))
 	for _, ref := range refs {
 		if ref.FileKind != config.KindNote && ref.FileKind != config.KindJournal {
 			continue
 		}
-		e, err := editorview.Ensure(cfg, ref.FileKind, ref.NoteID, ref.Title)
-		if err != nil {
-			return fail("%v", err)
-		}
+		requested = append(requested, editorview.Entry{ID: ref.NoteID, FileKind: ref.FileKind, Title: ref.Title})
+	}
+	out, err := publishEditorView(cfg, requested)
+	if err != nil {
+		return fail("%v", err)
+	}
+	return emitRead(s, out)
+}
+
+func publishEditorView(cfg *config.Config, requested []editorview.Entry) (map[string]any, error) {
+	root, err := editorview.Initialize(cfg)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := editorview.EnsureAll(cfg, requested)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]editorResult, 0, len(entries))
+	for _, e := range entries {
 		rows = append(rows, editorRow(cfg, e))
 	}
-	return emitRead(s, map[string]any{"root": root, "entries": rows})
+	return map[string]any{"root": root, "entries": rows}, nil
 }
 
 // canonicalEditorArgs translates only approved aliases, before ordinary CLI ID parsing. Canonical

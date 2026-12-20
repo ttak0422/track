@@ -16,7 +16,6 @@ import (
 
 	"github.com/ttak0422/track/internal/track/config"
 	"github.com/ttak0422/track/internal/track/notedata"
-	"github.com/ttak0422/track/internal/track/task"
 )
 
 // ParseError identifies invalid file data, which a bulk index may skip. Filesystem and
@@ -31,32 +30,26 @@ func (e *ParseError) Unwrap() error { return e.Err }
 
 // Metadata is the structured data stored beside a note under .track/notes.
 // Created is kept as a string so YAML round-trips it verbatim instead of reformatting a time.Time.
-// Blocks holds Babel source-block results, keyed by block id; it is only present in version 2 sidecars.
 // Days is the sorted, deduplicated set of local calendar days the note was created or updated on; it lets
 // a day's journal (and a future calendar) surface which notes were worked on that day. It first appears in
 // version 3 sidecars.
 // Description and Image are the note's page metadata (version 4 sidecars): a short summary and an
 // assets-relative cover image, surfaced as og:description / og:image by the static export.
-// TaskLog is the append-only history of task state transitions (version 5 sidecars); it keeps
-// transition timestamps out of the note body.
 // Props (version 6 sidecars) is the note's typed key-value properties: YAML scalars or lists of
 // scalars, flattened and typed by SidecarProps and indexed alongside inline "key:: value" fields.
 // Icon is a per-note override (version 6 sidecars): an emoji shown beside the note's title in search
 // results, the one surface that draws it. When empty, the config tag/kind mapping applies (config.NoteIcon).
-// SeenAt and ReadAt are the shared reading milestones (version 9 sidecars) as RFC 3339 timestamps:
-// when the note was first opened in the web workspace and when viewing time first crossed its read
-// threshold there. They live in the sidecar so the milestones survive across devices through the
-// vault's own sync — per-browser localStorage keeps only the accumulation between them. The web
-// workspace is their only writer; reading also happens in Neovim, which reports nothing.
 // Flags (version 10 sidecars) are the note's author-assigned markers from the implementation-defined
 // closed set (ADR 0074): a normalized, sorted list such as [DEPRECATED, CONFIDENTIAL]. Unknown values
 // are rejected at write time — the set is closed, so the sidecar stays a parseable contract.
-// ExecLog (version 11 sidecars) is the append-only execution log of agent dispatches over the note:
-// one dispatch.Record per state transition, keyed by note id and dispatch id. Like task_log it is
-// authoritative sidecar data, never reconstructed from the body and never written to the index.
 type Metadata = notedata.Metadata
 
+// FileVersions are used only for cache invalidation. Mtime and MetaMtime
+// remain Unix seconds for ranking, activity dates and the public API.
+type FileVersions struct{ Body, Metadata string }
+
 type Note struct {
+	Versions FileVersions `json:"-"`
 	Snapshot *vaultfile.NoteRead
 
 	ID    int64
@@ -64,14 +57,16 @@ type Note struct {
 	Path  string
 	Body  string
 	Mtime int64
-	// MetaMtime is the sidecar file's mtime (0 when the note has no sidecar). The index stores it so
-	// a sidecar-only change — a tag or title edit synced from another machine — is detected as
-	// staleness even though the note body's mtime never moved.
+	// MetaMtime records the sidecar timestamp in seconds. A previously present
+	// sidecar must not silently disappear on the next refresh.
 	MetaMtime int64
 	Meta      Metadata
-	// Tasks are the body's parsed task lines (checkbox items whose marker matches the configured
-	// state set), filled by ParseFile so the indexer can store them without reparsing.
-	Tasks []task.Task
+}
+
+// SetMetadataInfo also covers activity updates written after the initial read.
+func (n *Note) SetMetadataInfo(path string, info os.FileInfo) {
+	n.MetaMtime = info.ModTime().Unix()
+	n.Versions.Metadata = vaultfile.Version(path, info)
 }
 
 // MetadataKeyOrder is the canonical top-level key order of a sidecar metadata document — the
@@ -80,7 +75,7 @@ type Note struct {
 // otherwise is rewritten to it by fmt.
 var MetadataKeyOrder = []string{
 	"version", "title", "tags", "created", "days", "description", "image",
-	"props", "icon", "seen_at", "read_at", "flags", "blocks", "task_log", "exec_log", "slug",
+	"props", "icon", "flags", "slug",
 }
 
 // ParseFile reads a note from disk, deriving the id from the filename and loading its sidecar metadata.
@@ -127,11 +122,12 @@ func ReadFileContext(ctx context.Context, path string, c *config.Config) (*Note,
 	if !ok {
 		kind = config.KindNote
 	}
-	metaMtime := int64(0)
+	n := &Note{Snapshot: staged, ID: id, Kind: kind, Path: path, Body: staged.Body, Mtime: staged.BodyInfo.ModTime().Unix(), Meta: meta}
+	n.Versions.Body = vaultfile.Version(path, staged.BodyInfo)
 	if staged.Found {
-		metaMtime = staged.MetaInfo.ModTime().Unix()
+		n.SetMetadataInfo(c.MetadataPath(id), staged.MetaInfo)
 	}
-	return &Note{Snapshot: staged, ID: id, Kind: kind, Path: path, Body: staged.Body, Mtime: staged.BodyInfo.ModTime().Unix(), MetaMtime: metaMtime, Meta: meta, Tasks: staged.Tasks}, nil
+	return n, nil
 }
 
 func parseFile(path string, c *config.Config, migrate bool) (*Note, error) {
@@ -182,14 +178,12 @@ func parseFileWithStat(path string, c *config.Config, migrate bool, stat func(st
 		}
 	}
 	// Stat after the possible legacy write so the recorded mtime matches the sidecar now on disk.
-	metaMtime := int64(0)
+	n := &Note{ID: id, Kind: kind, Path: path, Body: body, Mtime: info.ModTime().Unix(), Meta: meta}
+	n.Versions.Body = vaultfile.Version(path, info)
 	if fi, err := vaultfile.Stat(metaPath); err == nil {
-		metaMtime = fi.ModTime().Unix()
+		n.SetMetadataInfo(metaPath, fi)
 	}
-	return &Note{
-		ID: id, Kind: kind, Path: path, Body: body, Mtime: info.ModTime().Unix(), MetaMtime: metaMtime, Meta: meta,
-		Tasks: task.Parse(body),
-	}, nil
+	return n, nil
 }
 
 // IDFromPath extracts the numeric id encoded in a note's filename.

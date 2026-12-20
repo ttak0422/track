@@ -6,7 +6,7 @@ Keep this file focused on durable collaboration rules and pointers to shared pro
 ## Project Shape
 
 - The Go CLI is the source of truth for parsing notes, indexing, search, and link resolution.
-- The Neovim Lua plugin is a thin frontend that shells out to the CLI.
+- The Neovim Lua plugin uses the CLI for note creation, goda.vim for vault title lookup, and the Go LSP server for navigation and buffer-aware rename.
 - Reusable engine code lives under `internal/track/*` so future integrations can use it without depending on the CLI command layer.
 
 ## Shared Knowledge
@@ -63,6 +63,9 @@ default vault — a read comes back empty, and a **write lands in another vault 
 - When the user asks for implementation work, commit completed changes automatically in coherent units unless the user says not to commit.
 
 ## Agent skills
+
+Write the official skills in `plugins/track/skills/`, their references and agent metadata
+in English. Follow the user's preferred language when writing vault content.
 
 ### Issue tracker
 

@@ -1,12 +1,9 @@
 package site
 
 import (
-	"encoding/json"
 	"strings"
 
-	"github.com/ttak0422/track/internal/track/babel"
 	"github.com/ttak0422/track/internal/track/link"
-	"github.com/ttak0422/track/internal/track/query"
 )
 
 // Published targets use the same opaque identity as published routes, not the
@@ -53,30 +50,5 @@ func publishBodyLinks(body, format, self string) string {
 		start := ref.StartByte + strings.Index(line[ref.StartByte:ref.EndByte], ref.Text)
 		lines[ref.Line] = line[:start] + key + line[start+len(ref.Text):]
 	}
-	body = strings.Join(lines, "\n")
-	// Non-table query layouts carry targets as structured data, not wiki links.
-	return babel.ReplaceBlocks(body, query.ViewFenceLang, func(b babel.Block) []string {
-		var view query.View
-		if err := json.Unmarshal([]byte(b.Body), &view); err != nil {
-			return lines[b.StartLine : b.EndLine+1]
-		}
-		changed := false
-		for i := range view.Groups {
-			for j := range view.Groups[i].Rows {
-				row := &view.Groups[i].Rows[j]
-				if target := publishedLinkKey(row.Target, format, self); target != row.Target {
-					row.Target = target
-					changed = true
-				}
-			}
-		}
-		if !changed {
-			return lines[b.StartLine : b.EndLine+1]
-		}
-		data, err := json.Marshal(view)
-		if err != nil {
-			return lines[b.StartLine : b.EndLine+1]
-		}
-		return []string{"```" + query.ViewFenceLang, string(data), "```"}
-	})
+	return strings.Join(lines, "\n")
 }

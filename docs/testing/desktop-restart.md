@@ -1,3 +1,5 @@
+> Historical reference for the retired client. See [ADR 0088](../adr/0088-markdown-in-neovim.md) for v1.
+
 # Persistent desktop restart regression
 
 Build the normal desktop app, then run on macOS 14 or newer:

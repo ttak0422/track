@@ -2,10 +2,13 @@ package editorview
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ttak0422/track/internal/track/config"
@@ -39,7 +42,33 @@ func TestSafeTitle(t *testing.T) {
 		t.Fatalf("bad byte boundary %q", got)
 	}
 }
-func TestEnsurePinsAndResolves(t *testing.T) {
+func TestPublicationLock(t *testing.T) {
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		lock, err := acquirePublicationLock(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Simulate the LSP finishing a backlink lookup while the CLI opens a note.
+		time.AfterFunc(time.Millisecond, func() {
+			if err := os.Remove(lock); err != nil {
+				t.Error(err)
+			}
+		})
+		next, err := acquirePublicationLock(dir)
+		if err != nil || next != lock {
+			t.Fatalf("acquire after transient contention: %q, %v", next, err)
+		}
+		if _, err := acquirePublicationLock(dir); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("expected a persistent lock error, got %v", err)
+		}
+		if err := os.Remove(next); err != nil {
+			t.Fatalf("contending publisher removed our lock: %v", err)
+		}
+	})
+}
+
+func TestEnsureRenamesAndResolves(t *testing.T) {
 	cfg := fixture(t)
 	e, err := Ensure(cfg, "note", 123, "日本語 100% # heading")
 	if err != nil {
@@ -53,11 +82,14 @@ func TestEnsurePinsAndResolves(t *testing.T) {
 		t.Fatalf("resolve %+v %v", resolved, err)
 	}
 	next, err := Ensure(cfg, "note", 123, "Renamed")
-	if err != nil || next.EditorPath != e.EditorPath || next.Title != "Renamed" {
-		t.Fatalf("not pinned %+v %v", next, err)
+	if err != nil || next.EditorPath == e.EditorPath || next.Title != "Renamed" {
+		t.Fatalf("name not refreshed %+v %v", next, err)
 	}
-	if info, err := os.Lstat(e.EditorPath); err != nil || info.Mode()&os.ModeSymlink == 0 {
-		t.Fatal("alias replaced")
+	if _, err := os.Lstat(e.EditorPath); !os.IsNotExist(err) {
+		t.Fatal("old name still exists")
+	}
+	if got, err := Resolve(cfg, next.EditorPath); err != nil || got.EditorPath != next.EditorPath || got.Path != next.Path || next.PreviousPath != e.EditorPath {
+		t.Fatalf("resolve new alias: %+v %v", got, err)
 	}
 	raw, _ := os.ReadFile(e.Path)
 	if string(raw) != "master\n" {
@@ -95,8 +127,8 @@ func TestEnsureCanonicalizesSymlinkedVaultAndViewPrefixes(t *testing.T) {
 	}
 	t.Setenv(Env, filepath.Join(base, "view"))
 	next, err := Ensure(cfg, "note", 123, "Renamed")
-	if err != nil || next.EditorPath != e.EditorPath || next.Path != e.Path || next.Title != "Renamed" {
-		t.Fatalf("canonical spelling did not reuse pinned alias: %+v, %v", next, err)
+	if err != nil || next.EditorPath == e.EditorPath || next.Path != e.Path || next.Title != "Renamed" {
+		t.Fatalf("canonical spelling did not refresh alias: %+v, %v", next, err)
 	}
 	other := *cfg
 	other.VaultDir = filepath.Join(base, "other-vault")
@@ -252,5 +284,77 @@ func TestCanonicalReplacementRemainsSameIdentity(t *testing.T) {
 	raw, _ := os.ReadFile(e.EditorPath)
 	if string(raw) != "new body" {
 		t.Fatal("not following master replacement")
+	}
+}
+
+func TestRelativeAssetsInReadableView(t *testing.T) {
+	cfg := fixture(t)
+	e, err := Ensure(cfg, "note", 123, "Photo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cfg.AssetsDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.AssetsDir(), "photo.png"), []byte("photo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(e.EditorPath), "../assets")
+	if data, err := os.ReadFile(filepath.Join(dir, "photo.png")); err != nil || string(data) != "photo" {
+		t.Fatalf("asset via alias: %s, %v", data, err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Ensure(cfg, "note", 123, "Photo"); err == nil {
+		t.Fatal("accepted conflicting assets path")
+	}
+	if data, err := os.ReadFile(dir); err != nil || string(data) != "mine" {
+		t.Fatal("replaced conflicting assets path")
+	}
+}
+
+func TestRenameBatchConflictsPreserveOldAliasesAndUnownedFiles(t *testing.T) {
+	cfg := fixture(t)
+	if err := os.WriteFile(cfg.NotePath(124), []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	requests := []Entry{{ID: 123, FileKind: "note", Title: "A"}, {ID: 124, FileKind: "note", Title: "B"}}
+	entries, err := EnsureAll(cfg, requests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(entries[0].EditorPath)
+	conflict := filepath.Join(dir, "Other--124.md")
+	if err := os.WriteFile(conflict, []byte("draft"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	requests[0].Title = "New"
+	requests[1].Title = "Other"
+	if _, err := EnsureAll(cfg, requests); err == nil {
+		t.Fatal("overwrote an unknown occupant")
+	}
+	for _, e := range entries {
+		if _, err := Resolve(cfg, e.EditorPath); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "New--123.md")); !os.IsNotExist(err) {
+		t.Fatal("partial publication")
+	}
+	if raw, err := os.ReadFile(conflict); err != nil || string(raw) != "draft" {
+		t.Fatal("draft lost")
+	}
+	for _, title := range []string{"a", "A", "A:", "A?"} {
+		e, err := Ensure(cfg, "note", 123, title)
+		if err != nil || filepath.Base(e.EditorPath) != SafeTitle(title, 100)+"--123.md" {
+			t.Fatal(e, err)
+		}
+		if got, err := Resolve(cfg, e.EditorPath); err != nil || got.Title != title {
+			t.Fatal(got, err)
+		}
 	}
 }

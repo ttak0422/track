@@ -122,3 +122,29 @@ func TestEditorViewEnumeratesAndKeepsCanonicalPaths(t *testing.T) {
 		t.Fatalf("canonical path lost %+v", entry)
 	}
 }
+
+func TestEditorViewSelectedPaths(t *testing.T) {
+	vault, other := canonicalTestPath(t, t.TempDir()), canonicalTestPath(t, t.TempDir())
+	t.Setenv(editorview.Env, filepath.Join(t.TempDir(), "view"))
+	first := editorCLIFile(t, vault, 11, "One")
+	second := editorCLIFile(t, vault, 12, "Two")
+	editorCLIFile(t, vault, 13, "Skip")
+	foreign := editorCLIFile(t, other, 11, "Wrong vault")
+	out, code := runIn(t, vault, "editor-view", "--path", second, "--path", first)
+	if code != 0 || len(out["entries"].([]any)) != 2 {
+		t.Fatalf("selected aliases: %v", out)
+	}
+	for i, want := range []string{second, first} {
+		row := out["entries"].([]any)[i].(map[string]any)
+		target, err := os.Readlink(row["editor_path"].(string))
+		if err != nil || target != want || row["path"] != want {
+			t.Fatalf("alias %v: %s %v", row, target, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(vault, ".test-cache")); !os.IsNotExist(err) {
+		t.Fatalf("selected aliases unexpectedly opened search cache: %v", err)
+	}
+	if out, code = runIn(t, vault, "editor-view", "--path", foreign, "--path", first); code == 0 {
+		t.Fatalf("mixed vault targets accepted: %v", out)
+	}
+}

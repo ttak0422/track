@@ -1,7 +1,6 @@
 -- track.nvim include rendering (ADR 0031).
 -- The LSP server owns include parsing and extraction (the track.includes command); this module only
--- draws the returned lines as read-only virtual lines below each ![[...]] directive — the same
--- org-transclusion shape babel results use. The namespace is separate from the link highlights on
+-- draws the returned lines as read-only virtual lines below each ![[...]] directive. The namespace is separate from the link highlights on
 -- purpose: cursor moves repaint those every time, and re-stamping virt_lines on every cursor move
 -- would flicker, so includes repaint only when a track.includes response arrives.
 

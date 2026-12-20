@@ -1,36 +1,17 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { memo, useContext, useState } from "react";
-import { renderMetricsDashboard, type MetricsDashboardResponse } from "../../api";
-import { STATIC_MODE } from "../../runtime";
 import { CodeBlock } from "./CodeBlock";
-import { NoteVaultContext } from "./context";
-import { EChartsBlock } from "./EChartsBlock";
 
+// The exporter resolves charts. Quoted examples remain source.
 export function MetricsDashboard({ text }: { text: string }) {
-  const vault = useContext(NoteVaultContext);
-  const [days, setDays] = useState(0);
-  const query = useQuery({
-    queryKey: ["metrics-dashboard", vault, text, days],
-    queryFn: () => renderMetricsDashboard(text, days, vault),
-    enabled: !STATIC_MODE,
-    retry: false,
-    placeholderData: keepPreviousData,
-  });
-  if (STATIC_MODE) return <CodeBlock lang="json" text={text} />;
-  return <section className="metrics-dashboard" aria-label="Metrics dashboard">
-    <div className="metrics-dashboard-controls">
-      <label>Period <select aria-label="Dashboard period" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-        <option value={0}>All observations</option><option value={1}>Last day</option>
-        <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={365}>Last year</option>
-      </select></label>
-      <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh</button>
-      <span role="status">{query.isFetching ? "Updating…" : ""}</span>
-    </div>
-    {query.isError ? <p role="alert">Dashboard error: {query.error.message}</p> : null}
-    {query.data && !query.isError ? <DashboardContents view={query.data} /> : !query.isError ? <p>Loading dashboard…</p> : null}
-  </section>;
+  return <CodeBlock lang="json" text={text} />;
 }
-
+import { memo } from "react";
+import { EChartsBlock } from "./EChartsBlock";
+export interface MetricsDashboardResponse {
+  title: string;
+  panels: { title: string; unit?: string; x: number; width: number; source: string;
+    latest_observation?: string; data_updated_at?: string; points: number; missing: number;
+    gaps: {time: string; entity: string; reason: string}[]; series: Record<string, string>[]; echarts: Record<string, unknown> }[];
+}
 function DashboardContents({ view }: { view: MetricsDashboardResponse }) {
   return <>
       <h2>{view.title}</h2>

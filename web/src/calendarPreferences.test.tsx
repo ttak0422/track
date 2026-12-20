@@ -2,9 +2,6 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CalendarPreferencesProvider, calendarPreferencesKey, calendarPreferencesError, useCalendarPreferences } from "./calendarPreferences";
 import { CalendarDisplaySettings } from "./components/CalendarDisplaySettings";
-import timeZoneNames from "./calendarTimeZones.txt?raw";
-// @ts-expect-error node builtin — only used by this repository test
-import { readFileSync } from "node:fs";
 const mode=vi.hoisted(()=>({static:false}));
 vi.mock("./runtime",()=>({get STATIC_MODE(){return mode.static;}}));
 function Current(){const {settings,zone}=useCalendarPreferences();return <output aria-label="Current display">{settings.weekStartsOn}:{settings.timeZone}:{zone}</output>;}
@@ -50,13 +47,12 @@ it("keeps published output at its defaults without reading or writing local pref
   mode.static=true;const read=vi.spyOn(Storage.prototype,"getItem");const ui=render(<Fixture/>); if(!mode.static) fireEvent.click(ui.getByText(/^Calendar display ·/));expect(read).not.toHaveBeenCalled();expect(ui.queryByLabelText("Display time zone")).toBeNull();
 });
 
-it("accepts named IANA aliases and refuses fixed-offset strings as event defaults", () => {
+it("accepts named IANA aliases and refuses fixed-offset strings for the calendar display", () => {
   expect(calendarPreferencesError({weekStartsOn:1,timeZone:"US/Eastern"})).toBe("");
   expect(calendarPreferencesError({weekStartsOn:0,timeZone:"+09:00"})).toContain("IANA");
 });
 
-it("keeps display names in sync with the event backend and refuses placeholders even if ICU accepts them", () => {
-  expect(timeZoneNames).toBe(readFileSync("../internal/track/calendarevent/zones.txt","utf8"));
+it("refuses host-only placeholders even if ICU accepts them", () => {
   const original=Intl.DateTimeFormat;
   vi.spyOn(Intl,"DateTimeFormat").mockImplementation(function(...args: Parameters<typeof Intl.DateTimeFormat>){return new original(args[0],{...args[1],timeZone:"UTC"});});
   for(const zone of ["Factory","localtime","posixrules","SystemV/EST5","+09:00"]){expect(calendarPreferencesError({weekStartsOn:0,timeZone:zone})).toContain("IANA");}

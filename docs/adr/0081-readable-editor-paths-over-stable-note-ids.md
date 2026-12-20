@@ -2,8 +2,13 @@
 
 ## Status
 
-Proposed (2026-10-24). Design only; no implementation or supported alias mode yet.
-Acceptance requires the compatibility and data-safety spike below.
+The original proposal dates from 2026-10-24. As of 2026-12-20, Track v1 enables the local
+editor view by default in Neovim on macOS and Linux. The current implementation
+supersedes the initial pinning proposal below. Refresh title aliases on rename,
+preserve the ID file, and keep live buffers and LSP locations aligned.
+The [editor view guide](../help/note/1785024013000.md#readable-editor-filenames)
+describes the supported behavior. The design alternatives and experiments below
+record the original proposal.
 
 ## Context
 

@@ -1,5 +1,5 @@
 {
-  description = "track - dummy tracker (Go CLI + Neovim/Teal plugin)";
+  description = "track - Markdown vaults for Neovim";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -36,10 +36,9 @@
             # Builtin templates are embedded (builtin/*.template.md via go:embed), so the non-.go assets
             # must be part of the build source too.
             ./builtin
-            # The calendar's stable IANA identifier allowlist is embedded alongside its Go code.
-            ./internal/track/calendarevent/zones.txt
-            # The Babel integration test exercises the shipped literate source.
-            ./examples/literate-dotfiles/dotfiles.md
+            # The CLI embeds the very same skills that Home Manager can install.
+            ./plugins/track/skills
+            ./internal/track/search/testdata/body.json
           ];
 
           # The React frontend source, excluding generated/installed directories.
@@ -50,8 +49,7 @@
             ]
           );
 
-          # web-dist builds the Vite frontend; its output is the contents of web/dist, which the CLI
-          # embeds (see internal/track/webui/embed.go).
+          # track web serves the same read-only build used for static publishing.
           web-dist = pkgs.buildNpmPackage {
             pname = "track-web";
             version = "0.1.0";
@@ -74,79 +72,29 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
+            vendorHash = "sha256-5wTLdifD1bpMUwAkS68QsLWx7wSm5jVLbti0x9Dd/Lg=";
+            ldflags = [ "-X github.com/ttak0422/track/internal/cli.readerFrontend=${web-dist}" ];
             subPackages = [
               "cmd/track"
               "cmd/track-lsp"
+              "cmd/track-goda"
             ];
-            # Replace the committed placeholder dist with the real frontend build before the embed runs.
-            preBuild = ''
-              mkdir -p internal/track/webui/dist
-              cp -rf ${web-dist}/. internal/track/webui/dist/
-            '';
           };
 
-          # Fetch tools are separate binaries in the same module (docs/spec/fetch.md): each converts
-          # one external source into Canonical JSONL, packaged on its own so installing track never
-          # pulls in fetchers (and vice versa). No frontend embed — they are pure data converters.
-          track-fetch-rss = pkgs.buildGoModule {
-            pname = "track-fetch-rss";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
+          goda-vim = pkgs.vimUtils.buildVimPlugin {
+            pname = "goda.vim";
+            version = "0.12.0";
+            src = pkgs.fetchFromGitHub {
+              owner = "Shougo";
+              repo = "goda.vim";
+              rev = "dbaf180e128608146ab0e4176860b5f7ed15a90e";
+              hash = "sha256-O/DGGOWdCVQSFoZ2KH0WYALdYpQ3AUvuwv+UoRkx4Zw=";
             };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
-            subPackages = [ "cmd/track-fetch-rss" ];
           };
-
-          track-fetch-web = pkgs.buildGoModule {
-            pname = "track-fetch-web";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
-            };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
-            subPackages = [ "cmd/track-fetch-web" ];
-          };
-
-          track-fetch-elem = pkgs.buildGoModule {
-            pname = "track-fetch-elem";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
-            };
-            vendorHash = "sha256-bdlVtenoN7ZKX5dO5gZ2x9XlD6YGWgNHwMwdgtn87+c=";
-            subPackages = [ "cmd/track-fetch-elem" ];
-          };
-
-          track-fetch-jquants = pkgs.buildGoModule {
-            pname = "track-fetch-jquants";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
-            };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
-            subPackages = [ "cmd/track-fetch-jquants" ];
-          };
-
-          track-fetch-kindle = pkgs.buildGoModule {
-            pname = "track-fetch-kindle";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
-            };
-            vendorHash = "sha256-8One/9Oy0oekuH2tC+ADvVf1KMkXacoXgTDHiz5hzVs=";
-            subPackages = [ "cmd/track-fetch-kindle" ];
-          };
-
           track = pkgs.vimUtils.buildVimPlugin {
             pname = "track";
             version = "0.1.0";
+            dependencies = [ goda-vim ];
             src = fileset.toSource {
               root = ./.;
               fileset = ./lua;
@@ -156,6 +104,10 @@
                 --replace-fail \
                   'local bundled_binary_path = nil' \
                   'local bundled_binary_path = "${track-cli}/bin/track"'
+              substituteInPlace lua/track/goda.lua \
+                --replace-fail \
+                  'local bundled_binary_path = nil' \
+                  'local bundled_binary_path = "${track-cli}/bin/track-goda"'
               substituteInPlace lua/track/lsp.lua \
                 --replace-fail \
                   'local bundled_lsp_binary_path = nil' \
@@ -165,6 +117,11 @@
         in
         {
           checks = {
+            skills = pkgs.runCommand "track-skills-check" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+              python3 ${./scripts/check-skills.py} ${track-cli}/bin/track --root ${inputs.self} \
+                --package ${self'.packages.track-skills}/share/agent-skills
+              touch "$out"
+            '';
             pre-commit-check = inputs.git-hooks.lib.${system}.run {
               src = ./.;
               hooks = {
@@ -182,15 +139,11 @@
 
           packages = {
             default = track;
-            inherit
-              track
-              track-cli
-              track-fetch-rss
-              track-fetch-web
-              track-fetch-elem
-              track-fetch-jquants
-              track-fetch-kindle
-              ;
+            track-skills = pkgs.runCommand "track-skills" { } ''
+              mkdir -p "$out/share"
+              cp -R ${./plugins/track/skills} "$out/share/agent-skills"
+            '';
+            inherit track track-cli;
           };
 
           devShells.default = pkgs.mkShell {
@@ -198,7 +151,7 @@
             packages = [
               pkgs.go
               pkgs.nodejs_22
-              pkgs.python3 # Desktop build helpers and static site preview
+              pkgs.python3
             ];
           };
         };

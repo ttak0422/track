@@ -1,4 +1,3 @@
-import { useStorageStatus } from "./storage";
 import { retryRead } from "./queries";
 import {
   type RouterHistory,
@@ -9,22 +8,17 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { type DehydratedState, QueryClient, QueryClientProvider, hydrate } from "@tanstack/react-query";
-import { Suspense, lazy, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { unlockText } from "./lock";
-import { START_PAGE_ID, STATIC_MODE } from "./runtime";
+import { START_PAGE_ID } from "./runtime";
 import { CalendarFullView } from "./components/CalendarFullView";
 import { DayView } from "./components/DayView";
 import { EmptyState } from "./components/EmptyState";
 import { GraphFullView } from "./components/GraphFullView";
-import { MarkdownViewer } from "./components/MarkdownViewer";
-import { NoteReader } from "./components/NoteReader";
-import { SearchHome } from "./components/SearchHome";
-import { TasksView } from "./components/TasksView";
+import { NoteReaderStatic as NoteReader } from "./components/NoteReaderStatic";
 import { Shell } from "./components/Shell";
 import { TagView } from "./components/TagView";
 import "./styles.css";
-import { NotificationProvider } from "./notifications";
-import { VaultActivityWatcher } from "./components/VaultActivityWatcher";
 
 const rootRoute = createRootRoute({
   component: Shell,
@@ -42,18 +36,6 @@ const noteRoute = createRoute({
   component: NoteRoute,
 });
 
-const markdownRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/markdown",
-  validateSearch: (search: Record<string, unknown>): { doc?: string } => ({
-    ...(typeof search.doc === "string" && search.doc ? { doc: search.doc } : {}),
-  }),
-  component: () => {
-    const { doc } = markdownRoute.useSearch();
-    return STATIC_MODE ? <EmptyState /> : <MarkdownViewer documentID={doc} />;
-  },
-});
-
 const graphRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/graph",
@@ -64,19 +46,6 @@ const calendarRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/calendar",
   component: () => <CalendarFullView />,
-});
-
-const tasksRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/tasks",
-  component: () => <TasksView />,
-});
-
-const AgentTimelineView = lazy(() => import("./components/AgentTimelineView").then(m => ({ default: m.AgentTimelineView })));
-const agentTimelineRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/timeline",
-  component: () => STATIC_MODE ? <EmptyState /> : <Suspense fallback={<p>Loading timeline...</p>}><AgentTimelineView /></Suspense>,
 });
 
 const dayRoute = createRoute({
@@ -93,46 +62,21 @@ const tagRoute = createRoute({
   component: TagRoute,
 });
 
-// The static site's empty state (reached by closing every tab) has its own route so it is a real
-// prerendered file, rather than sharing "/" — which is the start page.
+// Keep the prerendered empty state reachable at existing /empty URLs.
 const emptyRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/empty",
   component: () => <EmptyState />,
 });
 
-// The design playground (ADR 0068) exists only on the dev server: the whole branch — the lazy()
-// call included, so its chunk is never emitted — folds away in production builds, and the
-// prerender never sees the route.
-const devRoutes = import.meta.env.DEV
-  ? (() => {
-      const GalleryView = lazy(() => import("./dev/GalleryView"));
-      return [
-        createRoute({
-          getParentRoute: () => rootRoute,
-          path: "/gallery",
-          component: () => (
-            <Suspense fallback={null}>
-              <GalleryView />
-            </Suspense>
-          ),
-        }),
-      ];
-    })()
-  : [];
-
 const routeTree = rootRoute.addChildren([
   indexRoute,
   noteRoute,
-  markdownRoute,
   graphRoute,
   calendarRoute,
-  tasksRoute,
-  agentTimelineRoute,
   dayRoute,
   tagRoute,
   emptyRoute,
-  ...devRoutes,
 ]);
 
 // The router basepath (and asset URLs) come from the build-time base (import.meta.env.BASE_URL), so the
@@ -147,11 +91,14 @@ const basepath = import.meta.env.BASE_URL.replace(/\/$/, "");
 export function createAppRouter(history?: RouterHistory, opts?: { isServer?: boolean }) {
   return createRouter({
     routeTree,
-    basepath: STATIC_MODE ? basepath : undefined,
+    basepath,
+    // The page scrolls inside the shell. A cached note can mount without a loading state
+    // to clear the previous note's scroll offset. Hash navigation still targets its section.
+    scrollToTopSelectors: [".reader"],
     // The prerender forces isServer so the router renders in server mode despite jsdom providing a
     // document (which would otherwise make it think it is on the client).
     ...(opts?.isServer ? { isServer: true } : {}),
-    ...(history ? { history } : STATIC_MODE ? { history: createBrowserHistory() } : {}),
+    history: history ?? createBrowserHistory(),
   });
 }
 
@@ -171,21 +118,13 @@ let clientRouter: ReturnType<typeof createAppRouter> | null = null;
 // coordinate the same Suspense boundaries so prerender and hydration agree, which a plain RouterProvider
 // on both sides does not.
 export function AppTree({ queryClient, children }: { queryClient: QueryClient; children: ReactNode }) {
-  return (
-    <QueryClientProvider client={queryClient}>
-      <NotificationProvider>
-        {/* Live only: a published site's notes never change under the reader. */}
-        {STATIC_MODE ? null : <VaultActivityWatcher />}
-        {children}
-      </NotificationProvider>
-    </QueryClientProvider>
-  );
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
 // The client's shared query client. On the static site the prerender inlines its dehydrated react-query
 // cache as window.__TRACK_STATE__, locked like every other published data file (ADR 0069) — so opening it
 // is async, and main.tsx awaits hydratePrerenderedState() before the first render.
-export const queryClient = new QueryClient({defaultOptions:{queries:{retry:retryRead},mutations:{retry:false}}});
+export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: retryRead } } });
 
 // hydratePrerenderedState seeds the cache from the page's inlined state, so the client reuses the
 // prerendered content instead of refetching and flashing. A blob that will not open is not fatal: the
@@ -217,25 +156,7 @@ export function App() {
 }
 
 function HomeRoute() {
-  const storage = useStorageStatus();
-  const home = STATIC_MODE ? START_PAGE_ID : (storage.data?.home_note_id ?? START_PAGE_ID);
-  // The published site's "/" is the start page: it renders the configured root note directly, so the
-  // prerendered index.html carries real content (fast FCP/LCP) instead of an empty shell that redirects.
-  // The empty state lives at /empty (reached by closing every tab).
-  if (STATIC_MODE) {
-    return START_PAGE_ID ? <NoteReader noteID={START_PAGE_ID} /> : <EmptyState />;
-  }
-  // The live workspace opens the configured home note (config web.home, injected as START_PAGE_ID) as its
-  // landing view — a dashboard note with ```dashboard widgets is the intended target. With no home note
-  // configured it falls back to the search hero.
-  if (home) {
-    return <NoteReader noteID={home} />;
-  }
-  return (
-    <section className="home-hero">
-      <SearchHome />
-    </section>
-  );
+  return START_PAGE_ID ? <NoteReader noteID={START_PAGE_ID} /> : <EmptyState />;
 }
 
 function NoteRoute() {

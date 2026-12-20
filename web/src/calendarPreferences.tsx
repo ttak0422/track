@@ -1,17 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { browserSupportsTimeZone } from "./calendarEvents";
 import { deviceTimeZone } from "./calendarDates";
 import timeZoneNames from "./calendarTimeZones.txt?raw";
 import { STATIC_MODE } from "./runtime";
 
 export interface CalendarPreferences { weekStartsOn: 0 | 1; timeZone: string }
 export const calendarPreferencesKey = "track.calendar-display.v1";
-// Generated with the event backend: browser ICU can also accept host-only placeholders.
-const eventTimeZones = new Set(timeZoneNames.trim().split(/\s+/));
+// Restrict display settings to named zones even when ICU accepts fixed offsets.
+const displayTimeZones = new Set(timeZoneNames.trim().split(/\s+/));
 const defaults: CalendarPreferences = { weekStartsOn: 0, timeZone: "" };
 export function calendarPreferencesError(value: CalendarPreferences): string {
   if (value.weekStartsOn !== 0 && value.weekStartsOn !== 1) return "Choose Sunday or Monday.";
-  if (typeof value.timeZone !== "string" || value.timeZone.length > 128 || (value.timeZone && (!eventTimeZones.has(value.timeZone) || !browserSupportsTimeZone(value.timeZone)))) return "Enter a supported IANA time zone, or leave it empty for the device time zone.";
+  if (typeof value.timeZone !== "string" || value.timeZone.length > 128 || (value.timeZone && (!displayTimeZones.has(value.timeZone) || !browserSupportsTimeZone(value.timeZone)))) return "Enter a supported IANA time zone, or leave it empty for the device time zone.";
   return "";
 }
 
@@ -59,4 +58,8 @@ export function CalendarPreferencesProvider({ children }: { children: ReactNode 
 
 export function useCalendarPreferences() {
   return useContext(CalendarPreferencesContext) ?? { settings: defaults, zone: deviceTimeZone(), warning: "", save: () => "Calendar settings are unavailable." };
+}
+export function browserSupportsTimeZone(zone: string): boolean {
+  try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; }
+  catch { return false; }
 }

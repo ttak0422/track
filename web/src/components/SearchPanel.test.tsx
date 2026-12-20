@@ -5,11 +5,12 @@ import { SearchPanel } from "./SearchPanel";
 
 // Where the reader is. The panel asks so a result already on screen offers no way to open it again;
 // the floating layer asks so it can drop its unpinned windows when the route changes.
-const routerMock = vi.hoisted(() => ({ pathname: "/" }));
+const routerMock = vi.hoisted(() => ({ pathname: "/", hash: "" }));
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
-  useRouterState: () => routerMock.pathname,
+  useRouterState: ({ select }: { select: (state: { location: typeof routerMock }) => unknown }) =>
+    select({ location: routerMock }),
   Link: ({ children, ...rest }: { children?: React.ReactNode }) => <a {...rest}>{children}</a>,
 }));
 vi.mock("../hooks/useDebouncedValue", () => ({ useDebouncedValue: (value: string) => value }));
@@ -127,7 +128,7 @@ describe("SearchPanel groups", () => {
     // rides each title (nothing was ever opened in this test's fresh storage), so titles are matched
     // by prefix.
     const shown = [...container.querySelectorAll("a")].map((link) => link.textContent);
-    expect(shown).toEqual(["TitledNEW", "BodiedNEW", "NamedNEW"]);
+    expect(shown).toEqual(["Titled", "Bodied", "Named"]);
   });
 
   // The query is shared state, so a search that stayed set kept its hits on screen behind the host

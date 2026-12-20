@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ttak0422/track/internal/track/babel"
 	"github.com/ttak0422/track/internal/track/note"
 )
 
@@ -53,12 +52,16 @@ func TestExportKeepsHeadings(t *testing.T) {
 	}
 }
 
-func TestExportBabelCodeDefaultStripsHeaderArgs(t *testing.T) {
-	n := &note.Note{ID: 1, Body: "```lua :name hi :results output\nprint(1)\n```\n"}
-	got := exportMarkdown(t, n, Options{}).Markdown
-	want := "```lua\nprint(1)\n```\n"
-	if got != want {
-		t.Fatalf("babel code mismatch:\n got: %q\nwant: %q", got, want)
+func TestExportKeepsOldCodeAndQueryFencesVerbatim(t *testing.T) {
+	for _, body := range []string{
+		"```lua :name hi :results output :exports none\nprint('[[Literal]]')\n```\n",
+		"~~~track-query :layout table\nTABLE title FROM [[Source]]\n~~~\n",
+		"```sh :exports results\necho '<journal?offset=-1>'\n",
+	} {
+		n := &note.Note{ID: 1, Body: body}
+		if got := exportMarkdown(t, n, Options{}).Markdown; got != body {
+			t.Fatalf("export changed code: got %q want %q", got, body)
+		}
 	}
 }
 
@@ -71,89 +74,12 @@ func TestExportMarkdownRoundTripsFourBacktickFence(t *testing.T) {
 	}
 }
 
-func TestExportBabelNoneRemovesBlock(t *testing.T) {
-	n := &note.Note{ID: 1, Body: "before\n\n```lua :exports none\nprint(1)\n```\n\nafter\n"}
-	got := exportMarkdown(t, n, Options{}).Markdown
-	if strings.Contains(got, "print(1)") || strings.Contains(got, "```") {
-		t.Fatalf(":exports none should drop the block, got %q", got)
-	}
-	if !strings.Contains(got, "before") || !strings.Contains(got, "after") {
-		t.Fatalf("surrounding text should remain, got %q", got)
-	}
-}
-
-func TestExportBabelResultsFromMetadata(t *testing.T) {
-	n := &note.Note{
-		ID:   1,
-		Body: "```lua :name hi :exports results\nprint(1)\n```\n",
-		Meta: note.Metadata{
-			Version: note.MetadataVersionV2,
-			Blocks: map[string]babel.BlockMeta{
-				"hi": {Language: "lua", LastRun: &babel.RunResult{Stdout: "1"}},
-			},
-		},
-	}
-	b := babel.ParseBlocks(n.Body)[0]
-	meta := b.Meta()
-	meta.InputHash = babel.InputHash(b, b.Body, nil)
-	meta.LastRun = n.Meta.Blocks["hi"].LastRun
-	n.Meta.Blocks["hi"] = meta
-	got := exportMarkdown(t, n, Options{}).Markdown
-	want := "```\n1\n```\n"
-	if got != want {
-		t.Fatalf("results-only mismatch:\n got: %q\nwant: %q", got, want)
-	}
-}
-
-func TestExportBabelBothEmitsSourceAndResults(t *testing.T) {
-	n := &note.Note{
-		ID:   1,
-		Body: "```lua :name hi :exports both\nprint(1)\n```\n",
-		Meta: note.Metadata{
-			Version: note.MetadataVersionV2,
-			Blocks: map[string]babel.BlockMeta{
-				"hi": {Language: "lua", LastRun: &babel.RunResult{Stdout: "1"}},
-			},
-		},
-	}
-	b := babel.ParseBlocks(n.Body)[0]
-	meta := b.Meta()
-	meta.InputHash = babel.InputHash(b, b.Body, nil)
-	meta.LastRun = n.Meta.Blocks["hi"].LastRun
-	n.Meta.Blocks["hi"] = meta
-	got := exportMarkdown(t, n, Options{}).Markdown
-	want := "```lua\nprint(1)\n```\n\n```\n1\n```\n"
-	if got != want {
-		t.Fatalf("both mismatch:\n got: %q\nwant: %q", got, want)
-	}
-}
-
-func TestExportBabelResultsMissingWarns(t *testing.T) {
-	n := &note.Note{ID: 1, Body: "```lua :name hi :exports both\nprint(1)\n```\n"}
-	res := exportMarkdown(t, n, Options{})
-	if len(res.Warnings) != 1 {
-		t.Fatalf("expected one warning for missing result, got %+v", res.Warnings)
-	}
-	// "both" without a stored result still emits the source.
-	if !strings.Contains(res.Markdown, "print(1)") {
-		t.Fatalf("source should still emit, got %q", res.Markdown)
-	}
-}
-
 func TestExportPlainFencePassesThrough(t *testing.T) {
 	n := &note.Note{ID: 1, Body: "```\n[[Go]] stays literal\n```\n"}
 	got := exportMarkdown(t, n, Options{}).Markdown
 	want := "```\n[[Go]] stays literal\n```\n"
 	if got != want {
 		t.Fatalf("plain fence should be verbatim:\n got: %q\nwant: %q", got, want)
-	}
-}
-
-func TestExportDefaultExportsOption(t *testing.T) {
-	n := &note.Note{ID: 1, Body: "```lua\nprint(1)\n```\n"}
-	got := exportMarkdown(t, n, Options{DefaultExports: "none"}).Markdown
-	if strings.Contains(got, "print(1)") {
-		t.Fatalf("--exports-default none should drop the block, got %q", got)
 	}
 }
 
@@ -180,22 +106,6 @@ func TestExportFrontmatterEnabled(t *testing.T) {
 	}
 	if !strings.Contains(got, "# Title") {
 		t.Fatalf("body should follow frontmatter, got %q", got)
-	}
-}
-
-func TestExportBabelRejectsStaleAndLegacyResults(t *testing.T) {
-	n := &note.Note{ID: 1, Body: "```sh :name hi :exports results\necho current\n```\n"}
-	b := babel.ParseBlocks(n.Body)[0]
-	meta := b.Meta()
-	meta.LastRun = &babel.RunResult{Stdout: "obsolete"}
-	n.Meta.Blocks = map[string]babel.BlockMeta{"hi": meta}
-	for _, hash := range []string{"", "obsolete-input-hash"} {
-		meta.InputHash = hash
-		n.Meta.Blocks["hi"] = meta
-		got := exportMarkdown(t, n, Options{})
-		if strings.Contains(got.Markdown, "obsolete") || len(got.Warnings) != 1 {
-			t.Fatalf("stale result exported: %+v", got)
-		}
 	}
 }
 

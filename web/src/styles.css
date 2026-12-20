@@ -66,7 +66,7 @@
   --line: light-dark(#e6e4de, #282c2f);
   --line-strong: light-dark(#c7c5bd, #3e4347);
   --line-node: light-dark(#8e8c84, #6e7478);
-  /* The one salient, and the only color the chrome carries: the keyboard cursor, the active tab,
+  /* The one salient, and the only color the chrome carries: the keyboard cursor, the current heading,
      the graph's centre node, focus rings, the app's mark. It colors text and fills as well as rules,
      so both values clear AA on every ground (5.4:1 on the sheet in light, 6.3:1 in dark) and a white
      label on the filled mark clears it too. */
@@ -162,7 +162,6 @@
 .activity-months,
 .activity-weekdays,
 .backlinks h3,
-.day-tasks h2,
 .line-hint-mark,
 .rail-panel-title,
 .results-group,
@@ -170,7 +169,7 @@
 .graph-scope,
 .note-prop dt,
 .ogp-card-site,
-.tab-vault {
+.backlink-vault {
   color: var(--faint);
   font-family: var(--font-mono);
   font-size: calc(11px * var(--font-scale, 1));
@@ -250,66 +249,68 @@ img.theme-asset-dark {
   }
 }
 
+/* Reserve a single lane for navigation. The reader owns the remaining viewport. */
 .workspace {
-  /* TabBar updates this boundary after font changes and window resizing. */
-  --rail-clearance: calc(var(--tabstrip-bottom, 33px) + 8px);
+  --rail-width: 68px;
+  --rail-inset: clamp(12px, 3vh, 28px);
+  --rail-gap: 8px;
+  --page-inset: clamp(32px, 5.5vh, 56px);
   display: grid;
-  /* The reader column must shrink below its content's preferred width (a phone is narrower than the
-     old 380px floor, which forced sideways scrolling of the whole workspace). */
   grid-template-columns: minmax(0, 1fr);
-  /* Dynamic viewport height, not 100vh: a phone browser's 100vh is the height with the toolbars
-     retracted, so the workspace hung the foot of the reader (and the dock docked to it) behind the
-     toolbar that was actually on screen. On a desktop the two units are the same number. */
+  grid-template-rows: minmax(0, 1fr);
   height: 100dvh;
-  min-height: 560px;
+  padding-inline-start: var(--rail-width);
+  background: var(--panel);
 }
 
-/* The reader owns the layout; the navigation rail is a compact dock floating over it. The strip around
-   the dock does not intercept reader clicks, while the dock itself stays interactive. It sits above the
-   graph view (90) and below transient menus and search.
-
-   The dock is centred in the whole viewport. Its symmetric height cap below keeps that centre
-   while leaving the measured tab strip and the bottom edge clear, even when its controls scroll. */
 .sidebar {
   position: fixed;
   z-index: 92;
-  top: 0;
-  bottom: 0;
-  left: 8px;
+  inset: 0 auto 0 0;
+  width: var(--rail-width);
+  background: var(--bg);
+  border-inline-end: 1px solid var(--line);
+}
+
+.activity-rail,
+.rail-scroll,
+.empty-guides {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  pointer-events: none;
+  gap: var(--rail-gap);
 }
 
 .activity-rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 4px;
-  pointer-events: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  /* Equal margins preserve full-window centring while clearing the tab strip at any font scale. */
-  max-height: calc(100dvh - 2 * var(--rail-clearance));
+  height: 100%;
+  padding-block: var(--rail-inset);
 }
 
-/* Settings stays outside this scroller, pinned at the foot of the dock. The workspace and note groups
-   give up height first, and keep their scrollbar hidden like the original compact rail. */
 .rail-scroll {
-  display: flex;
   min-height: 0;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+  flex: 1;
+  width: 100%;
   overflow-y: auto;
   scrollbar-width: none;
 }
 
 .rail-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* Group the site mark separately from the view controls. */
+.rail-scroll > :first-child,
+.empty-guide:first-child {
+  margin-bottom: 20px;
+}
+
+.rail-brand::after {
+  content: "";
+  position: absolute;
+  bottom: -14px;
+  width: 22px;
+  height: 1px;
+  background: var(--line);
 }
 
 /* Nothing in the scrolling group is squashed by a short rail. Several children are wrappers holding
@@ -326,48 +327,49 @@ img.theme-asset-dark {
    control. Square, because a configured site icon (an image) drops into the same box. */
 .rail-mark {
   display: block;
-  width: auto;
-  height: 26px;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
 }
 
 .rail-icon-svg {
   display: block;
 }
 
-/* text control */
+/* Icon buttons use a quiet surface on hover. Current views have a persistent edge marker. */
 .rail-button {
   display: grid;
+  position: relative;
   place-items: center;
   width: 40px;
   height: 40px;
+  padding: 0;
   border: 0;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   background: transparent;
   text-decoration: none;
 }
 
-.rail-button:hover,
-.rail-button:focus-visible {
+.rail-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   color: var(--text);
+  background: var(--panel-soft);
 }
 
-/* A rail button that marks a mode being on — the note's display mode, follow — carries the mark,
-   the text control's "active" state (design.md variant 1). Navigation buttons never take it: they go
-   somewhere rather than turn something on. */
-.rail-button.active {
+.rail-button[aria-current="page"] {
   color: var(--mark);
 }
 
-/* The hairline separating the workspace's views from the open note's controls below them. */
-.rail-divider {
-  width: 20px;
-  height: 1px;
-  flex: none;
-  margin: 4px 0;
-  background: var(--line);
+.rail-button[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset: 10px auto 10px calc(20px - var(--rail-width) / 2 + 1px);
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--mark);
 }
 
-/* Floating layer (design.md variant 3) as a single-line label — .tab-tools' look, beside the rail
+/* Floating layer (design.md variant 3) as a single-line label beside the rail
    (see railAnchor.ts). It names the rail's icon-only controls that open no panel of their own,
    replacing their native title tooltip, which a control carrying its own popup does not also get.
    A label, not a menu: pointer-events never reach it, so it covers nothing that can be aimed at. */
@@ -388,8 +390,7 @@ img.theme-asset-dark {
   pointer-events: none;
 }
 
-/* Static-site empty state (every tab closed): a faint centered mark plus arrows pointing back at the
-   floating rail, so the blank reader reads as "nothing open" rather than broken. */
+/* A site without a start note shows shortcuts aligned with the rail buttons. */
 .empty-state {
   /* Fill the reader's padding box (ignoring its 32px padding) so the mark stays centered in the sheet. */
   position: absolute;
@@ -407,21 +408,18 @@ img.theme-asset-dark {
   pointer-events: none;
 }
 
-/* The guides share the rail's full-window centre and its 8px pad, 40px rows, and 6px gaps.
-   Their cap excludes the rail's two border pixels; decorative hints clip where controls scroll. */
 .empty-guides {
   position: fixed;
-  top: 50dvh;
-  translate: 0 -50%;
-  max-height: calc(100dvh - 2 * var(--rail-clearance) - 2px);
+  inset: var(--rail-inset) auto var(--rail-inset) calc(var(--rail-width) + 12px);
   overflow: clip;
-  left: 72px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: flex-start;
   margin: 0;
-  padding: 8px 0;
+  padding: 0;
   list-style: none;
+}
+
+.empty-guide-settings {
+  margin-top: auto;
 }
 
 .empty-guide {
@@ -1009,27 +1007,13 @@ img.theme-asset-dark {
   background: var(--chart-1);
 }
 
-/* The reader column is a flex stack: the tab bar stays pinned while the reader below it scrolls. */
-.reader-pane {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-}
-
 .reader {
   position: relative;
   min-width: 0;
   min-height: 0;
-  flex: 1;
-  /* Keep intentional pan/zoom overflow inside the reading surface, without horizontal page scroll. */
   overflow-x: clip;
   overflow-y: auto;
-  padding: 32px;
-  /* Leave the compact floating dock a clear reading lane. Full-bleed views positioned with inset: 0
-     still use the reader's full box and can run beneath the dock. */
-  padding-left: 64px;
+  padding: var(--page-inset) clamp(20px, 4vw, 68px);
   background: var(--panel);
   /* The reader is the page scroller for the full-page views (calendar, day) and long notes; keep its
      bar hidden because the full-page chrome already has a strong vertical edge. */
@@ -1379,49 +1363,6 @@ a.calendar-title:focus-visible {
   font-weight: 500;
 }
 
-.calendar-agenda .day-task {
-  display: block;
-}
-
-.calendar-task-dates {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  color: var(--muted);
-  font-size: calc(12px * var(--font-scale, 1));
-}
-
-.calendar-events {
-  margin-bottom: 24px;
-}
-
-.calendar-day-event {
-  font-weight: 500;
-}
-
-.calendar-event-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 16px;
-  padding: 12px 0;
-}
-
-.event-text-button {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.event-text-button:hover,
-.event-text-button:focus-visible,
-.event-title {
-  color: var(--text);
-}
-
 /* Display settings use text controls and underline inputs (variants 1 and 5). */
 .calendar-display-settings { margin: 0 0 18px; font-size: calc(13px * var(--font-scale, 1)); }
 .calendar-display-settings summary { color: var(--muted); cursor: pointer; }
@@ -1434,141 +1375,6 @@ a.calendar-title:focus-visible {
 }
 .calendar-display-settings input:focus, .calendar-display-settings select:focus { border-color: var(--mark); outline: none; }
 .calendar-display-settings p { margin: 8px 0 0; }
-
-/* Quiet chips (design variant 2) keep event intervals legible over the hour lines. */
-.calendar-time-scroll {
-  overflow: auto;
-  max-height: 70vh;
-  margin: 12px 0;
-  border: 1px solid var(--line);
-}
-.calendar-time-scroll:focus-visible,
-.calendar-time-event:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
-.calendar-time-grid { display: grid; align-items: start; }
-.calendar-time-heading {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin: 0;
-  padding: 10px 8px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  font-size: calc(14px * var(--font-scale, 1));
-}
-.calendar-time-all-day {
-  align-self: stretch;
-  min-height: 54px;
-  padding: 6px;
-  border-bottom: 1px solid var(--line-strong);
-  border-right: 1px solid var(--line);
-  font-size: calc(12px * var(--font-scale, 1));
-}
-.calendar-time-day { position: relative; border-right: 1px solid var(--line); }
-.calendar-time-tick {
-  position: absolute;
-  left: 0;
-  right: 0;
-  padding: 2px 0 0 4px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: calc(10px * var(--font-scale, 1));
-  line-height: 1.3;
-  padding-right: calc(100% - 60px);
-  pointer-events: none;
-}
-.calendar-time-entries { position: absolute; left: 64px; right: 4px; top: 0; }
-.calendar-time-event {
-  position: absolute;
-  overflow: hidden;
-  text-align: left;
-  padding: 2px 4px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--panel-soft);
-  color: var(--text);
-  font: inherit;
-  font-size: calc(12px * var(--font-scale, 1));
-  line-height: 1.3;
-  cursor: pointer;
-}
-.calendar-time-entry { position: absolute; }
-.calendar-time-entry > .calendar-time-event { inset: 0; width: 100%; height: 100%; }
-.calendar-time-entry > .calendar-time-movable { cursor: grab; padding-right: 28px; user-select: none; }
-.calendar-time-adjust-handle {
-  position: absolute; right: 0; bottom: 0; width: 24px; height: 24px; padding: 0;
-  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-soft);
-  color: var(--text); cursor: ns-resize; font: inherit;
-}
-.calendar-time-adjust-handle:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
-.calendar-time-proposal {
-  position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; overflow: hidden;
-  border: 2px dashed var(--mark); background: color-mix(in srgb, var(--panel) 80%, transparent);
-  color: var(--text); font-size: calc(12px * var(--font-scale, 1)); padding: 2px;
-}
-.calendar-time-actions { position: fixed; right: auto; width: 222px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; }
-.calendar-time-actions button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: calc(13px * var(--font-scale, 1)); padding: 6px 0; cursor: pointer; }
-.calendar-time-actions button:hover, .calendar-time-actions button:focus-visible { color: var(--text); }
-.calendar-time-actions button:disabled { color: var(--faint); cursor: default; }
-
-.calendar-time-event:hover { border-color: var(--text); }
-.calendar-time-event small { display: block; font-size: calc(10px * var(--font-scale, 1)); }
-.calendar-time-all-day-event {
-  position: static;
-  display: block;
-  width: 100%;
-  min-height: 24px;
-  margin: 4px 0 0;
-  overflow-wrap: anywhere;
-}
-.calendar-time-empty { margin: 8px 8px 0 64px; font-size: calc(12px * var(--font-scale, 1)); }
-
-.calendar-event-description {
-  white-space: pre-wrap;
-}
-
-dialog.calendar-event-dialog {
-  color: var(--text);
-  margin: auto;
-  max-width: 560px;
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
-}
-
-.calendar-event-dialog::backdrop {
-  background: rgb(0 0 0 / 45%);
-}
-
-.calendar-event-dialog fieldset {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  border: 0;
-  padding: 0;
-  margin: 0 0 16px;
-  min-width: 0;
-}
-
-.calendar-event-dates {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.calendar-event-dialog select.modal-input {
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  padding: 8px 2px;
-}
-
-.calendar-event-dialog select.modal-input:focus-visible {
-  outline: none;
-  border-bottom-color: var(--mark);
-}
-
-.calendar-event-dialog input[type="checkbox"] {
-  accent-color: var(--mark);
-}
 
 .calendar-weekday {
   padding: 4px 0;
@@ -1623,52 +1429,9 @@ dialog.calendar-event-dialog {
   line-height: 1.5;
 }
 
-.calendar-day-more,
-.calendar-day-task-more {
+.calendar-day-more {
   font-size: calc(11px * var(--font-scale, 1));
   color: var(--muted);
-}
-
-/* Task rows lead the cell, above the note titles: a deadline says what the day owes, and that
-   outranks where the day's words went. Each row stacks its deadline bar over the task text, clipped
-   to one line like the note titles below it. */
-.calendar-day-task {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  max-width: 100%;
-}
-
-.calendar-day-task-text {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(11px * var(--font-scale, 1));
-  line-height: 1.5;
-}
-
-/* The deadline bar is a visualization, not chrome, so it draws from the chart palette rather than
-   the chrome's one salient: fill length encodes the days left until the due date (a 14-day window,
-   full at zero) in --chart-1, the series color the activity heatmap already spends on "how much",
-   and --danger takes the whole track once overdue. The track is a hairline ground; drawn shapes
-   keep their own geometry, so the pill takes 999px rather than the radius scale. */
-.calendar-day-due {
-  height: 3px;
-  border-radius: 999px;
-  background: var(--line);
-  overflow: hidden;
-}
-
-.calendar-day-due-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--chart-1); /* variant: upcoming-deadline urgency */
-}
-
-.calendar-day-due-overdue .calendar-day-due-fill {
-  background: var(--danger); /* variant: past the deadline */
 }
 
 /* Today: a filled mark disc on the number — the salient spent whole on one day, read at a glance.
@@ -1688,9 +1451,7 @@ dialog.calendar-event-dialog {
 
 /* The day page: the notes active on one day (what the reader's "On this day" aside shows) as a plain
    list, opened from a calendar day cell. */
-.day-view,
-/* The task listing is the day page's text column with a different query behind it. */
-.tasks-view {
+.day-view {
   max-width: 760px;
   margin: 0 auto;
 }
@@ -1731,11 +1492,6 @@ dialog.calendar-event-dialog {
   width: 100%;
   max-width: var(--content-width, 880px);
   margin-inline: auto;
-  /* Bind to the reader's content box exactly — not calc(100vh - …), which ignored the tab bar's height
-     and left the article a few px too tall, so a short note (just a title) was needlessly scrollable.
-     A hard height (not min-height) lets .note-preview shrink and scroll internally before the whole
-     article would otherwise grow past this box and force the outer .reader to scroll instead. */
-  height: 100%;
   flex-direction: column;
   gap: 18px;
 }
@@ -1753,7 +1509,7 @@ dialog.calendar-event-dialog {
 }
 
 .note-main {
-  --note-main-gap: 18px;
+  --note-main-gap: 14px;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -1820,487 +1576,15 @@ dialog.calendar-event-dialog {
   background: var(--note-flag-confidential);
 }
 
-/* Tab strip: the open notes as a line of titles above the reader — no boxes, no per-tab fills. A tab
-   is its title, faded when inactive and ink over a --mark underline when active. The strip never
-   scrolls sideways: it shows every tab that fits (TabBar measures) and the rest wait in the +N menu,
-   which is what lets the hairline below run the full width as the note's top edge. */
-.tabstrip {
-  position: relative;
-  /* Keep the tab's hover popup above full-bleed special views such as .graph-full (z-index 90).
-     The popup is a child, so raising the strip creates the stacking context it needs as a whole. */
-  z-index: 91;
-  display: flex;
-  flex: 0 0 auto;
-  align-items: stretch;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
-
-.tabbar {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  /* Keep the title's line plus its 8px vertical padding even before restore or after the last close.
-     The empty row still pushes the vault switcher right, without inventing a focusable tab. */
-  font-size: calc(14px * var(--font-scale, 1));
-  min-height: calc(1lh + 16px);
-  align-items: stretch;
-}
-
-.tab {
-  position: relative;
-  display: flex;
-  /* One width for every tab. Tabs sized to their own titles put the close button somewhere different
-     on each one, so closing a run of them meant chasing it; a constant frame lands the next × exactly
-     where the last one was. A title too long for the frame clips to it with an ellipsis. The frame
-     never shrinks either — the strip overflowing is the signal TabBar measures to move a tab into the
-     +N menu, and it cannot measure a strip whose tabs squeeze instead. */
-  flex: 0 0 168px;
-  /* Without this the frame is not a frame: a flex item's automatic minimum size is its content's, so a
-     title with nothing to break on — a Japanese one has no spaces at all — pushed the tab out to the
-     width of its own text, past the basis above. The ellipsis then never arrived (there was nothing to
-     clip), the close button moved tab by tab again, and the strip measured itself full several tabs
-     early. The title inside already clips, so zero is the right floor. */
-  min-width: 0;
-  align-items: center;
-  /* Faint, not muted: the strip is read by finding the one title that is not faded, so the tabs
-     behind the active one stand a step further back than chrome usually does. */
-  color: var(--faint);
-}
-
-/* The tab being read gets twice the frame (200% of the 168px basis), so the title that is actually
-   being read is the one that gets room. Closing it makes the next tab active and hands it the same
-   wide frame, so the close button keeps landing in the same place across a run of closes — the
-   invariant the single-width frame existed for is held by the active state, not by every tab. */
-.tab.active {
-  flex: 0 0 336px;
-  color: var(--text);
-  /* Ink over the strip's hairline — the mark, not a fill or a box. */
-  box-shadow: inset 0 -2px 0 var(--mark);
-}
-
-.tab.active .tab-title {
-  font-weight: 500;
-}
-
-/* The overflow control: whatever had no room on the strip, opened as a floating layer. It sits
-   outside the tab row so it keeps its place as the row's contents change. */
-.tab-overflow {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  padding-right: 8px;
-}
-
-/* text control */
-.tab-overflow-toggle {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  padding: 8px 6px;
-  border: 0;
-  color: var(--muted);
-  background: transparent;
-  font-size: calc(13px * var(--font-scale, 1));
-  white-space: nowrap;
-}
-
-/* Spotlight-like match emphasis: mark the matching text itself, not the whole result row. */
-.search-highlight {
-  color: inherit;
-  font-weight: 500;
-  background: var(--panel-soft);
-  border-radius: var(--radius-sm);
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
-
-.tab-overflow-toggle:hover,
-.tab-overflow-toggle:focus-visible,
-.tab-overflow-toggle[aria-expanded="true"] {
-  color: var(--text);
-}
-
-/* floating layer */
-.tab-overflow-panel {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
-  right: 4px;
-  display: flex;
-  width: 260px;
-  max-height: 60vh;
-  flex-direction: column;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 6px;
-  background: var(--panel);
-  box-shadow: 0 16px 38px color-mix(in srgb, #000 18%, transparent);
-  scrollbar-width: none;
-}
-
-.tab-overflow-panel::-webkit-scrollbar {
-  display: none;
-}
-
-/* One row per overflowed tab: the open action takes the row, and close stands at its right end as
-   an icon button (variant 7) — a tab sent here could otherwise only be closed by opening it first,
-   and on a phone, where the strip holds one tab, this menu is the whole tab bar. */
-.tab-overflow-item {
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius-sm);
-}
-
-.tab-overflow-item:hover,
-.tab-overflow-item:focus-within {
-  background: var(--panel-soft);
-}
-
-.tab-overflow-open {
-  overflow: hidden;
-  flex: 1;
-  min-width: 0;
-  padding: 7px 8px;
-  border: 0;
-  color: var(--muted);
-  background: transparent;
-  font-size: calc(13px * var(--font-scale, 1));
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tab-overflow-open:hover,
-.tab-overflow-open:focus-visible {
-  color: var(--text);
-}
-
-.tab-overflow-close {
-  display: grid;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin-right: 4px;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 0;
-  color: var(--muted);
-  background: transparent;
-  cursor: pointer;
-}
-
-.tab-overflow-close:hover,
-.tab-overflow-close:focus-visible {
-  color: var(--text);
-  background: var(--panel-soft);
-}
-
-/* The working vault switcher at the strip's right end: the selected vault's
-   name, always visible while tabs come and go. The toggle is a text control
-   (variant 1) carrying the vault name in the section label recipe (variant 6,
-   the same treatment tabs wear); the menu is a floating layer (variant 3)
-   mirroring the +N overflow panel beside it. No per-vault color: the chrome's
-   whole colour budget is the one --mark salient. */
-.vault-switcher {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  padding-right: 8px;
-}
-
-/* text control */
-.vault-switcher-toggle {
-  display: flex;
-  align-items: center;
-  border: 0;
-  padding: 8px 6px;
-  color: var(--muted);
-  background: transparent;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.vault-switcher-toggle .tab-vault {
-  margin-right: 0;
-}
-
-.vault-switcher-toggle:hover,
-.vault-switcher-toggle:focus-visible,
-.vault-switcher-toggle[aria-expanded="true"] {
-  color: var(--text);
-}
-
-/* floating layer */
-.vault-switcher-panel {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
-  right: 4px;
-  display: flex;
-  width: 260px;
-  max-height: 60vh;
-  flex-direction: column;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 6px;
-  background: var(--panel);
-  box-shadow: 0 16px 38px color-mix(in srgb, #000 18%, transparent);
-  scrollbar-width: none;
-}
-
-.vault-switcher-panel::-webkit-scrollbar {
-  display: none;
-}
-
-.vault-switcher-item {
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius-sm);
-}
-
-.vault-switcher-item:hover,
-.vault-switcher-item:focus-within {
-  background: var(--panel-soft);
-}
-
-.vault-switcher-open {
-  display: flex;
-  overflow: hidden;
-  flex: 1;
-  min-width: 0;
-  gap: 8px;
-  align-items: baseline;
-  border: 0;
-  padding: 7px 8px;
-  color: var(--muted);
-  background: transparent;
-  font-size: calc(13px * var(--font-scale, 1));
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.vault-switcher-open:hover,
-.vault-switcher-open:focus-visible {
-  color: var(--text);
-}
-
-.vault-switcher-open[aria-current="true"] {
-  color: var(--text);
-  font-weight: 500;
-}
-
-.vault-switcher-open:disabled {
-  cursor: default;
-}
-
-.vault-switcher-launch {
-  flex: none;
-  color: var(--faint);
-  font-size: calc(11px * var(--font-scale, 1));
-}
-
-.tab-label {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  max-width: 100%;
-  align-items: center;
-  border: 0;
-  /* The whole tab is the title's. Close stands at its right end but takes no width from it: a slot
-     kept clear on every tab is what padded the strip out. */
-  gap: 6px;
-  padding: 8px 12px;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-
-/* Titles that overflow show their beginning, with an ellipsis standing in for the clipped tail. */
-.tab-title {
-  overflow: hidden;
-  font-size: calc(14px * var(--font-scale, 1));
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The vault a tab's note comes from, shown only when the workspace serves named vaults: two of them
-   can hold notes with the same title, so the name is what tells the tabs apart. It annotates the
-   title rather than controlling anything, so it takes the section label recipe (design.md variant 6,
-   typography shared above) — chrome carries no filled chips. */
-.tab-vault {
+.backlink-vault {
   flex: none;
   margin-right: 6px;
   white-space: nowrap;
 }
 
-/* In the strip the name annotates the title, so it never takes more than a corner of the frame from
-   it: a registry name is free-form, and an unshrinkable one ate the whole tab. Past that corner it
-   clips like the title does — the tab's own popup below still carries both in full. */
-.tab-label .tab-vault {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The unsaved-changes dot is state, not a control, so it holds the close button's place rather than
-   taking one of its own: while the tab is unhovered the dot is what that corner says. */
-.tab-dirty-dot {
-  position: absolute;
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: currentColor;
-}
-
-/* Floating layer (design.md variant 3): a tab's own popup, hanging under the strip. It carries the
-   two things a tab has no room for — its full title (the strip shows only the head) and its
-   controls. Both used to happen inside the tab: two 24px buttons covered the title they belong to,
-   and the full title came from the browser's own tooltip, which opened at the pointer and landed on
-   top of those buttons. Revealed by hovering or focusing the tab — hover reveals controls, it does
-   not open a surface (Principles). */
-.tab-tools {
-  position: absolute;
-  z-index: 30;
-  top: 100%;
-  left: 0;
-  display: flex;
-  width: max-content;
-  /* Wide enough for a date-prefixed title beside its buttons, narrow enough that the panel under the
-     last tab stays inside the window. */
-  max-width: 320px;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 4px 5px 4px 10px;
-  background: var(--panel);
-  box-shadow: 0 10px 24px color-mix(in srgb, #000 16%, transparent);
-  opacity: 0;
-  pointer-events: none;
-}
-
-/* The full title, wrapped rather than clipped — clipping it here would defeat the point. */
-.tab-tools-title {
-  min-width: 0;
-  color: var(--text);
-  font-size: calc(13px * var(--font-scale, 1));
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.tab-tools-actions {
-  display: flex;
-  flex: none;
-  gap: 2px;
-}
-
-/* :focus-visible, not :focus-within — clicking a tab focuses its title button, which under
-   :focus-within left the panel pinned open long after the pointer had gone (and, because opening a
-   tab reorders the strip, over a tab that was no longer even the one hovered). Keyboard focus still
-   opens it: that is the case :focus-visible is for. */
-.tab:hover .tab-tools,
-.tab:has(:focus-visible) .tab-tools {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/* Icon button (variant 7): a 24px target for a smaller glyph, the aiming cue a surface rather than
-   the hairline colour. */
-.tab-close,
-.tab-float {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 0;
-  color: var(--muted);
-  background: transparent;
-  cursor: pointer;
-}
-
-/* Close is the one control that stands in the tab, at its right end. It is absolute so it costs the
-   strip no width: reserving a slot on every tab is what made the strip long, and the title it
-   overlays is already clipped there. */
-.tab-close {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  translate: 0 -50%;
-}
-
-/* When it appears it brings its own ground. It stands on the tail of the title it closes, and a glyph
-   drawn straight onto letters leaves both unreadable — so the fill arrives with the glyph rather than
-   waiting for the pointer to find the 24px button inside the tab. The fill is the icon button's own
-   (variant 7); what changes is only when it shows. */
-.tab:hover .tab-close,
-.tab-close:focus-visible {
-  background: var(--panel-soft);
-}
-
-.tab:hover .tab-close-glyph,
-.tab-close:focus-visible .tab-close-glyph {
-  opacity: 1;
-}
-
-.tab.dirty:hover .tab-dirty-dot,
-.tab-close:focus-visible .tab-dirty-dot {
-  opacity: 0;
-}
-
-.tab-close:hover,
-.tab-close:focus-visible,
-.tab-float:hover,
-.tab-float:focus-visible {
-  background: var(--panel-soft);
-  color: var(--text);
-}
-
-.tab-close-glyph {
-  /* An SVG block centers by geometry under the button's place-items:center — no text baseline to
-     leave the × optically high (as the old text glyph did). Only the glyph hides while the tab is
-     unhovered, not the button: the dot that holds the same corner is a child of it. */
-  display: block;
-  opacity: 0;
-}
-
-/* A pointer that cannot hover reveals nothing, so the tab's two hover states are settled up front.
-   The popup goes away — the strip on such a screen shows one full-width tab, whose title needs no
-   panel to be read, and a tap-triggered :hover would leave that panel standing over the note. Close
-   stays, because it is a control and the only way to leave a tab; it brings the ground it always
-   brought, and takes the corner from the unsaved dot for good rather than for the length of a hover. */
 @media (hover: none) {
-  .tab-tools {
-    display: none;
-  }
-
-  /* The rail tip goes with them: its whole job is naming what hover is aiming at. */
   .rail-tip {
     display: none;
-  }
-
-  .tab-close {
-    background: var(--panel-soft);
-  }
-
-  .tab-close-glyph {
-    opacity: 1;
-  }
-
-  .tab-dirty-dot {
-    opacity: 0;
   }
 }
 
@@ -2734,7 +2018,7 @@ textarea.modal-input:focus-visible {
 /* Breadcrumbs: the ancestor trail from the "up" relation property, above the tags. Quiet like the
    tag strip — quiet links that ink on hover — so it reads as orientation, not content. */
 .note-breadcrumbs {
-  flex-shrink: 0; /* like .note-tags: never squeezed by .note-reader's height bound */
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -2757,8 +2041,10 @@ textarea.modal-input:focus-visible {
   text-decoration-color: var(--muted);
 }
 
-.note-crumb-sep {
-  margin: 0 4px;
+.note-crumb + .note-crumb::before {
+  content: "/";
+  color: var(--faint);
+  margin-inline: 8px;
 }
 
 /* Arrival highlight: the block a [[Note#^id]] link or a Contents entry landed on flashes, holds long
@@ -2785,10 +2071,10 @@ textarea.modal-input:focus-visible {
 /* Note properties: the meta strip above the title, read as columns — a label (shared label recipe)
    over its value. No chips: a row of filled boxes above the title outweighs the title. */
 .note-props {
-  flex-shrink: 0; /* like .note-tags: never squeezed by .note-reader's height bound */
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 28px;
+  gap: 6px 20px;
   max-width: var(--content-measure);
   margin: 0;
   font-size: calc(13px * var(--font-scale, 1));
@@ -2796,13 +2082,17 @@ textarea.modal-input:focus-visible {
 
 .note-prop {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  gap: 2px 8px;
+  overflow-wrap: anywhere;
 }
 
 .note-prop dd {
   display: flex;
   flex-wrap: wrap;
+  min-width: 0;
   gap: 4px;
   margin: 0;
   color: var(--muted);
@@ -3065,8 +2355,6 @@ textarea.modal-input:focus-visible {
 .markdown-view > .viewspec-chart,
 .markdown-view > .viewspec-chart-wrap,
 .markdown-view > .note-include,
-.markdown-view > .task-board,
-.markdown-view > .query-view,
 .markdown-view > .footnotes {
   max-width: 100%;
 }
@@ -3078,12 +2366,13 @@ textarea.modal-input:focus-visible {
 .markdown-view h4,
 .markdown-view h5 {
   margin: 32px 0 0;
+  scroll-margin-top: 36px;
   color: var(--text);
   font-weight: 700;
   line-height: 1.5;
 }
 
-.markdown-view h1:not(.note-title) {
+.markdown-view h1 {
   margin: 44px 0 0;
   font-size: 1.625em;
 }
@@ -3128,33 +2417,45 @@ textarea.modal-input:focus-visible {
   margin-top: 0;
 }
 
-/* The chrome title keeps its own weight and leading, separate from body headings. */
-.markdown-view .note-title {
-  margin: 0;
-  font-size: calc(26px * var(--font-scale, 1));
-  font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: 0.005em;
-  word-break: break-word;
+.note-context {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin-inline: 16px;
 }
 
-/* The copy button is revealed by hovering the title (variant 2's hover-reveal idiom: it sits on
-   content, not chrome), so a resting page shows no chrome at all. */
+.note-context:empty {
+  display: none;
+}
+
+.note-crumb {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.markdown-view .note-title {
+  margin: 0 0 0.75em;
+  font-size: calc(clamp(28px, 2.8vw, 40px) * var(--font-scale, 1));
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
 .note-title-copy {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.35em;
-  height: 1.35em;
-  margin-inline-start: 0.35em;
-  padding: 0.12em;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: 8px;
+  padding: 4px;
   border: 0;
   border-radius: var(--radius);
   color: var(--muted);
   background: transparent;
-  /* The 1.35em box sits on the baseline, so its centre lands ~0.68em up — well above the optical
-     centre of the title's glyphs (~0.4em for both CJK and caps). Drop it so the two agree. */
-  vertical-align: -0.16em;
+  vertical-align: middle;
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
@@ -3686,14 +2987,7 @@ textarea.modal-input:focus-visible {
   overflow: hidden;
 }
 
-/* Where the dock cannot hang at the left edge: a screen with no cursor, and a window with no room to
-   spare a 64px lane. It lies along the foot of the window instead.
-
-   The two conditions ask one question — is there reach and room for a rail down the side? — and a
-   phone answers no whichever way it is turned. Width alone could not say that: turning a phone
-   sideways is 390px becoming 844px, and the dock jumped back to the edge halfway through the
-   rotation. The published static site is where this is felt (the live workspace is desk-bound), but
-   both share it. */
+/* Keep the draggable mobile menu through rotation on touch displays. */
 @media (hover: none), (max-width: 540px) {
   /* The foot dock is gone: the floating mark (MobileDock) carries the same controls in a fan and
      takes no strip of the window, so everything that pinned itself above the dock — the toast, the
@@ -3702,13 +2996,11 @@ textarea.modal-input:focus-visible {
     --foot-dock: 0px;
   }
 
-  /* The lane goes back to the reader. */
-  .reader {
-    padding-left: 32px;
+  .workspace {
+    --rail-width: 0px;
   }
 
-  /* The side rail is the dock the mark replaces. It stays mounted — the "/" search chord and the
-     popups behind it still work through a hidden trigger — but takes no strip of the screen. */
+  /* Keep the search shortcut mounted when the menu replaces the rail. */
   .sidebar {
     display: none;
   }
@@ -3760,23 +3052,12 @@ textarea.modal-input:focus-visible {
     padding: 16px 12px calc(16px + var(--foot-dock));
   }
 
-  /* One tab at a time. The frame fills the strip, so TabBar's own measuring pass — which shrinks the
-     strip while it overflows — settles on the single leftmost tab, which is always the note being
-     read, and sends every other one to the +N menu beside it. A landscape phone and a tablet keep
-     the ordinary strip: they have the width for several tabs, whatever their dock is doing. */
-  .tab {
-    flex: 1 0 100%;
-  }
-
-  /* The active tab's wider frame belongs to a strip that fits several tabs; on a phone every tab
-     already fills the strip, so the active state keeps the phone's own width (its higher
-     specificity would otherwise win this one). */
-  .tab.active {
-    flex: 1 0 100%;
+  .note-context {
+    margin-inline: 12px;
   }
 
   .note-preview {
-    --preview-pad-inline: 8px;
+    --preview-pad-inline: 12px;
     padding: 12px var(--preview-pad-inline);
   }
 
@@ -4399,238 +3680,6 @@ textarea.modal-input:focus-visible {
   vertical-align: middle;
 }
 
-/* A box the workspace can write to is enabled (see TaskCheck); the published site's stay disabled,
-   so the cursor is the only thing that says which is which. */
-.markdown-view .task-list-item input[type="checkbox"]:not(:disabled) {
-  cursor: pointer;
-}
-
-/* Task table (remarkTaskLine): a checklist that uses task notation renders as one sortable table —
-   state cell, task text with chips, and scheduled/due columns. */
-.markdown-view table.task-table {
-  display: table;
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.markdown-view .task-table th {
-  background: transparent;
-  border-block: none;
-  border-bottom: 1px solid var(--line);
-  padding: 4px 10px;
-}
-
-.task-table-sort {
-  border: none;
-  background: none;
-  padding: 0;
-  font: inherit;
-  letter-spacing: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-
-.task-table-sort:hover {
-  color: var(--text);
-}
-
-.markdown-view .task-table td {
-  padding: 5px 10px;
-  border-block: none;
-  border-bottom: 1px solid var(--line);
-  vertical-align: baseline;
-}
-
-.markdown-view .task-table td.task-row-date {
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  font-size: 0.85em;
-  color: var(--muted);
-}
-
-.markdown-view .task-table td.task-row-due {
-  color: var(--danger);
-}
-
-.markdown-view .task-row-state {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
-
-/* The state cell doubles as the control: a native select stripped to the badge's text look. */
-.markdown-view select.task-row-state {
-  appearance: none;
-  -webkit-appearance: none;
-  border: none;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-}
-
-.markdown-view select.task-row-state:hover {
-  color: var(--text);
-}
-
-/* The date cells double as their control, the same way the state cell does: a button wearing the
-   cell's own text look, so picking a date is a click on what the row already shows — which opens
-   the workspace's own calendar (TaskDatePicker) rather than the browser's native one. A cell with
-   no date reads as blank until the row is hovered or keyboard-focused — an untouched table stays
-   quiet rather than showing a row of empty controls. */
-.markdown-view .task-row-date-input {
-  appearance: none;
-  -webkit-appearance: none;
-  border: none;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.markdown-view .task-row-date-input[data-empty] {
-  opacity: 0;
-}
-
-.markdown-view tr.task-row:hover .task-row-date-input[data-empty],
-.markdown-view .task-row-date-input[data-empty]:focus-visible {
-  opacity: 1;
-}
-
-/* The date cell's own calendar (TaskDatePicker), a floating layer (variant 3) hung under the cell.
-   It is drawn in the workspace's tokens instead of the browser's native chrome, and its actions are
-   the two text controls DELETE and SAVE — a destructive choice reads as itself, not as a button. */
-.task-date-picker {
-  position: fixed;
-  z-index: 40;
-  width: 248px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--panel);
-  box-shadow: 0 16px 38px color-mix(in srgb, #000 18%, transparent);
-}
-
-.task-date-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.task-date-head button {
-  border: 0;
-  padding: 2px 8px;
-  color: var(--muted);
-  background: transparent;
-  font-size: calc(14px * var(--font-scale, 1));
-  line-height: 1.2;
-  cursor: pointer;
-}
-
-.task-date-head button:hover,
-.task-date-head button:focus-visible {
-  color: var(--text);
-}
-
-.task-date-month {
-  color: var(--text);
-  font-size: calc(13px * var(--font-scale, 1));
-  font-weight: 500;
-}
-
-.task-date-weekdays {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  margin-bottom: 4px;
-}
-
-.task-date-weekdays span {
-  padding: 3px 0;
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: calc(10px * var(--font-scale, 1));
-  text-align: center;
-}
-
-.task-date-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-}
-
-.task-date-day {
-  display: grid;
-  width: 100%;
-  height: 30px;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 0;
-  color: var(--muted);
-  background: transparent;
-  font-size: calc(12px * var(--font-scale, 1));
-  cursor: pointer;
-}
-
-.task-date-day:hover,
-.task-date-day:focus-visible {
-  color: var(--text);
-  background: var(--panel-soft);
-}
-
-/* Today is where the mark's ring goes: the cursor's own place, said in the chrome's one color. */
-.task-date-today {
-  box-shadow: inset 0 0 0 1px var(--mark);
-}
-
-/* The working choice is a filled mark, like the modal's primary button: the one day this dialog is
-   about. */
-.task-date-day[aria-pressed="true"] {
-  color: #fff;
-  background: var(--mark);
-  font-weight: 600;
-}
-
-.task-date-actions {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 10px;
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-
-/* DELETE and SAVE are the picker's decisions, so they are text controls: muted, inking on hover,
-   the affirmative taking weight — nothing filled, nothing boxed. */
-.task-date-actions button {
-  border: 0;
-  padding: 4px 6px;
-  color: var(--muted);
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: calc(11px * var(--font-scale, 1));
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  cursor: pointer;
-}
-
-.task-date-actions button:hover,
-.task-date-actions button:focus-visible {
-  color: var(--text);
-}
-
-/* SAVE is the affirmative of the two decisions, so it sits in full ink at rest. */
-.task-date-actions button.task-date-save {
-  color: var(--text);
-}
-
-.markdown-view tr.task-row-done td.task-row-text {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-
 .wiki-link-wrap {
   position: relative;
   display: inline-block;
@@ -4718,6 +3767,102 @@ textarea.modal-input:focus-visible {
      the target — the frame included, which slid the chrome bar out of the top of its own window with
      no way to scroll it back. `clip` clips the same but is not scrollable, so only the body moves. */
   overflow: clip;
+}
+
+/* Keep the scrollable body mounted and out of the focus order while its edge button is visible. */
+.wiki-preview[data-parked] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  translate: 36px 0;
+}
+
+.wiki-preview[data-parked="left"] {
+  translate: -36px 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wiki-preview {
+    transition: opacity 140ms, translate 160ms ease-out, visibility 160ms;
+  }
+}
+
+.preview-edge {
+  position: fixed;
+  z-index: 99;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 80dvh;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+
+.preview-edge:empty {
+  display: none;
+}
+
+.preview-edge-left {
+  left: var(--rail-width);
+}
+
+.preview-edge-right {
+  right: 0;
+}
+
+.preview-restore {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 12px;
+  width: 28px;
+  background: var(--bg);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-left: 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.preview-edge-right .preview-restore {
+  border-left: 1px solid var(--line);
+  border-right: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.preview-restore span {
+  writing-mode: vertical-rl;
+  max-height: min(128px, 20dvh);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preview-restore svg {
+  color: var(--mark);
+}
+
+.preview-restore:is(:hover, :focus-visible) {
+  background: var(--panel-soft);
+  color: var(--text);
+  border-color: var(--line-strong);
+  outline-offset: -3px;
+}
+
+@media (max-width: 700px) {
+  .preview-restore {
+    width: 24px;
+    min-height: 44px;
+    justify-content: center;
+    padding-block: 6px;
+  }
 }
 
 .wiki-preview::before {
@@ -4979,8 +4124,8 @@ textarea.modal-input:focus-visible {
 
 .wiki-preview-resize {
   position: absolute;
-  width: 14px;
-  height: 14px;
+  width: 10px;
+  height: 10px;
   border: 0;
   padding: 0;
   background: transparent;
@@ -5011,13 +4156,12 @@ textarea.modal-input:focus-visible {
   cursor: nwse-resize;
 }
 
-/* Edge handles drag one dimension alone. Their 14px hit areas match the corner handles and sit
-   underneath them where they overlap. */
+/* Leave the title bar free to drag and its buttons free to click. */
 .wiki-preview-resize-w {
   top: 0;
   bottom: 0;
   left: 0;
-  width: 14px;
+  width: 6px;
   height: auto;
   cursor: ew-resize;
 }
@@ -5026,7 +4170,7 @@ textarea.modal-input:focus-visible {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 14px;
+  width: 6px;
   height: auto;
   cursor: ew-resize;
 }
@@ -5035,7 +4179,7 @@ textarea.modal-input:focus-visible {
   top: 0;
   left: 0;
   right: 0;
-  height: 14px;
+  height: 5px;
   width: auto;
   cursor: ns-resize;
 }
@@ -5044,7 +4188,7 @@ textarea.modal-input:focus-visible {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 14px;
+  height: 8px;
   width: auto;
   cursor: ns-resize;
 }
@@ -5097,7 +4241,7 @@ textarea.modal-input:focus-visible {
   flex-shrink: 0;
 }
 
-.note-aside > .backlinks {
+.note-aside .backlinks {
   flex: 1 1 280px;
   min-width: 0;
 }
@@ -5109,7 +4253,7 @@ textarea.modal-input:focus-visible {
   gap: 8px;
   align-items: baseline;
   justify-content: space-between;
-  margin: 0 0 8px;
+  margin: 0 0 10px;
 }
 
 /* The count rides the heading's right end, in mono so a two-digit count keeps the label's width. */
@@ -5153,23 +4297,28 @@ textarea.modal-input:focus-visible {
   color: var(--text);
 }
 
-/* The Contents outline is one entry per row (a wrapped outline is not an outline) and quieter than
-   a backlink: it navigates inside the note you are already reading, not away from it. Indentation
-   by heading level is inline, since the depth is data. */
+/* Use a single vertical guide for the outline, with ink and position both
+   indicating the section at the reading edge. */
 .note-toc .backlink-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+  border-inline-start: 1px solid var(--line);
 }
 
-.note-toc-entry {
-  width: auto;
-  color: var(--muted);
-  font-weight: 400;
+.note-aside .note-toc-entry {
+  position: relative;
+  padding-inline-start: calc(14px + var(--depth, 0) * 14px);
 }
 
-.note-toc-entry:hover {
-  color: var(--text);
+.note-aside .note-toc-entry[aria-current="location"] {
+  font-weight: 500;
+  color: var(--mark);
+}
+
+.note-toc-entry[aria-current="location"]::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 0;
+  width: 2px;
+  background: currentColor;
 }
 
 /* The aside is a column sized from the viewport, so its links are one per row and clipped rather
@@ -5185,7 +4334,8 @@ textarea.modal-input:focus-visible {
   width: 100%;
   flex: 0 0 auto;
   overflow: hidden;
-  padding: 3px 0;
+  padding-block: 5px;
+  line-height: 1.45;
   font-size: calc(14px * var(--font-scale, 1));
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5200,6 +4350,14 @@ textarea.modal-input:focus-visible {
      at a fixed screen size, so height is the budget for how much neighbourhood fits before the
      view has to stop zooming out (see fitGraphView's floor). */
   height: 280px;
+  border-radius: var(--radius);
+  background-image: radial-gradient(var(--line) 0.75px, transparent 0.9px);
+  background-size: 14px 14px;
+  background-position: center;
+}
+
+.note-aside .aside-graph .graph-canvas {
+  background: transparent;
 }
 
 /* Unlike the opt-in floating panel, this canvas sits in the page's scroll flow, so a flick that
@@ -5274,81 +4432,89 @@ textarea.modal-input:focus-visible {
   display: none;
 }
 
-/* Wide reading layouts span the sheet so the aside stays at the window's right edge. The
-   main column remains centered in the space left beside it and keeps the selected content width.
-   Narrow screens, edit/split and the live home retain their stacked layout. */
+/* In a narrow window the related links follow the article. On wider screens the
+   list can scroll separately, leaving the graph its own space at the bottom. */
+.note-aside-sections {
+  display: contents;
+}
+
+.note-aside-graph {
+  flex: 1 1 280px;
+}
+
 @media (min-width: 1100px) {
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) {
+  .note-reader {
     max-width: none;
   }
 
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) > .note-layout {
+  .note-layout {
     flex-direction: row;
     align-items: flex-start;
-    gap: 60px;
+    gap: clamp(32px, 5vw, 88px);
   }
 
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) > .note-layout > .note-main {
+  .note-layout > .note-main {
     max-width: var(--content-width, 880px);
     margin-inline: auto;
   }
 
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) > .note-layout > .note-aside {
-    /* Keep a quiet inset around the aside text, with its ground reaching toward the window edge. */
-    --aside-pad: 16px;
+  .note-layout > .note-aside {
     position: sticky;
-    top: calc(32px - var(--aside-pad)); /* the reader's 32px of breathing room, less the ground's own */
-    flex: 0 0 calc(clamp(240px, 24vw, 380px) + var(--aside-pad) * 2);
+    /* The reader's scrollport already includes its top padding. */
+    top: 0;
+    height: calc(100dvh - 2 * var(--page-inset));
+    background: var(--panel);
+    flex: 0 0 clamp(244px, 22vw, 328px);
     flex-direction: column;
     flex-wrap: nowrap;
-    /* The rail is the window's height, not its content's: it holds the graph at its foot whatever the
-       note above it has to say. It takes the sheet's own ground, so a rail longer than its sections
-       shows nothing but the page it already stood on. */
-    /* Start and end the rail without ever moving it: it always starts at tabstrip (38px) + the
-       reader's breathing room (32px) + the sticky offset below (16px) — the sticky constraint binds
-       on every note, since breadcrumbs and properties render inside the main column, never above the
-       row. Ending 32px above the viewport foot (the reader's own bottom padding) keeps the rail off
-       the row's bottom edge, so even scrolled to the very end it stays pinned at its stuck position
-       instead of riding up with the row. No dead scroll tail on short notes; the rail never shifts.
-       dvh, not vh, so a phone browser's toolbar doesn't hang the foot behind it. The gap below shows
-       the same ground color (rail and reader are both --panel), so the seam is invisible. */
-    height: calc(100dvh - 38px - 32px - 16px - 32px);
+    gap: 24px;
     overflow-y: auto;
-    margin-top: calc(-1 * var(--aside-pad));
-    margin-inline: calc(-1 * var(--aside-pad));
-    padding: var(--aside-pad);
-    padding-bottom: calc(18px + var(--aside-pad));
-    background: var(--panel);
+    border-inline-start: 1px solid var(--line);
+    padding-inline-start: clamp(22px, 2.2vw, 38px);
     scrollbar-width: none;
   }
 
-  .workspace:not(.home) .note-reader:not(:has(.note-editor textarea)) > .note-layout > .note-aside > .backlinks {
-    flex: 0 0 auto;
+  .note-aside-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
     width: 100%;
+  }
+
+  .note-aside-sections > .backlinks,
+  .note-aside > .note-aside-graph {
+    flex: none;
+    width: 100%;
+  }
+
+  .note-aside .aside-graph {
+    height: clamp(175px, 24dvh, 266px);
+  }
+
+  .note-aside .backlink {
+    font-size: calc(13px * var(--font-scale, 1));
   }
 }
 
-/* The local graph is the aside's map, not its tail. It sits at the foot of the rail — pushed there by
-   the auto margin when the sections above come up short, held there by the sticky bottom when they
-   overflow — so the note's neighbourhood is on screen whatever else the reader is scrolling through.
-   It keeps the rail's ground, so the rows pass behind it rather than through it, and takes a rule on
-   top: the aside draws no other, and this one is earned by being the edge content disappears under.
-
-   Under 600px of window the pin comes off. The graph is 280px before its heading, and a rail that
-   short has nothing left to show once that much of it is spoken for — so there it goes back to being
-   the last section, and scrolls away with the rest. */
 @media (min-width: 1100px) and (min-height: 600px) {
-  .workspace:not(.home)
-    .note-reader:not(:has(.note-editor textarea))
-    > .note-layout
-    > .note-aside
-    > .note-aside-graph {
-    position: sticky;
-    bottom: 0;
+  .note-aside-sections {
+    overflow-y: auto;
+    /* Let a clipped row fade into the gap above the graph. The last row can scroll clear of it. */
+    padding-bottom: 16px;
+    margin-bottom: -16px;
+    mask-image: linear-gradient(to bottom, black calc(100% - 16px), transparent);
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .note-aside-sections:is(:hover, :focus-within) {
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .note-aside > .note-aside-graph {
     margin-top: auto;
     border-top: 1px solid var(--line);
-    padding-top: 14px;
-    background: var(--panel);
+    padding-top: 12px;
   }
 }
 
@@ -5508,342 +4674,6 @@ textarea.modal-input:focus-visible {
   border: 0;
 }
 
-/* Query layouts (```track-query :layout ...): the engine lays the result out into a ```track-view
-   payload; these style its four shapes. Cards share one quiet panel look; the calendar layout
-   reuses the workspace calendar's grid styles above. */
-.query-view {
-  margin: 12px 0;
-}
-
-.query-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--panel-soft);
-  overflow: hidden;
-}
-
-/* The title link stretches over its whole card — a card holds no other interactive element, so the
-   cover image and the padding open the note too, instead of only the title text. The border echoes
-   on hover so the enlarged click target is visible. */
-.query-card-title a::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
-.query-card:hover {
-  border-color: var(--mark);
-}
-
-.query-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  min-width: 0;
-}
-
-.query-card-title {
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-/* A hidden card title still owns the stretched link above the card. Keeping the anchor in the
-   document preserves keyboard and screen-reader navigation while the card's other content carries
-   the visible identity. */
-.query-card-title-hidden {
-  display: block;
-  height: 0;
-  line-height: 0;
-  overflow: visible;
-}
-
-.query-card-title-hidden .wiki-link {
-  color: transparent;
-}
-
-.query-card-title-hidden .wiki-link:focus-visible {
-  color: var(--mark);
-  font-size: 1rem;
-  line-height: 1.35;
-  outline: 2px solid var(--mark);
-  outline-offset: 2px;
-}
-
-.query-card-meta {
-  font-size: calc(12px * var(--font-scale, 1));
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.query-card-meta-key {
-  opacity: 0.75;
-}
-
-.query-card-meta-key::after {
-  content: ":";
-}
-
-/* List: the title link is the row's primary content, so there is no redundant `title` table
-   header. Additional query columns remain as compact metadata. */
-.query-list {
-  margin: 12px 0;
-  padding: 0;
-  list-style: none;
-}
-
-.query-list-item {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-  padding: 7px 2px;
-  border-bottom: 1px solid var(--line);
-}
-
-.query-list-item:first-child {
-  border-top: 1px solid var(--line);
-}
-
-.query-list-title {
-  min-width: 0;
-  font-weight: 600;
-}
-
-.query-list-meta {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: calc(12px * var(--font-scale, 1));
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.query-list-meta-key {
-  opacity: 0.75;
-}
-
-.query-list-meta-key::after {
-  content: ":";
-}
-
-/* Board: one lane per grouping value, laid side by side and scrolling horizontally when they
-   overflow — the reading column stays put. */
-.query-board {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  overflow-x: auto;
-  padding-bottom: 6px;
-}
-
-.query-lane {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 0 0 220px;
-  min-width: 0;
-}
-
-.query-lane-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 2px;
-  font-size: calc(12px * var(--font-scale, 1));
-  font-weight: 600;
-}
-
-.query-lane-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.query-lane-count {
-  color: var(--muted);
-  font-weight: 400;
-}
-
-/* Gallery: a responsive grid of cover cards. */
-.query-gallery {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 10px;
-}
-
-.query-card-cover {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-
-/* No cover: a flat panel face with the icon (or the no-image glyph) centered — the content is the
-   signal, so the surface stays quiet. */
-.query-card-cover-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 40px;
-  color: var(--muted);
-}
-
-.query-card-noimage {
-  width: 40px;
-  height: 40px;
-  opacity: 0.55;
-}
-
-/* Calendar: stacked read-only month grids, each reusing the calendar-* grid styles. */
-.query-calendar {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.query-calendar .calendar-head {
-  margin-bottom: 8px;
-}
-
-.query-calendar .calendar-title {
-  font-size: calc(16px * var(--font-scale, 1));
-}
-
-.query-calendar .calendar-day {
-  min-height: 64px;
-}
-
-.query-calendar .calendar-day-note .wiki-link {
-  color: inherit;
-}
-
-/* ```taskboard fence: a kanban board of the note's task lines, one column per configured state.
-   Columns scroll horizontally inside the board so a wide state set never widens the page. */
-.task-board {
-  margin: 12px 0;
-}
-
-.task-board-columns {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
-
-.task-column {
-  flex: 1 0 170px;
-  min-width: 170px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--panel-soft);
-}
-
-.task-column-dragover {
-  outline: 2px solid var(--mark);
-  outline-offset: -2px;
-}
-
-.task-column-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.task-column-name {
-  font-size: 0.8em;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-
-.task-column-count {
-  font-size: 0.8em;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.task-card {
-  margin: 0 0 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-
-.task-card:last-child {
-  margin-bottom: 0;
-}
-
-.task-card[draggable="true"] {
-  cursor: grab;
-}
-
-.task-card-done .task-card-text {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-
-.task-card-text {
-  font-size: 0.9em;
-  overflow-wrap: anywhere;
-}
-
-.task-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
-  margin-top: 6px;
-}
-
-.task-card-meta:empty {
-  display: none;
-}
-
-.task-chip {
-  /* inline-block also keeps a done line's strikethrough from running through the chips */
-  display: inline-block;
-  font-size: 0.75em;
-  padding: 1px 6px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.task-chip-priority {
-  color: var(--mark);
-  border-color: var(--mark);
-}
-
-.task-chip-due {
-  color: var(--danger);
-  border-color: var(--danger);
-}
-
-.task-card-state {
-  margin-left: auto;
-  font-size: 0.75em;
-  padding: 1px 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--panel-soft);
-  color: var(--text);
-}
-
 /* GFM footnotes: remark-gfm renders the definitions as a trailing <section class="footnotes"> with
    numbered back-links; set it off from the body as smaller, muted end matter. */
 .markdown-view .footnotes {
@@ -5921,24 +4751,6 @@ textarea.modal-input:focus-visible {
 .mindmap-root rect {
   fill: color-mix(in srgb, var(--mark) 14%, var(--panel));
   stroke: var(--mark);
-}
-
-/* A task row on the day page: the marker says which date put it here, the note title trails as
-   quiet provenance. */
-.day-tasks {
-  margin-top: 24px;
-}
-
-.day-task-mark {
-  display: inline-block;
-  width: 1em;
-  color: var(--muted);
-}
-
-.day-task-note {
-  margin-left: 8px;
-  color: var(--muted);
-  font-weight: 400;
 }
 
 /* Only the margins here: the typography comes from the shared section-label rule. */
@@ -6073,114 +4885,3 @@ textarea.modal-input:focus-visible {
 .metrics-dashboard-meta dl { margin: 8px 0; }
 .metrics-dashboard-meta dl > div { display: grid; grid-template-columns: minmax(6em, 1fr) 3fr; gap: 12px; }
 .metrics-dashboard-meta dd { margin: 0; white-space: pre-wrap; }
-
-
-/* Timeline controls use the text-control variant; content stays on the reader sheet. */
-.task-timeline {
-  margin-block: 1.5em;
-}
-.task-timeline-toggle {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-}
-.task-timeline-toggle:hover,
-.task-timeline-toggle:focus-visible {
-  color: var(--text);
-}
-.task-timeline-toggle[aria-expanded="true"] {
-  color: var(--text);
-  font-weight: 500;
-}
-.task-timeline-items,
-.task-timeline-history {
-  padding-inline-start: 0;
-  list-style: none;
-}
-.task-timeline-items li,
-.task-timeline-history li {
-  margin-block: 0.5em;
-  overflow-wrap: anywhere;
-}
-.task-timeline-history time {
-  color: var(--muted);
-}
-
-.agent-timeline {
-  width: 100%;
-  max-width: var(--measure);
-  margin-inline: auto;
-  padding: 2em 1em;
-}
-.agent-timeline section,
-.agent-timeline details {
-  margin-block: 1.5em;
-}
-.agent-timeline h2,
-.agent-timeline h3 {
-  margin-block-start: 1.5em;
-}
-.agent-timeline p,
-.agent-timeline li {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.agent-timeline summary,
-.timeline-text-button {
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-  background: transparent;
-  border: 0;
-  padding: 0;
-}
-.agent-timeline summary:hover,
-.agent-timeline summary:focus-visible,
-.timeline-text-button:hover,
-.timeline-text-button:focus-visible {
-  color: var(--text);
-}
-.timeline-text-button:disabled {
-  cursor: default;
-  color: var(--faint);
-}
-.agent-form fieldset {
-  border: 0;
-  padding: 0;
-  display: grid;
-  gap: 1em;
-  margin-block: 1em;
-}
-.agent-form label {
-  display: grid;
-  gap: 0.25em;
-}
-.agent-timeline input,
-.agent-timeline select {
-  color: var(--text);
-  font: inherit;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  min-width: 0;
-  max-width: 100%;
-}
-.agent-timeline input:focus,
-.agent-timeline select:focus {
-  border-bottom-color: var(--mark);
-}
-.agent-timeline textarea {
-  color: var(--text);
-  font: inherit;
-  background: var(--panel-soft);
-  border: 1px solid var(--line);
-  min-height: 5em;
-  resize: vertical;
-}
-.agent-events pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}

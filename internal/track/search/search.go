@@ -3,17 +3,13 @@
 //
 // It lives here rather than in internal/cli because the composition is engine work, not a command:
 // the store answers title and body separately (SearchScoped is title-only; body goes through
-// SearchBodyFTS), and reading the matched files for a line number and snippet needs config. The web
-// workspace is the second caller — it could not reuse the CLI's copy, since internal/cli imports the
-// web server.
+// SearchBodyFTS), and locating matched lines needs the current search context.
 package search
 
 import (
 	"errors"
 	"fmt"
-	"github.com/ttak0422/track/internal/track/vaultfile"
-	"os"
-	"path/filepath"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +18,7 @@ import (
 	"github.com/ttak0422/track/internal/track/config"
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/store"
+	"github.com/ttak0422/track/internal/track/vaultfile"
 )
 
 // Vault is one reachable vault a cross-vault search reads: the name that labels its rows ("" for a
@@ -59,10 +56,43 @@ func AddPaths(cfg *config.Config, results []store.SearchResult) {
 	}
 }
 
-func Scoped(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) ([]store.SearchResult, error) {
+const DefaultLimit = 50
+
+// Page reports only omissions caused by the result cap. A partial read
+// or an unavailable vault is reported separately by the caller.
+type Page struct {
+	Results   []store.SearchResult
+	Truncated bool
+}
+
+// Ask the normal ranking pipeline for one more distinct candidate. MaxInt
+// already holds every result that can fit in a slice.
+func pageLimits(limit int) (visible, fetch int) {
 	if limit <= 0 {
-		limit = 50
+		limit = DefaultLimit
 	}
+	if limit == math.MaxInt {
+		return limit, limit
+	}
+	return limit, limit + 1
+}
+
+func page(results []store.SearchResult, limit int) Page {
+	if len(results) > limit {
+		return Page{Results: results[:limit], Truncated: true}
+	}
+	return Page{Results: results}
+}
+
+// Scoped counts one extra match after deduplicating across scopes.
+func Scoped(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) (Page, error) {
+	visible, fetch := pageLimits(limit)
+	rows, err := scopedCandidates(cfg, s, query, fetch, scope)
+	return page(rows, visible), err
+}
+
+// Candidate limits include one extra slot to detect truncation.
+func scopedCandidates(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) ([]store.SearchResult, error) {
 	switch scope {
 	case store.SearchTitle:
 		results, err := s.SearchScoped(query, limit, scope)
@@ -84,8 +114,7 @@ func Scoped(cfg *config.Config, s *store.Store, query string, limit int, scope s
 		if err != nil {
 			return nil, err
 		}
-		// ponytail: title hits spend the shared budget first, so a query matching `limit` titles
-		// leaves the body group empty. Give each group its own limit if that ever shows up.
+		// Title matches have priority. A page probe can reach the body group even when all visible slots went to titles.
 		results = append(results, body...)
 		for _, result := range body {
 			seen[result.NoteID] = true
@@ -106,10 +135,6 @@ func Scoped(cfg *config.Config, s *store.Store, query string, limit int, scope s
 	}
 }
 
-// bodySearchResults finds notes whose body matches every query term. It prefers the FTS5 index (fast,
-// bm25-ranked) and falls back to a per-file scan only for queries with a term too short to form a
-// trigram (see store.BodyQueryUsesFTS), so short and two-character CJK queries still work. Either path
-// then locates the first matching line in the file to preserve the line-number + snippet contract.
 // Match values, the discriminator a frontend groups on.
 const (
 	MatchTitle = "title"
@@ -182,99 +207,53 @@ func bodySearchResults(cfg *config.Config, s *store.Store, query string, limit i
 	if len(groups) == 0 {
 		return []store.SearchResult{}, nil
 	}
-	var (
-		out []store.SearchResult
-		err error
-	)
-	if store.BodyQueryUsesFTS(query) {
-		out, err = bodySearchFTS(cfg, s, query, limit, skip)
+	// Over-fetch by the skip count so title hits do not shrink the page.
+	fetch := limit + len(skip)
+	var hits []store.SearchResult
+	var err error
+	indexed := store.BodyQueryUsesFTS(query)
+	if indexed {
+		hits, err = s.SearchBodyFTS(query, fetch)
 	} else {
-		out, err = bodySearchScan(cfg, s, groups, limit, skip)
+		hits, err = s.ScanCachedBodies(fetch, func(body string) bool { return bodyMatchesAnyGroup(body, groups) })
 	}
-	mark(out, MatchBody)
-	return out, err
-}
-
-// bodySearchFTS serves a body query from the FTS index, keeping its relevance order and reading only
-// the matched files to attach a line number and snippet.
-func bodySearchFTS(cfg *config.Config, s *store.Store, query string, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
-	// Over-fetch by the skip count so notes already returned as title hits do not shrink the page.
-	hits, err := s.SearchBodyFTS(query, limit+len(skip))
 	if err != nil {
 		return nil, err
 	}
-	groups := store.BodyGroups(query)
 	out := make([]store.SearchResult, 0, len(hits))
 	for _, hit := range hits {
 		if skip[hit.NoteID] {
 			continue
 		}
+		// The final candidate can't be visible, even after merging vaults.
+		// Reading its file would do extra I/O and could cause a spurious partial read.
+		if len(out) == limit-1 {
+			out = append(out, hit)
+			break
+		}
 		hit.Path = cfg.PathForKind(hit.FileKind, hit.NoteID)
-		var readErr error
-		hit.Line, hit.Snippet, readErr = fileLineMatchGroups(hit.Path, groups)
-		if readErr != nil {
-			var local *vaultfile.Error
-			if !errors.As(readErr, &local) {
-				return nil, readErr
-			}
-			if err := s.AddReadIssue(store.FileReadIssue(hit.NoteID, hit.Path, cfg.MetadataPath(hit.NoteID), readErr.Error(), true)); err != nil {
+		if s.IsSearchSnapshot() || !indexed {
+			body, err := s.CachedBody(hit.NoteID)
+			if err != nil {
 				return nil, err
+			}
+			hit.Line, hit.Snippet = bodyLineMatchGroups(body, groups)
+		} else {
+			var readErr error
+			hit.Line, hit.Snippet, readErr = fileLineMatchGroups(hit.Path, groups)
+			if readErr != nil {
+				var local *vaultfile.Error
+				if !errors.As(readErr, &local) {
+					return nil, readErr
+				}
+				if err := s.AddReadIssue(store.FileReadIssue(hit.NoteID, hit.Path, cfg.MetadataPath(hit.NoteID), readErr.Error(), true)); err != nil {
+					return nil, err
+				}
 			}
 		}
 		out = append(out, hit)
-		if len(out) >= limit {
-			break
-		}
 	}
-	return out, nil
-}
-
-// bodySearchScan is the short-term fallback: it scans note files for one containing every term, then
-// sorts by recency (bm25 is unavailable off the index). It is only reached for queries the trigram
-// index cannot serve, so full scans stay off the common path.
-func bodySearchScan(cfg *config.Config, s *store.Store, groups [][]string, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
-	notes, err := s.SearchRefs()
-	if err != nil {
-		return nil, err
-	}
-	refs := make(map[int64]store.SearchResult, len(notes))
-	for _, n := range notes {
-		refs[n.NoteID] = n
-	}
-	paths, err := scanSearchFiles(cfg, s)
-	if err != nil {
-		return nil, err
-	}
-	var out []store.SearchResult
-	for _, path := range paths {
-		id, err := note.IDFromPath(path)
-		ref, indexed := refs[id]
-		if err != nil || !indexed || skip[id] {
-			continue
-		}
-		raw, err := vaultfile.Read(path)
-		if err != nil {
-			var local *vaultfile.Error
-			if !errors.As(err, &local) {
-				return nil, err
-			}
-			if err := s.AddReadIssue(store.FileReadIssue(id, path, cfg.MetadataPath(id), err.Error(), true)); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		body, _, _ := note.SplitLegacyFootmatter(string(raw))
-		if !bodyMatchesAnyGroup(body, groups) {
-			continue
-		}
-		ref.Path = cfg.PathForKind(ref.FileKind, id)
-		ref.Line, ref.Snippet = bodyLineMatchGroups(body, groups)
-		out = append(out, ref)
-	}
-	Sort(out)
-	if len(out) > limit {
-		out = out[:limit]
-	}
+	mark(out, MatchBody)
 	return out, nil
 }
 
@@ -298,32 +277,8 @@ func cmpDesc[T ~int64](a, b T) int {
 	}
 }
 
-func scanSearchFiles(cfg *config.Config, s *store.Store) ([]string, error) {
-	var out []string
-	for _, root := range []string{cfg.NoteDir(), cfg.JournalDir()} {
-		entries, err := vaultfile.ReadDir(root)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			if stateErr := s.AddReadIssue(store.ReadIssue{Path: root, Reason: err.Error()}); stateErr != nil {
-				return nil, stateErr
-			}
-			continue
-		}
-		for _, entry := range entries {
-			if !entry.IsDir() && slices.Contains(cfg.Extensions, filepath.Ext(entry.Name())) {
-				out = append(out, filepath.Join(root, entry.Name()))
-			}
-		}
-
-	}
-	slices.Sort(out)
-	return out, nil
-}
-
 // bodyContainsAll reports whether body contains every term as a case-insensitive substring (implicit
-// AND), matching the trigram FTS semantics so the scan fallback agrees with the indexed path.
+// AND), matching the substring semantics of the indexed path.
 func bodyContainsAll(body string, terms []string) bool {
 	lowerBody := strings.ToLower(body)
 	for _, term := range terms {
@@ -403,7 +358,13 @@ func truncateSearchSnippet(s string, max int) string {
 //
 // A vault whose own query fails comes back in the second value rather than sinking the search; the
 // error return is reserved for a caller mistake — an unknown scope — that no vault can degrade.
-func Federated(vaults []Vault, query string, limit int, scope store.SearchScope) ([]store.SearchResult, []Failed, error) {
+func Federated(vaults []Vault, query string, limit int, scope store.SearchScope) (Page, []Failed, error) {
+	visible, fetch := pageLimits(limit)
+	rows, failed, err := federatedCandidates(vaults, query, fetch, scope)
+	return page(rows, visible), failed, err
+}
+
+func federatedCandidates(vaults []Vault, query string, limit int, scope store.SearchScope) ([]store.SearchResult, []Failed, error) {
 	switch scope {
 	case store.SearchTitle:
 		results, failed := federatedTitle(vaults, query, limit)
@@ -522,6 +483,10 @@ func federatedBody(vaults []Vault, query string, limit int, seen map[vaultKey]bo
 		if err != nil {
 			failed = append(failed, Failed{Vault: v.Name, Err: err})
 			continue
+		}
+		if limit == 1 && len(page) > 0 {
+			page[0].Vault = v.Name
+			return page, failed
 		}
 		for i := range page {
 			page[i].Vault = v.Name

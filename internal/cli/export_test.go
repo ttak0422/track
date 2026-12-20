@@ -30,8 +30,24 @@ func TestExportCommandRendersMarkdown(t *testing.T) {
 	if strings.Contains(out, "[[") || strings.Contains(out, "<journal") {
 		t.Fatalf("track syntax leaked into output: %q", out)
 	}
-	if !strings.Contains(out, "```lua\nprint(1)\n```") {
-		t.Fatalf("babel header args not stripped: %q", out)
+	if !strings.Contains(out, "```lua :name hi :results output\nprint(1)\n```") {
+		t.Fatalf("fence changed in export: %q", out)
+	}
+}
+
+func TestSearchAndExportLegacyFences(t *testing.T) {
+	vault := t.TempDir()
+	body := "```track-query\nTABLE title FROM #example\n```\n\n```sh :exports results\necho legacytext\n```\n"
+	if out, code := runIn(t, vault, "new", "--title", "Legacy", "--id", "100", "--body", body); code != 0 {
+		t.Fatalf("new: %v", out)
+	}
+	out, code := runIn(t, vault, "search", "--query", "legacytext", "--scope", "body")
+	if code != 0 || len(out["results"].([]any)) != 1 {
+		t.Fatalf("search failed to find the source: %v", out)
+	}
+	got, code := capture(t, func() int { return Run([]string{"export", "--id", "100"}) })
+	if code != 0 || got != body {
+		t.Fatalf("export changed source: %q", got)
 	}
 }
 

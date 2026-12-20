@@ -1,7 +1,7 @@
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { QueryClient, dehydrate } from "@tanstack/react-query";
 import { renderToString } from "react-dom/server";
-import { getAgenda, getNote, getSite, listDatedTasks, listNotes, renderMarkdown, resolveTerm } from "./api";
+import { getAgenda, getNote, getSite, listNotes, resolveTerm } from "./api";
 import { AppTree, createAppRouter } from "./App";
 import { queryKeys } from "./queries";
 
@@ -48,19 +48,14 @@ export async function renderPage(routePath: string): Promise<RenderedPage> {
   return { html, state: JSON.stringify(dehydrate(queryClient)) };
 }
 
-// prefetchForRoute seeds the cache with the data a route renders above the fold. The site entry is
-// always useful (the sidebar/start-page link reads it); a note route — and "/", which renders the start
-// note — additionally prefetches the note and its rendered markdown so the reader paints the body on the
-// first render.
+// The exported note already contains the sanitized Markdown for both SSR and the browser.
 async function prefetchForRoute(queryClient: QueryClient, routePath: string): Promise<void> {
   // Every page's Shell reads the site descriptor (calendar toggle, entry note).
   await queryClient.prefetchQuery({ queryKey: queryKeys.site(), queryFn: getSite });
 
   if (routePath === "/calendar") {
-    // The calendar's above-the-fold content IS the notes list (it derives the per-day notes from it),
-    // plus the dated tasks its cells count.
+    // The month and week views both derive activity from the published notes.
     await queryClient.prefetchQuery({ queryKey: queryKeys.notes(), queryFn: listNotes });
-    await queryClient.prefetchQuery({ queryKey: queryKeys.datedTasks(), queryFn: listDatedTasks });
     return;
   }
 
@@ -71,7 +66,6 @@ async function prefetchForRoute(queryClient: QueryClient, routePath: string): Pr
     const term = date.replaceAll("-", "");
     await queryClient.prefetchQuery({ queryKey: queryKeys.agenda(date), queryFn: () => getAgenda(date) });
     await queryClient.prefetchQuery({ queryKey: queryKeys.resolve(term), queryFn: () => resolveTerm(term) });
-    await queryClient.prefetchQuery({ queryKey: queryKeys.datedTasks(), queryFn: listDatedTasks });
     return;
   }
 
@@ -84,8 +78,4 @@ async function prefetchForRoute(queryClient: QueryClient, routePath: string): Pr
   if (noteID === "") return;
 
   await queryClient.prefetchQuery({ queryKey: queryKeys.note(noteID), queryFn: () => getNote(noteID) });
-  const body = queryClient.getQueryData<{ note: { body: string } }>(queryKeys.note(noteID))?.note.body ?? "";
-  if (body.trim() !== "") {
-    await queryClient.prefetchQuery({ queryKey: queryKeys.render(body), queryFn: () => renderMarkdown(body) });
-  }
 }

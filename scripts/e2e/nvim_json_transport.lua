@@ -17,6 +17,8 @@ vim.fn.writefile({
 assert(vim.uv.fs_chmod(helper,493))
 package.preload["track.config"] = function() return { options = { bin = helper } } end
 local client = require("track.client")
+-- A local bin/track or a packaged binary must never take precedence over this fixture.
+client.bin = function() return helper end
 local notifications=0
 vim.notify=function() notifications=notifications+1 end
 local result,err=client.run_json({"warning"})

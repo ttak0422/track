@@ -7,21 +7,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ttak0422/track/internal/track/calendarevent"
 	"github.com/ttak0422/track/internal/track/index"
 )
 
-func TestCalendarExportDoesNotPublishIndependentEvents(t *testing.T) {
+func TestCalendarExportDoesNotPublishLegacyEvents(t *testing.T) {
 	cfg, st := vaultStore(t)
 	writeVaultNote(t, cfg, 100, "Public note", "Only this note is public.\n")
 	if _, err := index.New(cfg, st).Full(); err != nil {
 		t.Fatal(err)
 	}
-	_, err := calendarevent.Save(cfg, "40000000-0000-4000-8000-000000000001", calendarevent.WriteRequest{
-		Fields:      calendarevent.Fields{Title: "Private calendar event", AllDay: true, Start: "2026-10-29", End: "2026-10-30"},
-		OperationID: "40000000-0000-4000-8000-000000000002",
-	})
-	if err != nil {
+	events := filepath.Join(cfg.VaultDir, "calendar", "events")
+	if err := os.MkdirAll(events, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(events, "40000000-0000-4000-8000-000000000001.json"), []byte(`{"version":1,"title":"Private calendar event"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	out := t.TempDir()

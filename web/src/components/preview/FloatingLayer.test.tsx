@@ -21,7 +21,6 @@ vi.mock("../../queries", () => ({
     isPending: false,
     isError: false,
   }),
-  useRenderQuery: () => ({ data: { markdown: "" } }),
 }));
 vi.mock("../markdown/clipboard", () => ({ copyText: vi.fn(() => Promise.resolve(true)) }));
 // The note body itself is not under test here; a stub keeps the renderer out of the way.
@@ -33,10 +32,10 @@ const bounds = { left: 0, top: 0, width: 300, height: 200 };
 
 // OpenButton opens a note window through the real store, like a search result's float button would;
 // Probe reports the first window's note so a swap's content change is observable.
-function OpenButton({ noteID }: { noteID: string }) {
+function OpenButton({ noteID, left = 0 }: { noteID: string; left?: number }) {
   const floating = useFloating();
   return (
-    <button type="button" onClick={() => floating.open({ kind: "note", noteID }, bounds, false, { pinned: true })}>
+    <button type="button" onClick={() => floating.open({ kind: "note", noteID }, { ...bounds, left }, false, { pinned: true })}>
       open {noteID}
     </button>
   );
@@ -57,6 +56,40 @@ function renderLayer() {
     </FloatingProvider>,
   );
 }
+
+function ReadButton() {
+  const { moveAside } = useFloating();
+  return <button type="button" onClick={moveAside}>Read</button>;
+}
+
+it("restores one edge window with its scroll and focus, leaving the other collapsed at its edge", () => {
+  const { container, getByText } = render(
+    <FloatingProvider>
+      <OpenButton noteID="2" />
+      <OpenButton noteID="3" left={window.innerWidth - 350} />
+      <ReadButton />
+      <FloatingLayer />
+    </FloatingProvider>,
+  );
+  fireEvent.click(getByText("open 2"));
+  fireEvent.click(getByText("open 3"));
+  const [left, right] = container.querySelectorAll<HTMLElement>(".wiki-preview");
+  const body = left.querySelector(".wiki-preview-body")!;
+  body.scrollTop = 130;
+  fireEvent.click(right.querySelector(".wiki-preview-toggle")!);
+  fireEvent.click(getByText("Read"));
+  expect(left).toHaveAttribute("inert");
+  expect(right).toHaveAttribute("inert");
+  fireEvent.click(container.querySelector(".preview-edge-left button")!);
+  expect(left).not.toHaveAttribute("inert");
+  expect(left.querySelector(".wiki-preview-body")).toBe(body);
+  expect(body.scrollTop).toBe(130);
+  expect(left.querySelector(".wiki-preview-toggle")).toHaveFocus();
+  expect(right).toHaveAttribute("inert");
+  fireEvent.click(container.querySelector(".preview-edge-right button")!);
+  expect(right).toHaveClass("collapsed", "pinned");
+  expect(container.querySelector(".preview-restore")).toBeNull();
+});
 
 describe("FloatingLayer note swap", () => {
   beforeEach(() => {

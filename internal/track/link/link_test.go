@@ -39,6 +39,19 @@ func TestRefsSkipsFencedCode(t *testing.T) {
 	}
 }
 
+func TestLinkEditsSkipIndentedFences(t *testing.T) {
+	for _, marker := range []string{"    ```", "\t```", "    ~~~"} {
+		example := "10. Example\n\n" + marker + "md\n    [[Old]]\n" + marker + "\n\n"
+		body := example + "[[Old]]"
+		if got, n := ReplaceRefKey(body, "Old", "New"); n != 1 || got != example+"[[New]]" {
+			t.Errorf("ReplaceRefKey() = %q, %d, want only the link after %q renamed", got, n, marker)
+		}
+		if got, n := UnlinkRefKeys(body, map[string]bool{"Old": true}); n != 1 || got != example+"Old" {
+			t.Errorf("UnlinkRefKeys() = %q, %d, want only the link after %q unlinked", got, n, marker)
+		}
+	}
+}
+
 func TestRefsIgnoresInlineCode(t *testing.T) {
 	got := Refs("`[[foo]]` and [[bar]]")
 	want := []Ref{

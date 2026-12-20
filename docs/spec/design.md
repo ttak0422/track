@@ -1,3 +1,5 @@
+> Apply the reader styles to local and published pages. Editing controls are historical. See [ADR 0088](../adr/0088-markdown-in-neovim.md).
+
 # Web Design Master
 
 The reference for styling web UI (`web/src/styles.css`). When adding or
@@ -6,17 +8,12 @@ none fits, extend this document first — do not invent a one-off treatment.
 
 ## Principles
 
-- **One sheet, floating rail.** The page (`--bg`) surrounds the reader sheet
-  (`--panel`), while navigation floats over the sheet as a compact dock. The
-  dock uses the panel surface, a hairline, and a radius, but no shadow: it is a
-  stable orientation aid, not a lifted card. The reader itself stays full width.
-- **Color belongs to visualizations, and to one salient.** Inside a chart, a
-  diagram, or the graph, color carries meaning (series, zones, event lines). So
-  the UI around them gives it up: chrome, links, and body text are ink and
-  hairlines. The one exception is `--mark`, a vermilion that says *this one* —
-  the keyboard cursor, the active tab, the graph's centre node, the focus ring.
-  It is the chrome's whole colour budget: there is no second accent, and nothing
-  takes the vermilion merely to look alive.
+- **One reading surface.** The desktop rail occupies a fixed strip of `--bg`
+  along the left edge. A hairline separates it from the full-height reader on
+  `--panel`. The note and its related links share that surface.
+- **Use one accent for orientation.** Use `--mark` for the current page,
+  the active heading in Contents, keyboard focus, the search cursor and the
+  graph's centre node. Charts and diagrams use color to distinguish their data.
 - **Heading hierarchy by size and space.** Body headings share one ink and
   weight, with descending sizes and leading space. They carry no rules or
   decorative prefixes, and every rank is larger than bold body text.
@@ -24,41 +21,24 @@ none fits, extend this document first — do not invent a one-off treatment.
   characters); charts, tables, and code blocks run the full column; SVG diagrams stay within prose. The
   Content width setting may widen the prose measure through `--content-measure`,
   while the default difference keeps visualizations reading as content rather than chrome.
-- **A box is earned.** A border or fill exists only to separate a control from
-  content beneath it (quiet chip) or to lift a genuinely floating layer
-  (floating layer). Shadows belong to floating layers alone.
+- **Keep boundaries light.** Hairlines separate navigation from the article.
+  Use a soft fill to reveal an icon button's target and a quiet chip to keep a
+  control legible over content. Reserve shadows for floating layers and the
+  mobile menu buttons.
 - **Tokens only, defined once.** Every color and corner radius comes from the
   custom properties at the top of `web/src/styles.css`; components never
   hardcode hex values or raw radii. Font sizes in chrome scale via
   `calc(...px * var(--font-scale, 1))`.
-- **Hover reveals controls; it does not open surfaces.** A quiet chip fading in
-  over media is hover's job. A panel, an expansion, or anything that covers what
-  is being read opens from an explicit affordance instead.
-  The one exception is the note preview on a resolved `[[wikilink]]`, which is
-  the feature rather than an accident: the link *is* the affordance, so the
-  preview answers "what is behind this" without spending a navigation. It earns
-  the exception by behaving: it waits out a hover-intent delay so a pointer
-  crossing a column of links opens nothing, and it opens only for a link that
-  resolves — a pending or unresolved one is inert. The same narrow exception applies
-  to an external http(s) link's URL popup: the link is the affordance, and the
-  floating layer reveals the destination without changing navigation. Nothing else
-  on a reading surface may take either exception as precedent.
-- **A pointer that cannot hover gets none of it.** Both halves of the rule above
-  are a cursor's idiom. On a touch screen there is no resting on anything — the
-  tap that would open a preview is the tap that follows the link, and it focuses
-  the link besides — and what opens is a window to be dragged, resized, and
-  dismissed by pointing somewhere else. So under `(hover: none)` no preview opens
-  at all (wiki link, graph node, media), the tab's popup is absent, and the
-  controls hover would have revealed stand from the start instead: a reveal that
-  never fires leaves a control nobody can find. The published site is where this
-  is felt — a phone reads it, while the live workspace is desk-bound.
-- **A tap is not a hover.** The rail's flyouts open on hover and toggle on click,
-  and a tap fires `pointerenter` on its way down all the same — so the tap opened
-  the panel and its own click, finding it open, shut it again. Every rail flyout
-  therefore takes its hover handlers from `hoverOpen`, which ignores a touch
-  pointer and leaves the click the whole job; a button that also opens on focus
-  asks for `:focus-visible`, since the focus a tap gives it has a click on its
-  way. A panel a thumb can open is one that opens on a press, not on an arrival.
+- **Keep previews predictable.** Hover can reveal controls over media and
+  preview a resolved wiki link, graph node or external URL. Delay link
+  previews so moving across several links does not open each one in turn.
+  Leave pending and unresolved links alone. Keep controls visible on devices
+  without hover, where tapping a link follows it directly.
+- **Give touch a single action.** History, Hierarchy and Settings open on
+  hover and toggle on click. Use `hoverOpen` to ignore touch pointer entry
+  before a tap. When a panel also opens on focus, check `:focus-visible` so
+  the focus event from a tap does not compete with the click. Search opens on
+  an explicit action.
 
 ## Tokens
 
@@ -67,8 +47,8 @@ values swapped; nothing else branches on theme.
 
 | Token | Role | Light | Dark |
 | --- | --- | --- | --- |
-| `--bg` | Page ground: around the sheet and behind the dock | `#fbfaf8` | `#141618` |
-| `--panel` | The sheet, dock, tab strip, and floating layers | `#ffffff` | `#191c1e` |
+| `--bg` | Navigation rail and page ground | `#fbfaf8` | `#141618` |
+| `--panel` | Reading surface and floating layers | `#ffffff` | `#191c1e` |
 | `--panel-soft` | Sunk ground: code blocks, inputs, and quiet controls | `#f3f2ee` | `#212528` |
 | `--text` | Body ink | `#1a1a18` | `#e9e9e4` |
 | `--muted` | Secondary ink: chrome at rest, inline code, table cells | `#5e5d58` | `#a2a29b` |
@@ -76,7 +56,7 @@ values swapped; nothing else branches on theme.
 | `--line` | Hairline | `#e6e4de` | `#282c2f` |
 | `--line-strong` | Stated rule: link underlines, table headers, and scrollbar thumbs | `#c7c5bd` | `#3e4347` |
 | `--line-node` | Graph node outlines | `#8e8c84` | `#6e7478` |
-| `--mark` | The salient: logo, active tab, the graph's centre node | `#c13a1e` | `#f4785e` |
+| `--mark` | Current page, active heading, focus ring and central graph node | `#c13a1e` | `#f4785e` |
 
 `--mark` is the only colored token the chrome carries, and it colors text and
 fills as well as rules — the keyboard cursor's bars, a filled `.primary-button`
@@ -139,29 +119,35 @@ Body headings use one descending scale, relative to the prose size.
 | Body `h3` | 21px / 1.5 | 700 |
 | Body `h4` | 19px / 1.5 | 700 |
 | Body `h5` | 18px / 1.5 | 700 |
-| Note title (`.note-title`) | 26px / 1.4 | 500 |
-| Meta, captions, tables, the aside, tabs | 13–14px | 400 |
+| Note title (`.note-title`) | 28–40px / 1.3 | 700 |
+| Meta, captions, tables, the aside | 13–14px | 400 |
 | `.label` (section label) | 11px, `.12em`, uppercase, `--faint` | 500 |
 
-The note title stays at 1.625× the body: note titles run long (`20260805 表現力ベンチ
-ゴールデータでの再現`), and a larger one simply folds to two lines.
+The note title uses `clamp(28px, 2.8vw, 40px)` multiplied by the reader’s font
+scale, with `-0.025em` letter spacing and `0.75em` below it. On a full page, a
+plain-text `h1` that exactly matches the title and opens the Markdown body
+serves as the title. Keep its anchor, source lines and position in the outline,
+including the numbering of later headings with the same text. The title still
+offers its copy button. Preserve distinct, formatted or later headings. A
+floating note has its own title bar and renders the complete Markdown body.
 
 Body `h1`–`h5` all use `--text`, weight 700, and line-height 1.5, with no
 border or generated symbol. Their sizes descend from 26px to 18px at the default
 16px prose size and follow the font-size setting. Even `h5` stays larger than
 inline bold. Leading space descends with rank: 44px for `h1` and `h2`, 32px for
 `h3`, 26px for `h4`, and 22px for `h5`. Paragraphs and lists lead with 13px,
-list items with 7px. A body `h1` still renders when it repeats the chrome note
-title (`.note-title`); the chrome title keeps its own weight of 500 and leading.
+list items with 7px.
 
 ## The reading surface
 
 - The reader column is `--content-width` (880px by default, and a setting).
   Charts, tables, and code blocks fill it; inline diagrams keep the prose cap.
-- Prose — paragraphs, lists, headings, the title, the meta strip — defaults to
-  `--measure` inside that column and follows the setting through
-  `--content-measure`. The cap lands on `.markdown-view > *`, and the block-level
-  elements that bleed opt out by name.
+- The optional `.note-context` row places breadcrumbs and properties above
+  the title. It wraps within the main column. When enabled, sharing actions
+  follow the body in the same column.
+- Prose, including the title, defaults to `--measure` and follows the Content
+  width setting through `--content-measure`. The cap applies to
+  `.markdown-view > *`. Full-width blocks opt out by name.
 - Body copy carries no color and no background. Links are ink with a
   `--line-strong` underline (see variant 8); inline code is mono and `--muted`
   with no chip, because a filled chip in a Japanese line makes the line ripple.
@@ -170,9 +156,9 @@ title (`.note-title`); the chrome title keeps its own weight of 500 and leading.
   small text. Its popup and zoom controls remain available for detail. Explicit pan/zoom clips
   inside the frame without widening the page. Resizing refits an untouched view; an explicit pan
   or zoom stays put until Reset, whose target follows the latest width.
-- On wide reading surfaces, the note layout spans the sheet: the aside stays at the right window
-  edge with its existing inset, while the main column remains capped and centered in the space
-  beside it. Narrow screens and edit/split views stack the aside below the note.
+- At 1100px and wider the main column is centered in the space beside the
+  note's aside. Below 1100px the aside follows the article. The reader scrolls
+  the whole page, including the title and breadcrumbs.
 
 ### Note flag watermarks
 
@@ -189,7 +175,7 @@ retain their existing treatment. A confidentiality marker is not access control.
 Visible overflow uses the same quiet scrollbar everywhere: an 8px thumb,
 transparent track, and a rounded `--line-strong` thumb with a transparent
 inset. Hover moves the thumb to `--muted`. Scrollers whose chrome would compete
-with the content — code blocks, the rail, tab overflow, and preview panes — may
+with the content — code blocks, the rail and preview panes — may
 keep their bars hidden.
 
 The ordinary read-only note uses the reader's visible scrollbar; its thumb
@@ -204,29 +190,24 @@ remaining an inked edge.
 
 ### Source-line marker
 
-Reading mode carries one quiet orientation aid: a zero-height sticky strip at
-the head of the preview whose label — the section-label recipe (variant 6) —
-hangs in the gutter left of the column and reports the hundred-line band of the
-note's source sitting at the top of the viewport (`~400`). It is inert: no
-hover, no fill, `pointer-events: none`, `aria-hidden`; it stays quiet until the
-reader passes the first band, and it disappears below 540px, where the column
-takes the whole gutter.
+The left gutter shows a faint label such as `~400` beside the first rendered
+block in each hundred-line band of the source. The marks use the source lines
+stamped on each block and scroll with the prose. Skip the first band and hide
+the gutter at 540px and below. The labels ignore pointer events and carry
+`aria-hidden`.
 
 ## Variants
 
 ### 1. Text control — the default for chrome
 
-Anything sitting directly on the app surface: toggles, segmented modes, nav,
-tags. Plain text, no border, no fill, no radius.
+Toggles and segmented modes use plain text directly on the app surface.
+Leave off borders, fills and corner radii.
 
 - Rest: `color: var(--muted)`.
 - Hover / `:focus-visible`: `color: var(--text)`.
 - Active/selected: `color: var(--text)` plus `font-weight: 500`, or `--mark`
-  where the state is a mode being *on* (the note's display mode, follow).
-- Canonical: `.rail-button`, `.graph-reset`, `.note-tags button`.
-- In the icon rail the same states are carried by the glyph rather than a
-  label. Navigation never takes the active treatment: it goes somewhere rather
-  than turns something on.
+  when a mode is active.
+- Use `.graph-reset` as an example. Rail buttons use variant 7.
 
 ### 2. Quiet chip — a control resting on content
 
@@ -254,20 +235,22 @@ Media and deck controls remain quiet chips when their underlying content needs a
 
 ### 3. Floating layer — the only layer that floats
 
-Menus, previews, the search popup, and modal dialogs. These legitimately sit
-above the page, so they alone carry shadows.
+Menus, previews, the search popup and modal dialogs sit above the page. A
+soft shadow separates each floating surface from the content below.
 
 - `background: var(--panel)`, `border: 1px solid var(--line)`, soft
   `box-shadow`. Items inside are text controls (muted rows that ink on hover).
-- Canonical: `.menu-panel`, `.note-menu-panel`, `.modal-card`,
-  `.tab-overflow-panel`, `.tab-tools`.
+- Canonical: `.menu-panel`, `.note-menu-panel`, `.modal-card`.
 - A selection action popover is this same floating-layer variant: it is anchored just
   outside an explicit text selection, never opened by hover, and its press preserves
   the selection it acts on. Its actions sit inside the panel as variant 1 text
   controls, and one selection may offer several — the note's copy popover pairs an
   agent-facing range reference with the selected lines' markdown source.
-- Every member is transient. The rail is the exception: it is a permanent
-  floating dock with the panel surface, a hairline, and a radius, but no shadow.
+- A click on ordinary text or blank space in the main note moves kept and
+  pinned floating notes and media to the edges. Each window leaves a handle
+  on the left or right. Activating a handle restores just that window to its
+  previous position. Links, controls and text selection keep their own behavior.
+  Hover-only previews follow their usual dismissal rules.
 - **A lightbox carries its own way out.** Esc and a click past the modal close
   it, and a modal sized to fill the window leaves neither: the backdrop is a few
   pixels wide, and a phone has no Esc. So each one takes a `.lightbox-close` in
@@ -300,8 +283,7 @@ Single-line fields carry editability with a bottom hairline, not a box.
 ### 6. Section label — the caption naming a region
 
 Small caps that title a chrome region or annotate content (CONTENTS,
-BACKLINKS, a code block's language, an OGP card's site name, the vault a tab's
-note came from).
+BACKLINKS, a code block's language, an OGP card's site name).
 
 - `font-family: var(--font-mono)`, `calc(11px * var(--font-scale, 1))`,
   `font-weight: 500`, `letter-spacing: 0.12em`, `text-transform: uppercase`,
@@ -312,10 +294,9 @@ note came from).
 
 ### 7. Icon button — a glyph whose target is invisible
 
-A chrome control with no label: a tab's close and float buttons, the wiki
-preview's expander. It is a text control (variant 1) at rest, but its glyph is
-smaller than the area that responds to a click, so it shows that area while
-being aimed at.
+An icon button, such as the wiki preview's expander, looks like a text
+control (variant 1) at rest. Its glyph is smaller than the area that responds
+to a click. Hover and keyboard focus reveal the full target.
 
 - Rest: `color: var(--muted)`, transparent background, no border.
 - Hover / `:focus-visible`: `color: var(--text)` plus
@@ -323,8 +304,11 @@ being aimed at.
   fill is `--panel-soft` — a surface — never `--line`, which is a hairline.
 - The hit target stays at least 24px even when the glyph is half that; the fill
   is what makes the target legible.
-- Canonical: `.tab-close`, `.tab-float` (both inside the tab's own floating
-  layer, see Tab strip), `.wiki-preview-toggle`, `.mermaid-control`.
+- Rail buttons (`.rail-button`) have 40px square targets. An expanded panel
+  keeps its button's hover fill. A link with `aria-current="page"` uses
+  `--mark` for its glyph and a 3px by 20px indicator at the left edge of the
+  rail. The site image retains its own colors.
+- Other examples include `.wiki-preview-toggle` and `.mermaid-control`.
 - A glyph button resting on media or a deck remains a quiet chip when that
   content needs separation; diagram chrome is the documented exception above.
 
@@ -338,7 +322,8 @@ links in it turns mottled the moment they carry one.
   `text-decoration-thickness: 1px`. Hover moves the underline to `--muted`.
 - In the aside and other chrome lists the underline goes away and the link is
   a text control (variant 1): `--muted` at rest, `--text` for the active or
-  hovered row.
+  hovered row. Tags use `--mark` on hover and keyboard focus. The current
+  Contents entry keeps the accent described below.
 - Unresolved wiki links keep `--danger` with a dotted underline — that is a
   warning, not decoration. A pending one is `--muted`.
 
@@ -387,138 +372,44 @@ Rules run horizontally only, and only where they separate something.
 - No column rules, no striping, no header fill. A table bleeds to the column
   like a visualization.
 
-## Tab strip
+## Navigation
 
-The strip is a line of titles on the sheet, not a bar of chrome.
+The current page fills the height of the reading pane. Use the browser’s Back
+and Forward controls for navigation and the History panel to revisit notes by
+title. Show the list of recent notes only when the panel opens. Keep the rail
+and mobile menu accessible on missing pages so readers can find their way back.
 
-- The row keeps its title-line height and vertical padding even with no tabs open, including
-  before session restore. The working-vault switcher stays at the right edge and the reader starts
-  at the same vertical position when the first tab opens or the last one closes. An empty row has
-  no placeholder tab or keyboard stop.
+## Activity calendar
 
-- **Most recent first**, so the note being read is the leftmost tab and the
-  strip behind it is the order you visited things in. The tab you are on is
-  therefore always in the same place, and never in the overflow.
-- **Every tab that fits is shown.** The count is measured, not fixed: a wide
-  window with short titles keeps them all, and only what genuinely has no room
-  goes to the `+N` button at the right end, which lists the rest in a floating
-  layer. Every tab is the same 168px, so no title crowds the others out and the
-  close button lands in the same place on each; a longer title clips to the
-  frame with an ellipsis. **The active tab takes twice the frame (336px)** — the
-  title being read is the one that gets room — and the invariant still holds:
-  closing the active tab hands the wide frame to the next one, so the close
-  button keeps landing where the last one was. A phone gives the active tab
-  nothing extra, because every tab already fills the strip there. The strip
-  never scrolls sideways — a title you cannot see is in the menu, not off the
-  edge. **A tab sent to the `+N` menu can be closed in the menu itself**: each
-  row pairs its open action with a close button (variant 7), so dismissing an
-  overflowed tab costs no page switch — which on a phone, where the strip holds
-  one tab, would be the whole trip.
-- The active tab is marked by `border-bottom: 2px solid var(--mark)` plus
-  `font-weight: 500` — never a fill or a box. Inactive tabs are `--faint` — a
-  step further back than chrome usually stands, because the strip is read by
-  finding the one title that is not faded — with no border, and a hairline
-  under the whole strip separates it from the note. The strip carries only one
-  dot, and it belongs to the unsaved-changes state: a second one marking the
-  active tab read as "this tab is being edited", which is the one thing the
-  tab you are on cannot afford to be ambiguous about.
-- **A tab's popup carries what the tab has no room for.** Hovering (or focusing)
-  a tab opens a floating layer (variant 3) under the strip: one row holding its
-  full title — wrapped rather than clipped — with float beside it. The full title
-  used to come from the browser's own `title` tooltip, which opens at the pointer
-  and landed on top of that button; a control that has a panel of its own does
-  not also carry a native tooltip.
-- **Close is the exception, and stands in the tab.** Closing several tabs is one
-  gesture repeated, and from the popup each repeat cost a trip down into it and
-  back. It sits at the tab's right end, revealed by the tab's own hover. It is
-  absolutely positioned and reserves no width: a slot kept clear on every tab
-  padded the strip out, and the title it overlays is already clipped there. It
-  brings its own ground when it appears — the icon button's `--panel-soft` fill,
-  shown with the glyph rather than on the button's own hover, because a glyph
-  drawn straight onto the letters underneath leaves both unreadable. The
-  unsaved-changes dot holds that same corner until the tab is hovered — it is
-  state, not a control, so it says what the corner says while nothing is aimed
-  at it.
-- The reveal keys off `:hover` and `:has(:focus-visible)` — **not**
-  `:focus-within`, which variant 2's hover-revealed chips can afford and this
-  cannot: the container here also holds the tab's own title button, so a mouse
-  click on the tab left the panel pinned open with the pointer long gone.
-- **At phone width the strip is one tab.** The frame fills the strip rather than
-  taking its 168px, so the same measuring pass settles on the leftmost tab — which
-  is always the note being read — and everything behind it waits in the `+N` menu.
-  Nothing else about the strip changes: same measure, same overflow, and the tab
-  you are on in the same place. Close stands in that tab from the start there,
-  since no hover will reveal it, and the popup carrying the full title is gone —
-  a tab with the whole strip to itself has room to say what it is.
-
-## Task table
-
-The notation table's cells are their own controls, wearing the text they
-show: the state cell is a stripped select, a date cell a stripped button.
-
-- A date cell opens the workspace's own calendar (`TaskDatePicker`), not the
-  browser's native one: the native picker shows era years and a foreign
-  scheme, and it cannot be restyled. The picker is a floating layer (variant
-  3) anchored under the cell, with its own month navigation (text controls),
-  a day grid, and a footer of two text controls — `DELETE` and `SAVE`, muted
-  and inking, SAVE in full ink. Today wears the mark's ring; the working
-  choice is a filled mark.
-
-## Calendar
-
-The month view is a grid of day cells, each leading with the day's tasks and
-following with the notes that were active on it — a deadline says what the day
-owes, and that outranks where its words went.
-
-- **Today is a filled mark disc**, the number knocked out in `--panel` the way
-  a `.primary-button` carries its label. The date picker spends the mark's ring
-  on today and its fill on the working choice because it has two states to tell
-  apart; a month with nothing selected has one, and the salient goes to it
-  whole.
-- **A deadline is a bar, and a bar is a visualization**, so it draws from the
-  chart palette and not from the chrome's one salient. Length is the countdown:
-  full at the due date, running down to nothing at the far edge of a two-week
-  window, in `--chart-1` — the series color the activity heatmap already spends
-  on *how much*. Past the deadline the whole track goes `--danger`. A task
-  carrying only a scheduled date has no deadline to count down to and draws no
-  bar at all, which is why the bar's absence has to read as "no due date"
-  rather than "plenty of time".
+The month grid groups notes by creation and edit dates. A day with activity links to
+the corresponding list of notes. Keep long lists compact by showing the first few
+titles and a count of the remaining notes. Highlight today independently of activity.
+Dates written inside a checkbox line stay in the body and never create calendar entries.
 
 ## Sidebar and rail
 
-The note's aside is a quiet column; the rail is a floating dock over the sheet.
+### Note aside
 
-- Aside: a viewport-sized column — `clamp(240px, 24vw, 380px)` — 60px from
-  the note column. The fixed 186px stub truncated every other title; the rail
-  instead drinks the screen's spare width, and the note column gives up width
-  before the rail does on a narrow laptop. Section headings take the label
-  recipe; a count sits at the right end of the heading row in mono 11px
-  `--faint`. Rows are text controls — no pills.
-- Docked, the rail is the window's height rather than its content's, and the
-  local graph sits at its foot: pushed there when the sections above come up
-  short, held there by a sticky bottom when they overflow. The note's
-  neighbourhood is on screen whatever else is being scrolled. It keeps the
-  rail's ground so rows pass behind it, and takes a rule on top — the only one
-  the aside draws, earned by being the edge content disappears under. Under
-  600px of window the pin comes off: 280px of graph is the whole rail there,
-  so it goes back to being the last section.
-- Vertically the aside spends the room it has rather than holding one number.
-  Each list keeps its 320px cap as the floor of the arrangement, and only room
-  the rail is not using is handed out: by item count, never past a list's own
-  rows, and what a short list cannot fill goes back to the ones still cut off.
-  The graph keeps its fixed height and takes no part. Nothing shrinks — a rail
-  with nothing to spare reads exactly as it always has, and its own scroll
-  stays the safety net. The sizes are measured, not computed: the font scale
-  and the content width setting move them, and a constant would drift.
-- Docked, the aside takes the sheet's own ground (`--panel`) — no rule, no
-  radius, nothing that reads as a box. Expanded diagram viewports stop at this
-  column's padded left edge, so their fitted overviews and the contents and
-  backlink lists all remain visible.
-- That ground reaches past the words by the page's usual 16px, because ground
-  flush with a glyph is not ground — a stroke arriving from under the column
-  stops touching the letter it stopped at. It grows outward only: the padding is
-  added to the column's width and taken back off its margins, so neither the
-  words nor the row move.
+- At 1100px and wider the aside sticks to the top of the reader. Its width is
+  `clamp(244px, 22vw, 328px)` with a hairline on the left. The gap from the
+  main column is `clamp(32px, 5vw, 88px)`. The aside fills the viewport between
+  the page insets. Below this breakpoint its sections follow the article.
+- Show Contents for two or more ATX headings. Indent each level by 14px.
+  The current entry has `aria-current="location"`, weight 500, `--mark` ink
+  and a 2px accent on the left rule. Track only headings in the main article.
+  On scroll or resize, use the last heading to cross the upper quarter of the
+  reader, capped at 120px from the top. Start with the first heading and select
+  the last at the bottom of a scrollable page. Reveal an offscreen entry by
+  scrolling only its list, unless keyboard focus is already inside it.
+- On wide screens at least 600px tall, the links scroll in
+  `.note-aside-sections` above a separate graph at the foot of the aside.
+  Show a thin scrollbar on hover or focus. A hairline separates the graph,
+  whose height is `clamp(175px, 24dvh, 266px)`. In a shorter window the
+  sections and graph scroll together within the aside.
+- Each list starts with a 320px height cap. Share spare height among clipped
+  lists in proportion to their item counts. When a list fits, divide any
+  remaining space among the others. Measure the actual rows and reserve room
+  for the graph so font and width changes preserve the layout.
 - The aside's graph draws its centre node filled with `--mark`, its other
   nodes filled with `--bg` and outlined 1px in `--line-node`, and its edges in
   `--line-strong`. Node size carries outgoing-link count relative to the median
@@ -546,53 +437,21 @@ The note's aside is a quiet column; the rail is a floating dock over the sheet.
   "where I am" and "what I am pointing at" wear the same colour. The graph
   therefore has no palette of its own: emphasis is contrast, and the one colour
   means one thing.
-- Rail: a compact floating dock 8px from the left edge, vertically centred in
-  the full viewport, on `--panel` with a hairline and radius but no shadow.
-  Its height is capped with equal clearance above and below, using the measured
-  tab strip's bottom plus 8px, so the centred dock never covers tabs even at a
-  larger font size or in a short window. The
-  Settings control stays pinned at the foot while the workspace views and
-  open-note controls above it scroll, so appearance controls never disappear
-  into an undiscoverable overflow. Glyphs are text controls; workspace views
-  and open-note controls share the dock in order. A menu hung off the dock sits
-  on the same centre line (`.rail-menu-panel`) or is anchored to its own
-  button's rect (`.mode-menu-panel`, `.hierarchy-panel`).
-- **A screen with no cursor, or a window under 540px, trades the rail for a
-  floating mark.** Both ask one question — is there reach and room for a rail
-  down the side? — and a phone answers no whichever way it is turned, which
-  width alone could not say: rotating one is 390px becoming 844px, and the
-  dock jumped back to the left edge halfway through the turn. A 64px lane is a
-  quarter of a phone besides, and the reader wants that width more than the
-  dock wants a margin. A foot rail spanning the window bought the reach with
-  a strip of the reading surface, so it is gone: a round track logo floats
-  over the reading surface instead (`MobileDock`), draggable anywhere, and a
-  tap fans its controls — search, history, the views, settings, and the open
-  note's own group — out in the arc facing away from the edges it rests
-  against: a half-circle against one edge, the quadrant between them in a
-  corner. The arc's radius grows with the number of buttons rather than the
-  buttons crowding along a fixed one — an arc too short for them ends with the
-  off-screen clamp stacking half the fan on a single point. Each of the
-  fan's popups is a rail panel unchanged (variant 3 + `.rail-panel-title`),
-  and the note group is the rail's own four controls (follow, display mode,
-  Meta, Delete) as one panel; the copy actions stay behind, since a phone's
-  own selection copies text. The mark and its fan buttons are ink discs
-  (variant 9) — inverted, unbordered, soft shadow — because they sit on the
-  prose itself rather than on chrome; the panel surface a rail button rests on
-  is a hair from the page's own, and a disc wearing it disappeared into the
-  words behind it. The brand tile is blended into the mark's disc so the letter
-  alone stands on it. The flyouts those buttons open are ordinary rail panels
-  (variant 3 + `.rail-panel-title`), but pinned to the window rather than to
-  the button: the mark is dragged wherever the reader likes, and a panel placed
-  from its rect opened somewhere new every time. They take the window the way
-  the full-page graph takes the reader, and a list too short to fill that box
-  leaves the rest of it empty — where a panel opens matters more than how much
-  of it is used. The mark floats above them and closes them.
-  The rail stays mounted behind it (the `/` search chord and the popups still
-  work) but takes no strip of the window: `--foot-dock` stays `0px`, and
-  nothing below needs a breakpoint of its own. (What is *only* about width
-  stays behind the 540px query: the tab frame filling the strip, the reader's
-  tighter margins. A landscape phone and a tablet have the width for several
-  tabs, whatever their dock is doing.)
+
+### Navigation rail and mobile menu
+
+- The desktop rail is 68px wide and spans the viewport. A 30px site mark links
+  to the start page. A short rule separates it from Search, History, Calendar
+  when enabled, Hierarchy and Full graph. The group scrolls vertically on short
+  screens. Settings stays at the bottom, outside the scrolling group.
+- On devices without hover or at widths up to 540px, the rail gives way to a
+  draggable menu button. Tapping it fans out Search, History, Calendar when
+  enabled, Full graph and Settings. The fan opens away from nearby edges and
+  its radius grows with the number of buttons. The mark and actions use ink
+  discs (variant 9). The menu reserves no space at the bottom of the reader.
+- Search opens the same palette as on desktop. History and Settings open in
+  panels anchored to the viewport so dragging the menu button leaves their
+  position predictable. Keep the hidden rail mounted for keyboard search.
 - **A rail panel names itself.** A flyout opens away from the glyph that
   summoned it, and a panel of rows says nothing about which glyph that was, so
   each carries a `.rail-panel-title` — the section label recipe again (variant
@@ -600,8 +459,8 @@ The note's aside is a quiet column; the rail is a floating dock over the sheet.
   `role="menu"`: a panel that scrolls must not carry its own name off the top,
   and a heading is not a menu item.
 - **A bare glyph says its name on hover; no rail control says it twice.** The
-  rail's icon-only controls that open no panel of their own — the mark,
-  journal, Calendar, Tasks, the full graph, the follow toggle — float a
+  rail's icon-only controls that open no panel of their own — Start page,
+  Calendar and Full graph — float a
   `.rail-tip` on hover and on `:focus-visible`: variant 3 cut down to a single
   line, anchored beside the rail like any other flyout. It is inert —
   `aria-hidden` and no pointer events — because the control it names already
@@ -627,13 +486,10 @@ The note's aside is a quiet column; the rail is a floating dock over the sheet.
   keep the default `size` of 20px, and never reach for a `*-filled` glyph:
   those are filled shapes, which this family forbids. Every icon-bearing
   control draws from the family — no hand-drawn svgs and no unicode
-  stand-ins (`×`, `↺`, `‹›`) outside it. The track logo (the
-  `track-icon.svg` image) and the filled square mark at the head of the rail
-  are custom and stay outside the family.
-- **The mark is a filled square** in `--mark`, at the head of the rail. It is
-  the app's mark wherever a mark is drawn (the rail, the empty state's
-  watermark), and it carries no color of its own: a published site that
-  configures its own icon replaces it, and that image keeps its own colors.
+  stand-ins (`×`, `↺`, `‹›`) outside it.
+- **Site mark.** Track uses a lowercase t on a rounded square. The built-in
+  `track-icon.svg` and `track-icon-dark.svg` follow the selected theme. A
+  configured site icon replaces the built-in image and keeps its own colors.
 
 ## Adding new UI
 

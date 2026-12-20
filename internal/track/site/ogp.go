@@ -43,18 +43,15 @@ func writePages(outDir, startPage string, root int64, docs, listed []doc, site j
 	return nil
 }
 
-// pageRoute is the one route inventory shared by the Go-side page writer and sitemap. The frontend
-// prerender mirrors this inventory in Node because it cannot import Go, while this list remains the
-// authoritative set for the export's data-owning side.
+// pageRoute ties each published HTML file to its sitemap entry.
 type pageRoute struct {
 	route  string
 	output string
 	doc    *doc
 }
 
-// publishedPageRoutes returns every HTML page the export lays down. Generated views have no source
-// note and therefore no last-modification value; note routes and the root route retain their source doc.
-func publishedPageRoutes(docs, listed []doc, root int64, calendar bool) []pageRoute {
+// notePageRoutes covers the landing page and every published document.
+func notePageRoutes(docs []doc, root int64) []pageRoute {
 	var rootDoc *doc
 	for i := range docs {
 		if docs[i].id == root {
@@ -71,6 +68,11 @@ func publishedPageRoutes(docs, listed []doc, root int64, calendar bool) []pageRo
 			doc:    &docs[i],
 		})
 	}
+	return routes
+}
+
+func publishedPageRoutes(docs, listed []doc, root int64, calendar bool) []pageRoute {
+	routes := notePageRoutes(docs, root)
 	for _, name := range []string{"graph", "empty"} {
 		routes = append(routes, pageRoute{route: "/" + name, output: filepath.Join(name, "index.html")})
 	}
@@ -89,24 +91,12 @@ func publishedPageRoutes(docs, listed []doc, root int64, calendar bool) []pageRo
 	return routes
 }
 
-// activityDayRoutes is sorted to keep generated output, sitemap diffs, and tests deterministic. A
-// dated task also creates a page even when no note was active on that day, because the calendar links
-// to planned work as well as recorded activity.
+// Keep day routes deterministic across builds.
 func activityDayRoutes(listed []doc) []string {
 	days := map[string]bool{}
 	for _, d := range listed {
 		for _, day := range d.days {
 			days[day] = true
-		}
-		if d.tasks == nil {
-			continue
-		}
-		for _, t := range d.tasks.Items {
-			for _, day := range []string{t.Scheduled, t.Due} {
-				if day != "" {
-					days[day] = true
-				}
-			}
 		}
 	}
 	out := make([]string, 0, len(days))

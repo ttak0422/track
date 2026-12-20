@@ -1,7 +1,9 @@
-version: 3
+version: 10
 title: Calendar events
 tags:
     - help
 created: "2026-10-29"
 days:
     - "2026-10-29"
+flags:
+    - DEPRECATED

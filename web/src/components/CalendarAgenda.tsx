@@ -1,46 +1,52 @@
 import { Link } from "@tanstack/react-router";
-import type { TaskRow } from "../types";
-import { STATIC_MODE } from "../runtime";
-import { useCalendarPreferences } from "../calendarPreferences";
-import { agendaTasks } from "./calendarPlanningTasks";
+import type { NoteID, NoteRef } from "../types";
 
-export function CalendarAgenda({ tasks, days, today }: { tasks: TaskRow[]; days: string[]; today: string }) {
-  const { settings, zone } = useCalendarPreferences();
-  const agenda = agendaTasks(tasks, days, today);
+export function DayNotes({ notes }: { notes: readonly NoteRef[] }) {
+  if (notes.length === 0) return <p className="muted">No notes were worked on this day.</p>;
   return (
-    <div className="calendar-agenda">
-      <p className="muted">Open dated tasks · dates as written · today in {zone} · weeks start {settings.weekStartsOn === 1 ? "Monday" : "Sunday"}. Tasks without dates stay in their notes.</p>
-      {agenda.overdue.length > 0 ? (
-        <section className="day-tasks" aria-label="Overdue tasks">
-          <h2>Overdue before {today}</h2>
-          <TaskLinks tasks={agenda.overdue} />
-        </section>
-      ) : null}
-      {agenda.days.map(({ day, tasks: dayTasks }) => (
-        <section className="day-tasks" aria-label={`Tasks on ${day}`} key={day}>
-          <h2>{STATIC_MODE ? day : <Link to="/day/$date" params={{ date: day }}>{day}</Link>}{day === today ? " · Today" : ""}</h2>
-          {dayTasks.length ? <TaskLinks tasks={dayTasks} /> : <p className="muted">No open tasks scheduled or due.</p>}
-        </section>
+    <div className="backlink-list day-list">
+      {notes.map((note) => (
+        <Link className="backlink" key={note.note_id} to="/notes/$noteId" params={{ noteId: note.note_id }}>
+          {note.title}
+        </Link>
       ))}
-      <p className="muted">{STATIC_MODE ? "Read-only snapshot. Open a task’s note for details." : "Open a task’s note to change its state or dates."}</p>
     </div>
   );
 }
 
-function TaskLinks({ tasks }: { tasks: TaskRow[] }) {
+interface CalendarAgendaProps {
+  days: string[];
+  today: string;
+  notesByDay: ReadonlyMap<string, readonly NoteRef[]>;
+  journals: ReadonlyMap<string, NoteID>;
+}
+
+export function CalendarAgenda({ days, today, notesByDay, journals }: CalendarAgendaProps) {
   return (
-    <div className="backlink-list day-list">
-      {tasks.map((task) => (
-        <Link className="backlink day-task" key={`${task.note_id}:${task.line}`} to="/notes/$noteId" params={{ noteId: task.note_id }}>
-          <span className="day-task-mark">{task.priority ?? "▷"}</span>
-          {task.text}
-          <span className="day-task-note">{task.title} · {task.state}</span>
-          <span className="calendar-task-dates">
-            {task.scheduled ? <span>Scheduled {task.scheduled}</span> : null}
-            {task.due ? <span>Due {task.due}</span> : null}
-          </span>
-        </Link>
-      ))}
+    <div className="calendar-agenda">
+      {days.map((date) => {
+        const notes = notesByDay.get(date) ?? [];
+        const journal = journals.get(date.replaceAll("-", ""));
+        return (
+          <section key={date} aria-label={`Notes on ${date}`}>
+            {days.length > 1 ? (
+              <header className="activity-header">
+                <h2>
+                  {/* Only days with published activity have a generated day page. */}
+                  {notes.length > 0 ? <Link to="/day/$date" params={{ date }}>{date}</Link> : date}
+                  {date === today ? " · Today" : ""}
+                </h2>
+              </header>
+            ) : null}
+            {journal ? (
+              <Link className="backlink" to="/notes/$noteId" params={{ noteId: journal }}>
+                Journal
+              </Link>
+            ) : null}
+            <DayNotes notes={notes} />
+          </section>
+        );
+      })}
     </div>
   );
 }

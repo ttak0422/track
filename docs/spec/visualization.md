@@ -5,9 +5,9 @@ declarative spec. Design rationale is in [ADR 0021](../adr/0021-visualization-ca
 (Canonical Data Model, renderer registry) and
 [ADR 0024](../adr/0024-mark-encoding-view-spec.md) (the mark + encoding View Spec, v2).
 
-track never fetches data. External sources are converted into the Canonical Data Model below by
-separate `track-fetch-*` tools (see [fetch.md](fetch.md) for their contract); track only imports,
-queries, and renders that model.
+[Track Lab](https://github.com/ttak0422/track-lab) provides the optional `track-fetch-*` tools.
+They convert external data into the Canonical Data Model below. Track can render any conforming
+JSONL file without the tools installed.
 
 ## Canonical Data Model
 
@@ -533,8 +533,7 @@ the file is `<slug>.echarts.bin` while the reference keeps saying `.echarts.json
 knows it is a chart. Embedded charts must use inline `data.records`
 (an asset is resolved in isolation, with no spec-relative file to read); source marker overlays and
 `data.source` are not supported on this path, but line/band overlays (literal values) and inline
-marker records (`overlays[].records`) render. The live web workspace does not yet render embedded
-specs.
+marker records (`overlays[].records`) render. This works in both local and published interactive snapshots.
 
 ### Embedding a chart in a note (fenced `viewspec` block)
 
@@ -550,32 +549,21 @@ block renders as a diagram. Fence the block with the language `viewspec` and wri
 ```
 ````
 
-Chart semantics stay decided by the engine on both rendering surfaces; only the drawing runtime
-differs:
+The Go engine resolves each `viewspec` block to a fenced `echarts` block when it builds
+the [Web reader](web.md) snapshot. The frontend loads ECharts on demand, displays
+tooltips and handles legend toggles. The resolved option includes the plotted data.
+The reader needs no chart API or direct access to the vault.
 
-- **Web workspace**: the frontend posts the block to `POST /api/viewspec` (`{"spec": "..."}`) and
-  hands the returned ECharts option (`{"echarts": {...}}`, from `render.EChartsOptionFromSpecDir`) to
-  a local ECharts instance (a lazily loaded chunk), so embedded charts are interactive — tooltips,
-  legend toggling — without the frontend re-implementing chart resolution. Charts re-render live:
-  editing the note re-posts the changed block through the normal note-refresh flow, and the server
-  also watches the vault's `data/` directory and emits a `data` Server-Sent Event (alongside the
-  existing `change` event for note edits) so displayed charts re-fetch when a `data.source` /
-  `overlays[].source` file changes.
-- **Static site** (`track export-site`): each fence is resolved at build time to a fenced
-  ```` ```echarts ```` block carrying the ready-to-draw option, so the published page draws the same
-  interactive chart with the frontend's bundled ECharts (a lazily loaded chunk; pages without charts
-  never download it). Static export takes a vault plus `--frontend` and `--out`; the former `--src`/`--dir`
-  directory mode is gone (ADR 0059). No chart engine or vault data ships with the site — resolution
-  already happened.
+Reload `track web` after editing a note or data file. For an interactive static site,
+run `track export-site` with `--frontend` and `--out` and deploy the rebuilt snapshot.
 
 Unlike the isolated `.viewspec.json` asset path, a fenced block may use `data.source` (and
 `overlays[].source`): paths resolve **inside the vault's `data/` directory**. Absolute paths and `..`
 traversal are rejected, so a note cannot read files outside the data directory. Inline `data.records`
 works as well and keeps the block self-contained.
 
-An invalid spec (or unreadable data) never breaks the page: the web workspace shows the error message
-plus the original source at the block position, and the static export publishes an inline error
-blockquote followed by the source as a JSON code block.
+An invalid spec or unreadable data produces an inline error blockquote followed by
+the source as a JSON code block. The rest of the page remains readable.
 
 ### Resolution semantics
 

@@ -1,16 +1,11 @@
 // Pure URL/href helpers shared by the markdown link and embed rendering. None of these touch React or
 // the DOM, so they are unit-tested directly.
-import { STATIC_MODE } from "../../runtime";
 
 // noteCandidateFromHref turns a markdown link target into a track note title to resolve, or "" when the
 // href is an anchor, an explicit scheme (http:, mailto:, …), or otherwise not a vault note reference.
 export function noteCandidateFromHref(href: string): string {
   const trimmed = href.trim();
-  if (
-    trimmed === "" ||
-    trimmed.startsWith("#") ||
-    /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
-  ) {
+  if (trimmed === "" || trimmed.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
     return "";
   }
   const withoutHash = trimmed.split("#", 1)[0] ?? "";
@@ -24,30 +19,20 @@ export function noteCandidateFromHref(href: string): string {
 }
 
 export interface AppHrefOptions {
-  vault?: string;
-  staticMode?: boolean;
   baseURL?: string;
   appsBaseURL?: string;
 }
 
 // appHref recognizes the reserved /apps/<name>/ URL form and its note-relative spelling apps/<name>/.
-// Live links pass the note's vault through a private launch parameter; the launch handler removes it
-// before redirecting to the app origin. Static sites use their Vite base path or the configured external
-// apps base URL, never the note's current route as the resolution base.
+// Resolve apps from the deployment base even on nested note routes.
 export function appHref(href: string, options: AppHrefOptions = {}): string | null {
   const reference = appReference(href);
   if (!reference) return null;
   const { name, suffix, query, hash } = reference;
-  if (options.staticMode ?? STATIC_MODE) {
-    const base = options.appsBaseURL?.trim()
-      ? `${options.appsBaseURL.replace(/\/+$/, "")}/apps/`
-      : `${(options.baseURL ?? import.meta.env.BASE_URL).replace(/\/*$/, "/")}apps/`;
-    return `${base}${name}/${suffix}${query}${hash}`;
-  }
-  const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
-  if (options.vault) params.append("__track_vault", options.vault);
-  const encodedQuery = params.toString();
-  return `/apps/${name}/${suffix}${encodedQuery ? `?${encodedQuery}` : ""}${hash}`;
+  const base = options.appsBaseURL?.trim()
+    ? `${options.appsBaseURL.replace(/\/+$/, "")}/apps/`
+    : `${(options.baseURL ?? import.meta.env.BASE_URL).replace(/\/*$/, "/")}apps/`;
+  return `${base}${name}/${suffix}${query}${hash}`;
 }
 
 function appReference(href: string): { name: string; suffix: string; query: string; hash: string } | null {
@@ -93,8 +78,8 @@ export function webHref(href: string): string {
   return href;
 }
 
-// assetHref maps a note-relative attachment reference ("assets/<file>", optionally written "./assets/…")
-// to the local server endpoint that serves it from the vault's per-kind assets directory. It returns
+// assetHref maps a note-relative attachment reference ("../assets/<file>" or a legacy reference)
+// to the local server endpoint that serves it from the vault's shared assets directory. It returns
 // null for anything that is not such a reference (absolute URLs, schemes, anchors, root-absolute paths),
 // leaving those to the normal link/embed handling.
 export function assetHref(src: string, kind: string, vault = ""): string | null {
@@ -107,7 +92,7 @@ export function assetHref(src: string, kind: string, vault = ""): string | null 
   ) {
     return null;
   }
-  const rel = trimmed.replace(/^\.\//, "");
+  const rel = trimmed.replace(/^\.{1,2}\//, "");
   if (!rel.startsWith("assets/")) {
     return null;
   }
@@ -117,14 +102,7 @@ export function assetHref(src: string, kind: string, vault = ""): string | null 
   }
   // The static export copies attachments to <base>/assets/<name>. Anchor to the build-time base — a
   // relative "assets/…" would resolve against the current route and 404 under /notes/<id>/.
-  if (STATIC_MODE) {
-    return `${import.meta.env.BASE_URL}assets/${name}`;
-  }
-  const params = new URLSearchParams({ kind: kind || "note", name });
-  // The attachment lives in the note's own vault: two vaults can hold different files under the
-  // same "assets/<file>" name, so serving it from the launch vault would show the wrong one.
-  if (vault) params.set("vault", vault);
-  return `/api/asset?${params}`;
+  return `${import.meta.env.BASE_URL}assets/${name}`;
 }
 
 // tweetIdFromUrl returns the numeric status id of a Twitter/X post URL, or null for any other URL.
@@ -135,7 +113,10 @@ export function tweetIdFromUrl(src: string): string | null {
   } catch {
     return null;
   }
-  const host = url.hostname.replace(/^www\./i, "").replace(/^mobile\./i, "").toLowerCase();
+  const host = url.hostname
+    .replace(/^www\./i, "")
+    .replace(/^mobile\./i, "")
+    .toLowerCase();
   if (host !== "twitter.com" && host !== "x.com") {
     return null;
   }
