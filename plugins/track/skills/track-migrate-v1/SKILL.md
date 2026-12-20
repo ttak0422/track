@@ -51,6 +51,6 @@ track_v1_for "$dst" reindex
 track_v1_for "$dst" doctor
 ```
 
-Require no skipped files or partial reads. A clean reindex can omit `skipped` and `read_state`. Require a doctor report with `ok: true` and empty `issues`. Check representative IDs, wiki links, Markdown links across directories, and assets. If the source has old `.track/gen/` archives, verify they were copied unchanged. They keep the legacy layout. Review absolute paths, HTML and external scripts separately. See [CLI migration examples](https://github.com/ttak0422/track/blob/v1/docs/help/note/1785024003000.md#move-an-existing-vault-to-v1).
+Require no skipped files or partial reads. A clean reindex can omit `skipped` and `read_state`. Require a doctor report with `ok: true` and empty `issues`. Check representative IDs, wiki links, Markdown links across directories, and assets. If the source has old `.track/gen/` archives, verify they were copied unchanged. They keep the legacy layout. Review absolute paths, HTML and external scripts separately. See [CLI migration examples](https://github.com/ttak0422/track/blob/main/docs/help/note/1785024003000.md#move-an-existing-vault-to-v1).
 
 Report the verified copy, manifest and any remaining concerns. Only change vault registration or editor paths when requested. Keep the original for rollback and account for any edits made after switching.
