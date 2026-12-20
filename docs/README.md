@@ -17,7 +17,7 @@ The user-facing documentation is not here: it is the track vault under `help/`, 
 - `spec/export.md`: single-note Markdown export rendering and options.
 - [ADR 0088](adr/0088-markdown-in-neovim.md) describes the move to ordinary Markdown in Neovim.
 - `spec/visualization.md`: Canonical Data Model, View Spec, and chart rendering.
-- `spec/fetch.md`: the contract `track-fetch-*` tools target to bring outside data into the Canonical Data Model.
+- [Track Lab fetch tools](https://github.com/ttak0422/track-lab) convert external data into the Canonical Data Model.
 
 ## Agent guides
 

@@ -69,8 +69,6 @@
             '';
           };
 
-          goVendorHash = "sha256-yB4khcvyV2XNJON2IDEOp5b1wpBtw7XbxnlbE366dkY=";
-
           track-cli = pkgs.buildGoModule {
             pname = "track";
             version = "0.1.0";
@@ -78,71 +76,13 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = goVendorHash;
+            vendorHash = "sha256-5wTLdifD1bpMUwAkS68QsLWx7wSm5jVLbti0x9Dd/Lg=";
             ldflags = [ "-X github.com/ttak0422/track/internal/cli.readerFrontend=${web-dist}" ];
             subPackages = [
               "cmd/track"
               "cmd/track-lsp"
               "cmd/track-goda"
             ];
-          };
-
-          # Fetch tools are separate binaries in the same module (docs/spec/fetch.md): each converts
-          # one external source into Canonical JSONL, packaged on its own so installing track never
-          # pulls in fetchers (and vice versa).
-          track-fetch-rss = pkgs.buildGoModule {
-            pname = "track-fetch-rss";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
-            };
-            vendorHash = goVendorHash;
-            subPackages = [ "cmd/track-fetch-rss" ];
-          };
-
-          track-fetch-web = pkgs.buildGoModule {
-            pname = "track-fetch-web";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
-            };
-            vendorHash = goVendorHash;
-            subPackages = [ "cmd/track-fetch-web" ];
-          };
-
-          track-fetch-elem = pkgs.buildGoModule {
-            pname = "track-fetch-elem";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
-            };
-            vendorHash = goVendorHash;
-            subPackages = [ "cmd/track-fetch-elem" ];
-          };
-
-          track-fetch-jquants = pkgs.buildGoModule {
-            pname = "track-fetch-jquants";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
-            };
-            vendorHash = goVendorHash;
-            subPackages = [ "cmd/track-fetch-jquants" ];
-          };
-
-          track-fetch-kindle = pkgs.buildGoModule {
-            pname = "track-fetch-kindle";
-            version = "0.1.0";
-            src = fileset.toSource {
-              root = ./.;
-              fileset = goFiles;
-            };
-            vendorHash = goVendorHash;
-            subPackages = [ "cmd/track-fetch-kindle" ];
           };
 
           goda-vim = pkgs.vimUtils.buildVimPlugin {
@@ -207,15 +147,7 @@
               mkdir -p "$out/share"
               cp -R ${./plugins/track/skills} "$out/share/agent-skills"
             '';
-            inherit
-              track
-              track-cli
-              track-fetch-rss
-              track-fetch-web
-              track-fetch-elem
-              track-fetch-jquants
-              track-fetch-kindle
-              ;
+            inherit track track-cli;
           };
 
           devShells.default = pkgs.mkShell {

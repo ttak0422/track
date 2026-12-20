@@ -5,9 +5,9 @@ declarative spec. Design rationale is in [ADR 0021](../adr/0021-visualization-ca
 (Canonical Data Model, renderer registry) and
 [ADR 0024](../adr/0024-mark-encoding-view-spec.md) (the mark + encoding View Spec, v2).
 
-track never fetches data. External sources are converted into the Canonical Data Model below by
-separate `track-fetch-*` tools (see [fetch.md](fetch.md) for their contract); track only imports,
-queries, and renders that model.
+[Track Lab](https://github.com/ttak0422/track-lab) provides the optional `track-fetch-*` tools.
+They convert external data into the Canonical Data Model below. Track can render any conforming
+JSONL file without the tools installed.
 
 ## Canonical Data Model
 
