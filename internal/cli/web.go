@@ -177,8 +177,13 @@ func (w *webReader) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	root := filepath.Join(w.dir, "site")
-	file, err := os.OpenInRoot(root, name)
+	root, err := os.OpenRoot(filepath.Join(w.dir, "site"))
+	if err != nil {
+		http.NotFound(rw, r)
+		return
+	}
+	defer root.Close()
+	file, err := root.Open(name)
 	if err != nil {
 		http.NotFound(rw, r)
 		return
@@ -191,7 +196,7 @@ func (w *webReader) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 	if info.IsDir() {
 		// Link destinations can omit the final slash. Never list directories.
-		info, err = os.Stat(filepath.Join(root, name, "index.html"))
+		info, err = root.Stat(filepath.Join(name, "index.html"))
 		if err != nil || !info.Mode().IsRegular() {
 			http.NotFound(rw, r)
 			return
