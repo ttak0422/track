@@ -20,7 +20,8 @@ vim = {
       return job
    end,
 }
-package.loaded['track.client'] = { bin = function() return '/path to/track' end }
+package.loaded['track.config'] = { options = {} }
+require('track.client').bin = function() return '/path to/track' end
 local pending = {}
 package.loaded['track.editor_view'] = { preferred_async = function(path, callback)
    local request = { path = path, callback = callback }

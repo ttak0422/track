@@ -1,12 +1,13 @@
 -- Use the real Markdown buffer so input methods, undo and file writes stay native.
 local client = require("track.client")
+local tags = require("track.passage_tags")
 local M = {}
 
 local function call(buf, action, args)
    local cmd = { "comment", action, "--path", vim.api.nvim_buf_get_name(buf) }
    vim.list_extend(cmd, args or {})
    local result, err = client.run_json(cmd)
-   if not result then vim.notify(err, vim.log.levels.ERROR) end
+   if result then tags.update(buf, result) else vim.notify(err, vim.log.levels.ERROR) end
    return result
 end
 
@@ -41,8 +42,10 @@ function M.selection(buf)
    if a[1] == 0 or b[1] == 0 or vim.fn.visualmode() ~= "v" then return end
    local line = vim.api.nvim_buf_get_lines(buf, b[1]-1, b[1], false)[1]
    local len = vim.o.selection == "exclusive" and 0 or #vim.fn.strcharpart(line:sub(b[2]+1), 0, 1, true)
-   local start = vim.api.nvim_buf_get_offset(buf, a[1]-1) + a[2]
-   local finish = vim.api.nvim_buf_get_offset(buf, b[1]-1) + math.min(#line,b[2]+len)
+   -- The CLI counts on-disk bytes, including both bytes of a CRLF.
+   local start, finish = unpack(vim.api.nvim_buf_call(buf, function()
+      return { vim.fn.line2byte(a[1])-1 + a[2], vim.fn.line2byte(b[1])-1 + math.min(#line,b[2]+len) }
+   end))
    if finish <= start then return end
    return start, finish
 end
@@ -68,31 +71,44 @@ function M.add(buf, thread)
    if thread then submit("") else vim.ui.input({prompt="Comment: "},submit) end
 end
 
-function M.list(buf, reattach)
-   local state = call(buf, "list")
-   if not state then return end
-   vim.ui.select(state.threads, {
-      prompt = "Comments", format_item = function(t)
-         return (t.resolved and "✓ " or "") .. t.passage.quote .. " — " .. t.messages[1].body
-      end,
-   },function(t)
-      if not t then return end
-      if reattach then return M.add(buf,t) end
+local function show(buf, revision, threads, mode)
+   local path = vim.api.nvim_buf_get_name(buf)
+   local function current()
+      return vim.api.nvim_buf_is_loaded(buf) and vim.api.nvim_buf_get_name(buf) == path
+   end
+   local function open(t)
+      if not t or not current() then return end
+      if mode == "reattach" then return M.add(buf,t) end
       local lines = { t.passage.quote }
       for _, msg in ipairs(t.messages) do table.insert(lines, msg.body) end
       vim.notify(table.concat(lines,"\n\n"))
       vim.ui.select(t.resolved and {"reopen"} or {"reply","resolve"},{prompt="Thread"},function(action)
-         if not action then return end
+         if not action or not current() then return end
          local args = {"--thread",t.id}
-         if action ~= "reply" then return write(buf,action,args,state.revision) end
+         if action ~= "reply" then return write(buf,action,args,revision) end
          vim.ui.input({prompt="Reply: "},function(body)
-            if body then
+            if body and current() then
                vim.list_extend(args,{"--body",body})
-               write(buf,action,args,state.revision)
+               write(buf,action,args,revision)
             end
          end)
       end)
-   end)
+   end
+   if mode == "line" and #threads == 1 then return open(threads[1]) end
+   vim.ui.select(threads, {
+      prompt = "Comments", format_item = function(t)
+         return (t.resolved and "✓ " or "") .. t.passage.quote .. " — " .. t.messages[1].body
+      end,
+   }, open)
+end
+
+function M.list(buf, reattach)
+   local state = call(buf, "list")
+   if state then show(buf, state.revision, state.threads, reattach and "reattach" or "list") end
+end
+
+function M.attach(buf)
+   tags.attach(buf, bytes, show)
 end
 
 return M
