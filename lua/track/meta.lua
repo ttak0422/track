@@ -81,6 +81,9 @@ function M.edit()
             error("track meta: " .. save_err .. ". A title change may have partially updated metadata or backlinks; verify before retrying.", 0)
          end
          vim.bo[buf].modified = false
+         if vim.api.nvim_buf_is_loaded(source_buf) and vim.api.nvim_buf_get_name(source_buf) == note_path then
+            require("track.title").attach(source_buf, saved)
+         end
          vim.notify("track meta: saved", vim.log.levels.INFO)
          -- Defer closing until BufWriteCmd has returned. :wq will close its own popup;
          -- closing it here would make :wq close the source window as well.
