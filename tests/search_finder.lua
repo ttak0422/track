@@ -137,4 +137,43 @@ exit(jobs[14], 'alias'); assert(resolved == '/view/title.md')
 vim.env.TRACK_EDITOR_VIEW = ''
 editor.preferred_async('/vault/note/456.md', function(path) resolved = path end)
 assert(resolved == '/vault/note/456.md' and #jobs == 14)
+
+-- Preserve rank order across missing aliases. A clipped or partial result
+-- stays selectable but a new prompt must immediately forget the notice.
+local current = true
+local resolved_count, notice_count = 0, #notices
+local ranked = finder_mod.new({scope='body', limit=3,
+   is_current = function() return current end,
+   entry_maker = function(_, path) return {filename = path} end,
+})
+editor.preferred_async = function(path, cb)
+   if path == '/broken' then cb(nil, 'broken alias') else cb(path) end
+end
+local visible = {}
+local function query(name, payload)
+   visible = {}
+   ranked(name, function(e) visible[#visible+1] = e end, function() resolved_count=resolved_count+1 end)
+   assert(not ranked.summary)
+   payloads[name] = payload
+   exit(jobs[#jobs], name)
+end
+query('mixed', {results={{path='/first'}, {path='/broken'}, {path='/last'}},
+   read_state={partial=true}, truncated=true})
+assert(ranked:can_select('mixed') and ranked.result_count == 2)
+assert(visible[1].filename == '/first' and visible[2].filename == '/last' and visible[2].index == 2)
+assert(ranked.summary.partial and ranked.summary.truncated and ranked.summary.skipped == 1)
+assert(ranked.summary.count == 3 and ranked:owns(visible[2]))
+ranked:close()
+assert(ranked:reopen('mixed') and not ranked:can_select('mixed'), 'resume must retry incomplete reads')
+query('exact', {results={{path='/a'}, {path='/b'}, {path='/c'}}, read_state={partial=false}})
+assert(not ranked.summary and ranked.result_count == 3)
+query('federated', {results={}, partial={{name='work', read_state={partial=true}}}})
+assert(ranked.summary.partial and not ranked.summary.truncated and ranked.result_count == 0)
+query('offline', {results={}, unavailable={{name='offline'}}})
+assert(ranked.summary.partial)
+query('all bad', {results={{path='/broken'}}})
+assert(ranked.status == 'error' and not ranked:can_select('all bad') and ranked.summary.skipped == 1)
+current = false
+query('obsolete', nil)
+assert(#notices == notice_count and resolved_count == 6, 'old failures and partial responses must not alert while typing')
 print('async search finder tests passed')

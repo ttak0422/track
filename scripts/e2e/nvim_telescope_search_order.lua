@@ -50,9 +50,20 @@ assert_true(
    "cli order is not mtime DESC: " .. vim.inspect(cli_titles)
 )
 
--- Drive the body picker with the query as its prompt and read back the rendered order.
-require("track.telescope").search_body({ query = query })
+-- A small limit must signal additional hits without changing the top match.
 local action_state = require("telescope.actions.state")
+require("track.telescope").search_body({ query = query, limit = 1 })
+local limited_buf = vim.api.nvim_get_current_buf()
+local limited = action_state.get_current_picker(limited_buf)
+assert_true(vim.wait(5000, function()
+   return limited.finder:can_select(query) and limited.manager:num_results() == 1
+end, 50), "limited search did not return one result")
+assert_true(limited.finder.summary and limited.finder.summary.truncated, "missing truncation indicator")
+assert_true(limited.manager:get_entry(1).value.title == order[1], "limit changed the top match")
+require("telescope.actions").close(limited_buf)
+
+-- Raising the limit to the exact result count clears the indicator.
+require("track.telescope").search_body({ query = query, limit = 2 })
 local prompt_bufnr = vim.api.nvim_get_current_buf()
 local picker = action_state.get_current_picker(prompt_bufnr)
 assert_true(picker ~= nil, "no active picker after search_body")
@@ -62,6 +73,7 @@ local ready = vim.wait(5000, function()
    return picker.manager and picker.manager:num_results() >= 2
 end, 50)
 assert_true(ready, "picker did not populate 2 results")
+assert_true(not picker.finder.summary, "exactly two matches should not be marked as truncated")
 
 local picker_titles = {}
 for i = 1, picker.manager:num_results() do

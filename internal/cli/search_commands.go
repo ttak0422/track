@@ -82,10 +82,21 @@ func cmdResolve(args []string) int {
 	return emitRead(s, map[string]any{"found": true, "note_id": ref.NoteID, "path": cfg.PathForKind(ref.FileKind, ref.NoteID)})
 }
 
+func searchResponse(page search.Page) map[string]any {
+	if page.Results == nil {
+		page.Results = []store.SearchResult{}
+	}
+	out := map[string]any{"results": page.Results}
+	if page.Truncated {
+		out["truncated"] = true
+	}
+	return out
+}
+
 func cmdSearch(args []string) int {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	query := fs.String("query", "", "search query: space-separated terms are ANDed, an uppercase OR splits\nalternatives ('a b OR c' is (a AND b) OR c), and a lowercase and/or is an\nordinary term. There is no negation, no quoted phrase and no field: prefix.\nMatching is case-insensitive substring, so a short term over-matches -\nlengthen it rather than quoting. '#tag' filters tags (hierarchically: #a\nmatches a/b, never ab) on the title path only")
-	limit := fs.Int("limit", 50, "max results, shared by the title and body groups under --scope all: a query\nmatching this many titles leaves no room for full-text hits")
+	limit := fs.Int("limit", search.DefaultLimit, "max results, shared by title, body and path hits under --scope all.\nIf more matches exist, the response includes truncated=true.\nRaise --limit or narrow --scope to see more results.")
 	scope := fs.String("scope", string(store.SearchAll), "search scope: all, title, body, path. 'all' is the title hits, ranked, then the\nbody hits, ranked separately - one list, two scales - and last the note whose\nfile the query names, if it named one. 'path' asks only that: a whole note id,\nwith or without a directory and a .md suffix. A '#tag' term is a tag filter only\non the title path; under 'body' it is hunted as literal body text, and tags live\nin sidecars, so it matches nothing")
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
@@ -116,7 +127,7 @@ func cmdSearch(args []string) int {
 
 	// Self-heal before reading: the index is a cache keyed by (cache_dir, vault), so another editor's
 	// CLI, the web server, or an external/cloud sync may have changed notes this process never indexed.
-	// A cheap mtime scan reconciles those before search, so results match the files on disk.
+	// Check body and sidecar file versions before searching the cache.
 	if _, err := index.New(cfg, s).RefreshIfStale(); err != nil {
 		return fail("refresh index: %v", err)
 	}
@@ -125,10 +136,7 @@ func cmdSearch(args []string) int {
 	if err != nil {
 		return fail("search: %v", err)
 	}
-	if results == nil {
-		results = []store.SearchResult{}
-	}
-	return emitRead(s, map[string]any{"results": results})
+	return emitRead(s, searchResponse(results))
 }
 
 // cmdNotes lists indexed notes as JSON, most recently updated first — the CLI counterpart of the web

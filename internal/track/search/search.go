@@ -11,7 +11,7 @@ package search
 import (
 	"errors"
 	"fmt"
-	"github.com/ttak0422/track/internal/track/vaultfile"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +22,7 @@ import (
 	"github.com/ttak0422/track/internal/track/config"
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/store"
+	"github.com/ttak0422/track/internal/track/vaultfile"
 )
 
 // Vault is one reachable vault a cross-vault search reads: the name that labels its rows ("" for a
@@ -59,10 +60,43 @@ func AddPaths(cfg *config.Config, results []store.SearchResult) {
 	}
 }
 
-func Scoped(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) ([]store.SearchResult, error) {
+const DefaultLimit = 50
+
+// Page reports only omissions caused by the result cap. A partial read
+// or an unavailable vault is reported separately by the caller.
+type Page struct {
+	Results   []store.SearchResult
+	Truncated bool
+}
+
+// Ask the normal ranking pipeline for one more distinct candidate. MaxInt
+// already holds every result that can fit in a slice.
+func pageLimits(limit int) (visible, fetch int) {
 	if limit <= 0 {
-		limit = 50
+		limit = DefaultLimit
 	}
+	if limit == math.MaxInt {
+		return limit, limit
+	}
+	return limit, limit + 1
+}
+
+func page(results []store.SearchResult, limit int) Page {
+	if len(results) > limit {
+		return Page{Results: results[:limit], Truncated: true}
+	}
+	return Page{Results: results}
+}
+
+// Scoped counts one extra match after deduplicating across scopes.
+func Scoped(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) (Page, error) {
+	visible, fetch := pageLimits(limit)
+	rows, err := scopedCandidates(cfg, s, query, fetch, scope)
+	return page(rows, visible), err
+}
+
+// Candidate limits include one extra slot to detect truncation.
+func scopedCandidates(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) ([]store.SearchResult, error) {
 	switch scope {
 	case store.SearchTitle:
 		results, err := s.SearchScoped(query, limit, scope)
@@ -84,8 +118,7 @@ func Scoped(cfg *config.Config, s *store.Store, query string, limit int, scope s
 		if err != nil {
 			return nil, err
 		}
-		// ponytail: title hits spend the shared budget first, so a query matching `limit` titles
-		// leaves the body group empty. Give each group its own limit if that ever shows up.
+		// Title matches have priority. A page probe can reach the body group even when all visible slots went to titles.
 		results = append(results, body...)
 		for _, result := range body {
 			seen[result.NoteID] = true
@@ -209,6 +242,12 @@ func bodySearchFTS(cfg *config.Config, s *store.Store, query string, limit int, 
 		if skip[hit.NoteID] {
 			continue
 		}
+		// The final candidate can't be visible, even after merging vaults.
+		// Reading its file would do extra I/O and could cause a spurious partial read.
+		if len(out) == limit-1 {
+			out = append(out, hit)
+			break
+		}
 		hit.Path = cfg.PathForKind(hit.FileKind, hit.NoteID)
 		var readErr error
 		hit.Line, hit.Snippet, readErr = fileLineMatchGroups(hit.Path, groups)
@@ -222,9 +261,6 @@ func bodySearchFTS(cfg *config.Config, s *store.Store, query string, limit int, 
 			}
 		}
 		out = append(out, hit)
-		if len(out) >= limit {
-			break
-		}
 	}
 	return out, nil
 }
@@ -266,6 +302,10 @@ func bodySearchScan(cfg *config.Config, s *store.Store, groups [][]string, limit
 		body, _, _ := note.SplitLegacyFootmatter(string(raw))
 		if !bodyMatchesAnyGroup(body, groups) {
 			continue
+		}
+		if limit == 1 {
+			// Titles filled the visible page. One body-only match proves truncation.
+			return []store.SearchResult{ref}, nil
 		}
 		ref.Path = cfg.PathForKind(ref.FileKind, id)
 		ref.Line, ref.Snippet = bodyLineMatchGroups(body, groups)
@@ -403,7 +443,13 @@ func truncateSearchSnippet(s string, max int) string {
 //
 // A vault whose own query fails comes back in the second value rather than sinking the search; the
 // error return is reserved for a caller mistake — an unknown scope — that no vault can degrade.
-func Federated(vaults []Vault, query string, limit int, scope store.SearchScope) ([]store.SearchResult, []Failed, error) {
+func Federated(vaults []Vault, query string, limit int, scope store.SearchScope) (Page, []Failed, error) {
+	visible, fetch := pageLimits(limit)
+	rows, failed, err := federatedCandidates(vaults, query, fetch, scope)
+	return page(rows, visible), failed, err
+}
+
+func federatedCandidates(vaults []Vault, query string, limit int, scope store.SearchScope) ([]store.SearchResult, []Failed, error) {
 	switch scope {
 	case store.SearchTitle:
 		results, failed := federatedTitle(vaults, query, limit)
@@ -522,6 +568,10 @@ func federatedBody(vaults []Vault, query string, limit int, seen map[vaultKey]bo
 		if err != nil {
 			failed = append(failed, Failed{Vault: v.Name, Err: err})
 			continue
+		}
+		if limit == 1 && len(page) > 0 {
+			page[0].Vault = v.Name
+			return page, failed
 		}
 		for i := range page {
 			page[i].Vault = v.Name

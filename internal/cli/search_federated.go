@@ -24,10 +24,6 @@ type openVault struct {
 // unreachable vault — or one whose own query fails — is reported under "unavailable" instead of
 // failing the search.
 func federatedSearchResults(targets []vaultTarget, query string, limit int, scope store.SearchScope) (map[string]any, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-
 	var healthy []openVault
 	defer func() {
 		for _, v := range healthy {
@@ -72,9 +68,6 @@ func federatedSearchResults(targets []vaultTarget, query string, limit int, scop
 			"name": f.Vault, "path": targetPath(targets, f.Vault), "error": f.Err.Error(),
 		})
 	}
-	if results == nil {
-		results = []store.SearchResult{}
-	}
 	for _, v := range healthy {
 		state, err := v.store.ReadState()
 		if err != nil {
@@ -84,7 +77,8 @@ func federatedSearchResults(targets []vaultTarget, query string, limit int, scop
 			partial = append(partial, map[string]any{"name": v.name, "read_state": state})
 		}
 	}
-	out := map[string]any{"results": results, "unavailable": unavailable}
+	out := searchResponse(results)
+	out["unavailable"] = unavailable
 	if len(partial) > 0 {
 		out["partial"] = partial
 	}

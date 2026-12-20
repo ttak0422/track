@@ -202,6 +202,12 @@ note id, with or without a directory and a `.md` suffix, so `1785024006000`, `17
 text search. `--scope path` asks for that lookup alone. It exists because an agent that has been
 reading the vault refers to notes the way the filesystem does.
 
+The default `--limit 50` applies after merging vaults and removing duplicate hits.
+A response includes `"truncated": true` only when another distinct match exists
+beyond that limit. Title hits can fill the entire page. To find more body hits,
+try `track search --scope body --query "storage" --limit 500`. Independently
+check `read_state`, `partial` and `unavailable` for incomplete reads.
+
 With a `vaults:` registry (and no `--vault` selection), `track search` crosses the active vault and
 every registered one: each vault's index self-heals, each runs the ordinary single-vault query, and
 the per-vault pages merge in Go on the rank their own SQL assigned (ADR 0062), so no attach limit

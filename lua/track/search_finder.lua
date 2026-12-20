@@ -18,9 +18,11 @@ function M.new(opts)
       cancel_all()
    end
    -- Telescope may reuse a cached picker after calling close(). Keep completed
-   -- cached entries usable; an interrupted search must be run again on resume.
+   -- cached entries usable, but retry interrupted searches and failed reads.
    function self:reopen(prompt)
-      local refresh = closed and (self.status ~= "ok" or self.prompt ~= vim.trim(prompt or ""))
+      local retry = self.summary and (self.summary.partial or self.summary.skipped > 0)
+      local refresh = closed and (self.status ~= "ok" or retry or self.prompt ~= vim.trim(prompt or ""))
+      if refresh then self.status, self.summary = "pending", nil end
       closed = false
       return refresh
    end
@@ -38,11 +40,14 @@ function M.new(opts)
       cancel_all()
       local query = vim.trim(prompt or "")
       self.prompt, self.status, self.result_count = query, "pending", nil
+      self.summary = nil
       local function live() return not closed and current == generation end
       local function finish_error(err)
          if not live() then return end
          self.status = "error"
-         vim.notify("track: " .. tostring(err), vim.log.levels.ERROR)
+         if not opts.is_current or opts.is_current(query) then
+            vim.notify("track: " .. tostring(err), vim.log.levels.ERROR)
+         end
          process_complete()
       end
       if query == "" then
@@ -70,24 +75,35 @@ function M.new(opts)
          end
          if seen ~= count then finish_error("invalid search results"); return end
          local started, running, finished = 0, 0, 0
-         local paths, failed, pumping = {}, nil, false
+         local paths, pumping = {}, false
+         local partial = (type(data.read_state) == "table" and data.read_state.partial == true)
+            or (type(data.partial) == "table" and #data.partial > 0)
+            or (type(data.unavailable) == "table" and #data.unavailable > 0)
+         local summary = { partial = partial, truncated = data.truncated == true, skipped = 0, count = count }
          local pump
          local function done()
             if not live() then return end
-            if failed then finish_error(failed); return end
+            -- A broken alias can hide one note. Keep verified entries in CLI
+            -- rank order, even when the path callbacks finish out of order.
+            local shown = 0
             for i, result in ipairs(results) do
-               local ok, entry = pcall(opts.entry_maker, result, paths[i])
-               if not ok then
-                  finish_error("invalid search entry: " .. tostring(entry))
-                  return
-               end
-               if entry then
-                  entry.index = i
+               if paths[i] then
+                  local ok, entry = pcall(opts.entry_maker, result, paths[i])
+                  if not ok or not entry then
+                     finish_error("invalid search entry: " .. tostring(entry))
+                     return
+                  end
+                  shown = shown + 1
+                  entry.index = shown
                   owned[entry] = true
+                  if process_result(entry) then return end
                end
-               if process_result(entry) then return end
             end
-            self.status, self.result_count = "ok", count
+            if summary.partial or summary.truncated or summary.skipped > 0 then
+               self.summary = summary
+            end
+            self.status = shown == 0 and summary.skipped > 0 and "error" or "ok"
+            self.result_count = shown
             process_complete()
          end
          pump = function()
@@ -103,7 +119,10 @@ function M.new(opts)
                   completed = true
                   cancels[i] = nil
                   running, finished = running - 1, finished + 1
-                  if not path and not failed then failed = resolve_err or "could not resolve editor path" end
+                  if not path then
+                     summary.skipped = summary.skipped + 1
+                     summary.error = summary.error or resolve_err or "could not resolve editor path"
+                  end
                   paths[i] = path
                   if finished == count then done() elseif not pumping then pump() end
                end

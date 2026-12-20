@@ -9,6 +9,7 @@ local started, finished = tmp .. "/started", tmp .. "/finished"
 local note = tmp .. "/note.md"
 vim.fn.writefile({ "example" }, note)
 local payload = vim.json.encode({ results = { { title = "早い", path = note, note_id = 1 } } })
+local clipped = vim.json.encode({ results = { { title = "First", path = note, note_id = 1 } }, truncated = true })
 local executable = tmp .. "/mock track"
 vim.fn.writefile({
    "#!/bin/sh",
@@ -19,6 +20,10 @@ vim.fn.writefile({
    '  printf \'%s\\n\' \'{"results":[]}\'',
    'elif [ "$5" = zero ]; then',
    '  printf \'%s\\n\' \'{"results":[]}\'',
+   'elif [ "$5" = partial ]; then',
+   '  printf \'%s\\n\' \'{"results":[],"read_state":{"partial":true}}\'',
+   'elif [ "$5" = clipped ]; then',
+   "  printf '%s\\n' '" .. clipped .. "'",
    'elif [ "$5" = failure ]; then',
    '  echo bad >&2; exit 1',
    'else',
@@ -70,15 +75,31 @@ check(vim.api.nvim_buf_is_valid(prompt) and #opened == 0 and #created == 0, "Ent
 check(vim.wait(5000, function() return picker.finder and picker.finder.status == "error" end, 10), "failure was not reported")
 actions.select_default(prompt)
 check(vim.api.nvim_buf_is_valid(prompt) and #opened == 0 and #created == 0, "Enter after failed search acted on a transient empty list")
+local function prompt_shows(label)
+   for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(prompt, -1, 0, -1, { details = true })) do
+      for _, span in ipairs(mark[4].virt_text or {}) do
+         if span[1]:find(label, 1, true) then return true end
+      end
+   end
+end
+picker:set_prompt("partial")
+check(vim.wait(5000, function() return prompt_shows("Partial") end, 10), "partial read was not visible")
+actions.select_default(prompt)
+check(vim.api.nvim_buf_is_valid(prompt) and #created == 0, "incomplete search created a duplicate note")
+picker:set_prompt("clipped")
+check(vim.wait(5000, function() return prompt_shows("Top 1") end, 10), "truncation was not visible")
+check(not prompt_shows("Partial"), "previous prompt's status is still visible")
 picker:set_prompt("zero")
-check(vim.wait(5000, function() return picker.finder:can_select("zero") end, 10), "empty search did not complete")
+check(vim.wait(5000, function() return picker.finder:can_select("zero") and not prompt_shows("Top 1") end, 10), "empty search did not complete")
 actions.select_default(prompt)
 check(#created == 1 and created[1] == "zero" and #opened == 0, "successful empty search did not create the prompted title")
 
 require("telescope.builtin").resume()
 prompt = vim.api.nvim_get_current_buf()
 picker = state.get_current_picker(prompt)
-check(vim.wait(5000, function() return picker and picker.finder:can_select("zero") end, 10), "cached search did not resume")
+check(vim.wait(5000, function()
+   return picker and not picker.cache_picker.is_cached and picker.finder:can_select("zero")
+end, 10), "cached search did not resume")
 picker:set_prompt("早い")
 check(vim.wait(5000, function()
    local entry = state.get_selected_entry()

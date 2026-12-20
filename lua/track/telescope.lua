@@ -160,6 +160,10 @@ local function select_or_create(telescope, prompt_bufnr, finder, prompt)
       vim.notify("track: search results are still being selected", vim.log.levels.WARN)
       return
    end
+   if finder.summary then
+      vim.notify("track: incomplete search. Check the vault with track doctor before creating a note.", vim.log.levels.WARN)
+      return
+   end
    telescope.actions.close(prompt_bufnr)
    if title == "" then
       vim.notify("track: type a title to create a note", vim.log.levels.WARN)
@@ -250,15 +254,42 @@ local function pick(scope, opts)
       default_text = opts.default_text or opts.query,
    })
    local scope_suffix = active_suffix()
-   local finder = require("track.search_finder").new({
-      scope = scope,
-      limit = limit,
-      entry_maker = make_entry_maker(telescope, scope),
-   })
    local function current_prompt(prompt_bufnr)
       local picker = telescope.action_state.get_current_picker(prompt_bufnr)
       local line = vim.api.nvim_buf_get_lines(prompt_bufnr, 0, 1, false)[1] or ""
       return line:sub(#picker.prompt_prefix + 1)
+   end
+   local active_prompt
+   local function is_current(query)
+      return active_prompt and vim.api.nvim_buf_is_valid(active_prompt) and vim.trim(current_prompt(active_prompt)) == query
+   end
+   local finder = require("track.search_finder").new({
+      scope = scope,
+      limit = limit,
+      entry_maker = make_entry_maker(telescope, scope),
+      is_current = is_current,
+   })
+
+   -- Show incomplete results in the picker itself. Repeated edits to the
+   -- prompt should not raise a notification on each keystroke.
+   local status_text = picker_opts.get_status_text or telescope.conf.get_status_text
+   picker_opts.get_status_text = function(picker, status)
+      local info = finder.summary
+      if not info or not is_current(finder.prompt) then
+         return status_text(picker, status)
+      end
+      local labels = {}
+      if info.partial then table.insert(labels, "Partial") end
+      if info.skipped > 0 then table.insert(labels, info.skipped .. " unavailable") end
+      if info.truncated then table.insert(labels, "Top " .. info.count) end
+      local text = table.concat(labels, " · ")
+      local available = vim.api.nvim_win_get_width(picker.prompt_win)
+         - vim.fn.strdisplaywidth(picker.prompt_prefix .. current_prompt(picker.prompt_bufnr)) - 2
+      if info.truncated and vim.fn.strdisplaywidth(text .. " · raise limit") <= available then
+         return text .. " · raise limit"
+      end
+      if vim.fn.strdisplaywidth(text) <= available then return text end
+      return available >= 1 and "…" or ""
    end
 
    telescope.pickers
@@ -277,6 +308,7 @@ local function pick(scope, opts)
          -- scope, the line-0 sentinel) preview from the top as before.
          previewer = telescope.conf.grep_previewer(picker_opts),
          attach_mappings = function(prompt_bufnr, map)
+            active_prompt = prompt_bufnr
             local picker = telescope.action_state.get_current_picker(prompt_bufnr)
             if finder:reopen(current_prompt(prompt_bufnr)) and type(picker.cache_picker) == "table" then
                picker.cache_picker.is_cached = false
@@ -292,7 +324,8 @@ local function pick(scope, opts)
                -- Read the buffer itself so a just-typed prompt cannot open an old hit.
                local prompt = current_prompt(prompt_bufnr)
                if not finder:can_select(prompt) then
-                  vim.notify("track: search is still pending or failed", vim.log.levels.WARN)
+                  local err = finder.prompt == vim.trim(prompt) and finder.summary and finder.summary.error
+                  vim.notify("track: " .. (err or "search is still pending or failed"), vim.log.levels.WARN)
                   return
                end
                select_or_create(telescope, prompt_bufnr, finder, prompt)

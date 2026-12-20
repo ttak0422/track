@@ -1,13 +1,14 @@
 package search
 
 import (
+	"os"
+	"path/filepath"
+	"testing"
+
 	"github.com/ttak0422/track/internal/track/config"
 	"github.com/ttak0422/track/internal/track/index"
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/store"
-	"os"
-	"path/filepath"
-	"testing"
 )
 
 func TestPartialBodySearchKeepsHealthyHits(t *testing.T) {
@@ -16,11 +17,18 @@ func TestPartialBodySearchKeepsHealthyHits(t *testing.T) {
 	if err := os.MkdirAll(cfg.NoteDir(), 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []int64{1, 2, 3} {
-		if err := os.WriteFile(cfg.NotePath(id), []byte("xy needle"), 0644); err != nil {
+	for _, row := range []struct {
+		id          int64
+		title, body string
+	}{
+		{1, "probe", "xy needle"},
+		{2, "second", "xy needle probe"},
+		{3, "third", "xy needle"},
+	} {
+		if err := os.WriteFile(cfg.NotePath(row.id), []byte(row.body), 0644); err != nil {
 			t.Fatal(err)
 		}
-		if err := note.WriteMetadata(cfg.MetadataPath(id), note.Metadata{Title: "Synthetic"}); err != nil {
+		if err := note.WriteMetadata(cfg.MetadataPath(row.id), note.Metadata{Title: row.title}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -39,7 +47,16 @@ func TestPartialBodySearchKeepsHealthyHits(t *testing.T) {
 	if _, err := os.ReadFile(cfg.NotePath(2)); err == nil {
 		t.Skip("permission fixture not enforced")
 	}
-	results, err := Scoped(cfg, s, "xy", 10, store.SearchBody)
+	// The title fills the page. The extra FTS hit proves truncation without a snippet read.
+	page, err := Scoped(cfg, s, "probe", 1, store.SearchAll)
+	if err != nil || !page.Truncated || len(page.Results) != 1 || page.Results[0].NoteID != 1 {
+		t.Fatalf("expected one visible title and one hidden body: %+v %v", page, err)
+	}
+	if state, err := s.ReadState(); err != nil || state.Partial {
+		t.Fatalf("hidden body read: %+v %v", state, err)
+	}
+	page, err = Scoped(cfg, s, "xy", 10, store.SearchBody)
+	results := page.Results
 	if err != nil || len(results) != 2 {
 		t.Fatalf("healthy matches lost: %+v %v", results, err)
 	}
@@ -58,7 +75,8 @@ func TestPartialBodySearchKeepsHealthyHits(t *testing.T) {
 			t.Fatalf("unchanged query failure bypassed retry backoff: %v %v", changed, err)
 		}
 	}
-	results, err = Scoped(cfg, s, "needle", 10, store.SearchBody)
+	page, err = Scoped(cfg, s, "needle", 10, store.SearchBody)
+	results = page.Results
 	if err != nil || len(results) != 3 {
 		t.Fatalf("cached FTS not usable: %+v %v", results, err)
 	}
