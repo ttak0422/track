@@ -1,118 +1,221 @@
+local api, uv = vim.api, vim.uv or vim.loop
 local client = require("track.client")
 local config = require("track.config")
-
 local M = {}
 
-local ns = vim.api.nvim_create_namespace("track_title")
-local titles = {}
+local ns = api.nvim_create_namespace("track_title")
+local notes = {}
+local kinds = { page = "Page", note = "Page", record = "Record", journal = "Journal" }
 
-local function fetch_title(path)
-   local meta, err = client.run_json({ "meta", "--path", path })
-   if not meta then
-      return nil
-   end
-   return meta.title
+local function current(buf, note)
+   return notes[buf] == note and api.nvim_buf_is_loaded(buf)
+      and api.nvim_buf_get_name(buf) == note.path and not vim.b[buf].track_editor_conflict
 end
 
--- Neovim never makes room above the first buffer line on its own: the virtual line is counted
--- (nvim_win_text_height reports the filler) but every window showing the note draws with
--- topfill = 0, so the title is simply not painted. Reserve that row by hand in each window that
--- sits at the top of the note. It is window state, not buffer state — scrolling off the top drops
--- it again, hence the WinScrolled hook in setup.
-local function reserve_row(buf)
+local function release(buf, note)
+   if note.mark and api.nvim_buf_is_loaded(buf) then api.nvim_buf_del_extmark(buf, ns, note.mark) end
+   note.mark = nil
+   for _, remove in ipairs(note.remove) do remove() end
+   note.remove = {}
+end
+
+-- A split starts with topfill=0. Reserve the virtual rows only at the top of the note.
+local function reserve_rows(buf)
+   local note = notes[buf]
+   if not note or not note.rows then return end
    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-      vim.api.nvim_win_call(win, function()
+      api.nvim_win_call(win, function()
          local view = vim.fn.winsaveview()
-         if view.topline == 1 and view.topfill == 0 then
-            view.topfill = 1
+         if view.topline == 1 and view.topfill < note.rows then
+            view.topfill = note.rows
             vim.fn.winrestview(view)
          end
       end)
    end
 end
 
-function M.render(buf)
-   if not vim.api.nvim_buf_is_valid(buf) then
-      return
+local function search(buf, note, query)
+   local vault = require("track.util").vault_of(buf)
+   if not vault then return end
+   -- Telescope uses the editor's launch vault. Keep a foreign note's search local
+   -- to this subprocess, without changing the vault for subsequent commands.
+   if uv.fs_realpath(vault) == uv.fs_realpath(vim.env.TRACK_VAULT or "")
+      and pcall(require, "telescope") then
+      return require("track.telescope").search_title({ query = query })
    end
-   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-   local title = titles[buf]
-   if not title or title == "" then
-      return
-   end
-   vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, {
-      virt_lines = { { { title, config.options.title_hl } } },
-      virt_lines_above = true,
-      -- The title belongs to the note, not to whatever text happens to start it. With the default
-      -- right gravity, typing on line 1 and pressing Enter carries the mark onto the new line 2 and
-      -- the title drops into the body; left gravity pins it to the start of the buffer.
-      right_gravity = false,
-      priority = 90,
-   })
-   reserve_row(buf)
+   client.run_json_async({ "search", "--scope", "title", "--query", query }, function(data, err)
+      if not current(buf, note) or api.nvim_get_current_buf() ~= buf then return end
+      if not data then return vim.notify(err, vim.log.levels.ERROR) end
+      vim.ui.select(data.results, {
+         prompt = query, format_item = function(hit)
+            return (hit.title or hit.path) .. (hit.vault and " [" .. hit.vault .. "]" or "")
+         end,
+      }, function(hit)
+         if hit and current(buf, note) and api.nvim_get_current_buf() == buf then
+            require("track.editor_view").open(hit.path)
+         end
+      end)
+   end, { TRACK_VAULT = vault })
 end
 
-function M.attach(buf)
-   local path = vim.api.nvim_buf_get_name(buf)
-   if path == "" then
-      return
+-- Tags belong to the virtual header. Never insert them into the first body line.
+local function badges(buf, note, gui)
+   local line, remove = {}, note.remove
+   local function add(text, action, filled)
+      if #line > 0 then table.insert(line, { " " }) end
+      local function click()
+         if remove ~= note.remove or not current(buf, note) then return end
+         if api.nvim_get_current_buf() ~= buf then
+            local win = vim.fn.bufwinid(buf)
+            if win == -1 then return end
+            api.nvim_set_current_win(win)
+         end
+         if current(buf, note) and api.nvim_get_current_buf() == buf then action() end
+      end
+      if type(gui.tag_chunk) == "function" then
+         local ok, chunk, clear = pcall(gui.tag_chunk, {
+            buf = buf, text = text, radius = 8, on_click = click,
+            foreground = filled and "bg" or nil, background = filled and "fg" or nil,
+         })
+         if ok then
+            table.insert(remove, clear)
+            table.insert(line, chunk)
+            return
+         end
+      end
+      table.insert(line, { text, filled and "Type" or "Comment" })
    end
-   local title = fetch_title(path)
-   if not title then
-      return
+   local function edit() require("track.meta").edit() end
+   add(note.kind, edit, true)
+   if note.count then
+      add(note.count .. (note.count == 1 and " backlink" or " backlinks"), function()
+         vim.cmd.Track("backlinks")
+      end)
    end
-   titles[buf] = title
-   M.render(buf)
+   for i, tag in ipairs(note.tags) do
+      if i > 3 then
+         add("+" .. (#note.tags - 3), edit)
+         break
+      end
+      local label = "#" .. tag:gsub("%c", " ")
+      add(label, label:find("%s") and edit or function() search(buf, note, label) end)
+   end
+   return line
+end
+
+function M.render(buf)
+   local note = notes[buf]
+   if not note or not note.title or not current(buf, note) then return end
+   release(buf, note)
+   local lines = { { { note.title, config.options.title_hl } } }
+   local gui = config.nagi()
+   if gui and note.kind then lines[2] = badges(buf, note, gui) end
+   note.rows = #lines
+   note.mark = api.nvim_buf_set_extmark(buf, ns, 0, 0, {
+      virt_lines = lines, virt_lines_above = true,
+      -- Keep the header above edits at the start of line 1.
+      right_gravity = false, priority = 90,
+   })
+   reserve_rows(buf)
+end
+
+-- The metadata read and LSP startup may finish in either order. Only display
+-- a count returned by the Track client attached to this particular note.
+local function backlinks(buf)
+   local note = notes[buf]
+   if not note or not note.kind or not current(buf, note) or not config.nagi() then return end
+   local request = {}
+   note.request = request
+   require("track.backlinks").for_buffer(buf, function(err, result)
+      if not current(buf, note) or note.request ~= request then return end
+      local count = not err and vim.islist(result) and #result or nil
+      if note.count ~= count then
+         note.count = count
+         M.render(buf)
+      end
+   end)
+end
+
+local function detach(buf)
+   local note = notes[buf]
+   if not note then return end
+   notes[buf] = nil
+   if note.cancel then note.cancel() end
+   release(buf, note)
+end
+
+function M.attach(buf, saved)
+   if not api.nvim_buf_is_loaded(buf) then return end
+   local path = api.nvim_buf_get_name(buf)
+   if path == "" then return end
+   if notes[buf] and notes[buf].path ~= path then detach(buf) end
+   local note = notes[buf] or { path = path, remove = {} }
+   notes[buf] = note
+   if note.cancel then note.cancel(); note.cancel = nil end
+   local function apply(meta)
+      note.cancel = nil
+      if not current(buf, note) or not meta or not meta.title then return end
+      if meta.title == "" then return detach(buf) end
+      note.title = meta.title
+      note.kind = kinds[vim.fn.fnamemodify(meta.path or path, ":h:t")]
+      note.tags = type(meta.tags) == "table" and meta.tags or {}
+      M.render(buf)
+      backlinks(buf)
+   end
+   local args = { "meta", "--path", path }
+   if saved or not config.nagi() then
+      note.queued = false
+      apply(saved or client.run_json(args))
+   elseif not note.queued then
+      -- Initial FileType and setup can both attach the same buffer in one turn.
+      note.queued = true
+      vim.schedule(function()
+         if not note.queued or not current(buf, note) then return end
+         note.queued = false
+         note.cancel = client.run_json_async(args, apply)
+      end)
+   end
 end
 
 function M.copy_title()
-   local buf = vim.api.nvim_get_current_buf()
-   local title = titles[buf]
-   if not title then
+   local note = notes[api.nvim_get_current_buf()]
+   if not note or not note.title then
       vim.notify("track: no title cached for this buffer", vim.log.levels.INFO)
       return
    end
-   vim.fn.setreg("+", title)
-   vim.notify("track: copied title: " .. title, vim.log.levels.INFO)
+   vim.fn.setreg("+", note.title)
+   vim.notify("track: copied title: " .. note.title, vim.log.levels.INFO)
 end
 
 function M.setup()
-   vim.api.nvim_set_hl(0, "TrackTitle", { default = true, bold = true })
-   vim.api.nvim_set_hl(0, "TrackTitleBg", { default = true, link = "Normal" })
-
-   local group = vim.api.nvim_create_augroup(config.options.augroup .. "_title", { clear = true })
-
-   vim.api.nvim_create_autocmd("BufWritePost", {
-      group = group,
-      pattern = "*.md",
+   api.nvim_set_hl(0, "TrackTitle", { default = true, bold = true })
+   api.nvim_set_hl(0, "TrackTitleBg", { default = true, link = "Normal" })
+   local group = api.nvim_create_augroup(config.options.augroup .. "_title", { clear = true })
+   api.nvim_create_autocmd("BufWritePost", {
+      group = group, pattern = "*.md",
       callback = function(ev)
-         if vim.b[ev.buf].track_editor_conflict or not titles[ev.buf] then
-            return
-         end
-         local title = fetch_title(vim.api.nvim_buf_get_name(ev.buf))
-         if title and title ~= titles[ev.buf] then
-            titles[ev.buf] = title
-            M.render(ev.buf)
-         end
+         if notes[ev.buf] and not vim.b[ev.buf].track_editor_conflict then M.attach(ev.buf) end
       end,
    })
-
-   -- attach renders at FileType time, before the note is on screen, and a split or a scroll back to
-   -- the top starts from topfill = 0 again. Re-reserve the row whenever a window lands on line 1.
-   vim.api.nvim_create_autocmd({ "BufWinEnter", "WinScrolled" }, {
-      group = group,
-      callback = function(ev)
-         if titles[ev.buf] then
-            reserve_row(ev.buf)
-         end
+   api.nvim_create_autocmd("BufEnter", {
+      group = group, callback = function(ev) backlinks(ev.buf) end,
+   })
+   api.nvim_create_autocmd({ "LspAttach", "LspDetach" }, {
+      group = group, callback = function(ev)
+         local note = notes[ev.buf]
+         if not note or not config.nagi() then return end
+         local server = vim.lsp.get_client_by_id(ev.data.client_id)
+         if not server or server.name ~= "track-lsp" then return end
+         if ev.event == "LspAttach" then return backlinks(ev.buf) end
+         note.request, note.count = nil, nil
+         M.render(ev.buf)
       end,
    })
-
-   vim.api.nvim_create_autocmd("BufWipeout", {
-      group = group,
-      callback = function(ev)
-         titles[ev.buf] = nil
-      end,
+   api.nvim_create_autocmd({ "BufWinEnter", "WinScrolled" }, {
+      group = group, callback = function(ev) reserve_rows(ev.buf) end,
+   })
+   api.nvim_create_autocmd({ "BufUnload", "BufFilePost" }, {
+      group = group, callback = function(ev) detach(ev.buf) end,
    })
 end
 

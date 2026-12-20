@@ -2,17 +2,25 @@
 
 local M = {}
 
+-- Only the Track server understands this custom request. The note may be in another split.
+function M.for_buffer(buf, cb)
+   local server = require("track.lsp").client(buf)
+   if not server then return false end
+   return server:request("track/backlinks", { textDocument = { uri = vim.uri_from_bufnr(buf) } }, cb, buf)
+end
+
 -- request fetches the backlinks of the current buffer's note via the LSP server and hands the raw
 -- result list to cb. Both the quickfix and Telescope presentations build on this so they stay in sync.
 function M.request(cb)
    local buf = vim.api.nvim_get_current_buf()
-   vim.lsp.buf_request(buf, "track/backlinks", { textDocument = { uri = vim.uri_from_bufnr(buf) } }, function(err, result)
+   local sent = M.for_buffer(buf, function(err, result)
       if err then
          vim.notify("track: " .. tostring(err.message or err), vim.log.levels.ERROR)
          return
       end
       cb(result or {})
    end)
+   if not sent then vim.notify("track: LSP is not ready", vim.log.levels.WARN) end
 end
 
 local function backlink_title(backlink)
