@@ -43,7 +43,7 @@ local function test()
    check(target_info.editor_path:find("50%", 1, true), "percent title missing from filename")
    check(target_info.wikilink:find("id:9200001", 1, true), "vault must use id-v1")
    local source = call({ "new", "--id", "9200002", "--title", "Readable source", "--body", "[[id:9200001|Readable target]]" })
-   local third = call({ "new", "--id", "9200004", "--title", "Third source 30%", "--body", "[[id:9200001|Readable target]]" })
+   local third = call({ "new", "--id", "9200004", "--title", "実装記録 30%", "--body", "[[id:9200001|Readable target]]" })
 
    -- Canonical-first openings retain that single buffer/URI, rather than making an alias copy.
    vim.cmd.edit(vim.fn.fnameescape(target.path))
@@ -51,6 +51,23 @@ local function test()
    lsp_for(canonical_buf)
    check(editor.open(target_info.editor_path) == canonical_buf, "canonical-first buffer not reused")
    check(vim.api.nvim_buf_get_name(canonical_buf) == target.path, "canonical owner unexpectedly renamed")
+
+   -- Ordinary LSP references must identify both sources before either has been opened.
+   vim.lsp.buf.references()
+   check(vim.wait(5000, function() return #vim.fn.getqflist() == 2 end, 20), "missing quickfix references")
+   local expected = {
+      ["Readable source--9200002.md"] = source.path,
+      ["実装記録 30%--9200004.md"] = third.path,
+   }
+   for _, item in ipairs(vim.fn.getqflist()) do
+      local path = vim.api.nvim_buf_get_name(item.bufnr)
+      local name = vim.fn.fnamemodify(path, ":t")
+      local destination = check(expected[name], "unexpected quickfix filename: " .. path)
+      check(uv.fs_realpath(path) == uv.fs_realpath(destination), "wrong quickfix target: " .. path)
+      expected[name] = nil
+   end
+   vim.cmd.cclose()
+
    local source_buf = check(editor.open(source.path))
    local def = request(source_buf, "textDocument/definition", { position = { line = 0, character = 5 } })
    check(def and (def.uri or def[1] and def[1].uri) == vim.uri_from_fname(target.path), "definition did not retain canonical owner URI: " .. vim.inspect(def))

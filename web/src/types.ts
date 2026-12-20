@@ -135,67 +135,6 @@ export interface NoteInclude {
   source_line?: number;
 }
 
-// One named task state: the checkbox marker character and whether the state is done-family
-// (completion). The set is fixed and lives in ./taskStates; it defines the task board's columns.
-export interface TaskState {
-  name: string;
-  char: string;
-  done: boolean;
-}
-
-// One parsed task line of a note. line is 1-based over the note file — the coordinate the state-set
-// API takes. The date fields are plain YYYY-MM-DD strings from the inline bracket tokens.
-// TaskRow is one task in the vault-wide dated listing: the task plus the note it lives in, so the
-// calendar and day pages can show what is planned without opening every note.
-export interface TaskRow extends TaskItem {
-  note_id: NoteID;
-  file_kind: string;
-  title: string;
-}
-
-export interface TaskListResponse {
-  tasks: TaskRow[];
-}
-
-// DateField names the two date tokens a client may write on a task line, mirroring the engine's
-// task.DateField (internal/track/task). The values are the note's token keywords and the JSON keys
-// POST /api/task takes — setTaskDate sends { line, [field]: date } — not display labels. A task's
-// parsed dates come back under the different keys `scheduled`/`due` below; keep the two apart.
-export type DateField = "sched" | "due";
-
-export interface TaskItem {
-  line: number;
-  state: string;
-  done: boolean;
-  priority?: string;
-  scheduled?: string;
-  due?: string;
-  completed?: string;
-  text: string;
-}
-
-// Read-only projection of the existing note tasks and recorded sidecar transitions.
-export interface TaskTimeline {
-  read_state?: PartialReadState;
-  schema_version: 1;
-  note_id: NoteID;
-  title: string;
-  items: (TaskItem & { parent_line?: number; depth: number })[];
-  progress: { total: number; done: number; cancelled: number; open: number };
-  history: { at: string; line: number; from: string; to: string; text?: string }[];
-}
-
-// A note's tasks, as served by /api/tasks, embedded in the note response, and baked into the static
-// bundle's note JSON.
-export interface NoteTasks {
-  items: TaskItem[];
-}
-
-export interface TasksResponse {
-  tasks: NoteTasks;
-  etag: string;
-}
-
 // NoteProp is one flattened typed note property, as the engine indexes it: a sidecar props entry
 // (line 0) or an inline "key:: value" body field (1-based body line). A list value arrives as one
 // entry per item under the same key. Link values carry the resolution key ([[...]] inner text).
@@ -212,7 +151,6 @@ export interface NoteDetail extends SearchResult {
   body: string;
   etag: string;
   includes?: NoteInclude[];
-  tasks?: NoteTasks;
   props?: NoteProp[];
   // The note's creation date as the sidecar stores it (the vault's configured date format, day
   // precision), and its last modification as the file mtime in unix seconds. Absent when unknown.

@@ -9,16 +9,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
 const (
-	// CurrentMetadataVersion is stamped on new sidecars that carry no Babel results.
+	// CurrentMetadataVersion is the initial version for new sidecars.
 	CurrentMetadataVersion = 1
-	// MetadataVersionV2 adds Babel source-block results under blocks.
-	MetadataVersionV2 = 2
 	// MetadataVersionV3 adds the activity day list under days.
 	MetadataVersionV3 = 3
 	// MetadataVersionV4 adds the page metadata fields description and image.
@@ -27,19 +24,11 @@ const (
 	MetadataVersionV5 = 5
 	// MetadataVersionV6 adds the per-note icon override.
 	MetadataVersionV6 = 6
-	// MetadataVersionV7 adds the task state transition log under task_log.
-	MetadataVersionV7 = 7
 	// MetadataVersionV8 adds the pinned published slug under slug.
 	MetadataVersionV8 = 8
-	// MetadataVersionV9 adds the shared reading milestones seen_at and read_at.
-	MetadataVersionV9 = 9
 	// MetadataVersionV10 adds the author-assigned flags (the implementation-defined
 	// closed set DEPRECATED/CONFIDENTIAL, ADR 0074) under flags.
 	MetadataVersionV10 = 10
-	// MetadataVersionV11 adds the append-only agent execution log under exec_log.
-	MetadataVersionV11 = 11
-	// MetadataVersionV12 adds Babel input hashes and execution cache keys.
-	MetadataVersionV12 = 12
 	// MaxMetadataVersion is the newest schema this build can read and write.
 	MaxMetadataVersion = notedata.MaxMetadataVersion
 )
@@ -72,13 +61,9 @@ func ReadMetadata(path string) (meta Metadata, found bool, err error) {
 }
 
 // WriteMetadata writes a note's versioned sidecar metadata, creating the containing .track/notes directory when needed.
-// Sidecars stay at version 1 until they carry Babel block results (version 2) or activity days (version 3).
 func WriteMetadata(path string, meta Metadata) error {
 	if meta.Version == 0 {
 		meta.Version = CurrentMetadataVersion
-	}
-	if len(meta.Blocks) > 0 && meta.Version < MetadataVersionV2 {
-		meta.Version = MetadataVersionV2
 	}
 	if len(meta.Days) > 0 && meta.Version < MetadataVersionV3 {
 		meta.Version = MetadataVersionV3
@@ -92,26 +77,11 @@ func WriteMetadata(path string, meta Metadata) error {
 	if meta.Icon != "" && meta.Version < MetadataVersionV6 {
 		meta.Version = MetadataVersionV6
 	}
-	if len(meta.TaskLog) > 0 && meta.Version < MetadataVersionV7 {
-		meta.Version = MetadataVersionV7
-	}
 	if meta.Slug != "" && meta.Version < MetadataVersionV8 {
 		meta.Version = MetadataVersionV8
 	}
-	if (meta.SeenAt != "" || meta.ReadAt != "") && meta.Version < MetadataVersionV9 {
-		meta.Version = MetadataVersionV9
-	}
 	if len(meta.Flags) > 0 && meta.Version < MetadataVersionV10 {
 		meta.Version = MetadataVersionV10
-	}
-	if len(meta.ExecLog) > 0 && meta.Version < MetadataVersionV11 {
-		meta.Version = MetadataVersionV11
-	}
-	for _, block := range meta.Blocks {
-		if (block.InputHash != "" || block.ExecutionKey != "") && meta.Version < MetadataVersionV12 {
-			meta.Version = MetadataVersionV12
-			break
-		}
 	}
 	if !supportedVersion(meta.Version) {
 		return fmt.Errorf("unsupported metadata version %d", meta.Version)
@@ -157,20 +127,6 @@ func EnsureDay(meta Metadata, day string) (Metadata, bool) {
 	}
 	meta.Days = slices.Insert(meta.Days, i, day)
 	return meta, true
-}
-
-// StampUnix parses a sidecar timestamp into unix seconds for the index and API payloads: 0 when
-// absent, and 1 for a present-but-unparseable value so a hand-edited stamp still reads as "happened"
-// rather than silently dropping the milestone.
-func StampUnix(stamp string) int64 {
-	if stamp == "" {
-		return 0
-	}
-	t, err := time.Parse(time.RFC3339, stamp)
-	if err != nil {
-		return 1
-	}
-	return t.Unix()
 }
 
 // SplitLegacyFootmatter strips the old trailing HTML-comment metadata block from a note body.

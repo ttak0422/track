@@ -3,7 +3,6 @@ import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@t
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { MarkdownView } from "./MarkdownView";
-import { TaskBoardContext } from "./markdown/context";
 import { FloatingProvider } from "./preview/floatingStore";
 
 // FloatingProvider (needed by the include embed's WikiLink header) reads the current route, so stub
@@ -577,79 +576,6 @@ describe("MarkdownView", () => {
     expect(boxes[1]).toBeChecked();
   });
 
-  it("upgrades a nested checklist as one table, indenting by depth", () => {
-    const { container } = renderWithQuery(
-      <MarkdownView markdown={"- [ ] parent\n  - [ ] child [due:2026-01-01]\n  - [ ] sibling\n- [ ] parent2"} />,
-    );
-    // A sub-list is its own mdast list, but the reader sees one checklist: notation on a child must
-    // not leave its parent behind as a bare checkbox.
-    expect(container.querySelectorAll("table.task-table")).toHaveLength(1);
-    const rows = container.querySelectorAll("tr.task-row");
-    expect(rows).toHaveLength(4);
-    expect(container.querySelectorAll("input[type='checkbox']")).toHaveLength(0);
-    // Document order, with the source's nesting carried as an indent.
-    const texts = [...rows].map((row) => row.querySelector("td.task-row-text")?.textContent?.trim());
-    expect(texts).toEqual(["parent", "child", "sibling", "parent2"]);
-    const indent = (i: number) =>
-      (rows[i].querySelector("td.task-row-text") as HTMLElement).style.paddingLeft;
-    expect(indent(0)).toBe("");
-    expect(indent(1)).not.toBe("");
-    expect(indent(3)).toBe("");
-  });
-
-  it("keeps a task line with no text in the table", () => {
-    const { container } = renderWithQuery(
-      <MarkdownView markdown={"- [/]\n- [ ] with text [#A]"} />,
-    );
-    expect(container.querySelectorAll("tr.task-row")).toHaveLength(2);
-  });
-
-  it("upgrades a checklist with task notation to one task table", () => {
-    const { container } = renderWithQuery(
-      <MarkdownView
-        markdown={"- [/] Draft the post [#A] [due:2026-07-24] [1/2]\n- [x] plain done line\n- [?] Wait for sync [sched:2026-07-18]"}
-      />,
-    );
-    // The [x] line has no notation of its own, but its block does — the whole list becomes a table.
-    expect(container.querySelectorAll("table.task-table")).toHaveLength(1);
-    const rows = container.querySelectorAll("tr.task-row");
-    expect(rows).toHaveLength(3);
-    expect(container.querySelectorAll("input[type='checkbox']")).toHaveLength(0);
-    const badges = container.querySelectorAll(".task-row-state");
-    expect(badges[0].textContent).toBe("DOING");
-    expect(badges[1].textContent).toBe("DONE");
-    expect(badges[2].textContent).toBe("WAITING");
-    expect(rows[1]).toHaveClass("task-row-done");
-    // The raw notation is gone from the text; priority and cookies become chips, dates move to
-    // their own columns.
-    expect(rows[0].textContent).not.toContain("[/]");
-    expect(rows[0].textContent).not.toContain("[#A]");
-    expect(within(rows[0] as HTMLElement).getByText("#A")).toHaveClass("task-chip-priority");
-    expect(within(rows[0] as HTMLElement).getByText("1/2")).toHaveClass("task-chip");
-    expect(within(rows[0] as HTMLElement).getByText("! 2026-07-24")).toHaveClass("task-row-due");
-    expect(within(rows[2] as HTMLElement).getByText("▷ 2026-07-18")).toHaveClass("task-row-date");
-  });
-
-  it("sorts the task table by a date column, empties last, and restores source order", () => {
-    const { container } = renderWithQuery(
-      <MarkdownView
-        markdown={"- [ ] late [due:2026-09-01]\n- [ ] none\n- [/] early [due:2026-08-01]"}
-      />,
-    );
-    const firstTask = () => container.querySelector("tr.task-row td.task-row-text")?.textContent;
-    expect(firstTask()).toBe("late ");
-    const due = screen.getByRole("button", { name: "DUE" });
-    fireEvent.click(due); // ascending
-    expect(firstTask()).toBe("early ");
-    fireEvent.click(screen.getByRole("button", { name: /DUE/ })); // descending
-    expect(firstTask()).toBe("late ");
-    // The date-less row stays last in both directions.
-    const rows = container.querySelectorAll("tr.task-row td.task-row-text");
-    expect(rows[rows.length - 1].textContent).toBe("none");
-    fireEvent.click(screen.getByRole("button", { name: /DUE/ })); // back to source order
-    expect(firstTask()).toBe("late ");
-  });
-
   it("keeps a list that mixes tasks and plain bullets untouched", () => {
     const { container } = render(<MarkdownView markdown={"- [/] a task\n- just a note"} />);
     expect(container.querySelectorAll("table.task-table")).toHaveLength(0);
@@ -662,66 +588,23 @@ describe("MarkdownView", () => {
     expect(screen.getByText("[z] not a task")).toBeInTheDocument();
   });
 
-  it("keeps checklists read-only even with full task data", async () => {
-    const tasks = {
-      items: [
-        { line: 1, state: "TODO", done: false, text: "todo" },
-        { line: 2, state: "DONE", done: true, text: "done" },
-      ],
-    };
-    const { container } = renderWithQuery(
-      <TaskBoardContext.Provider value={tasks}>
-        <MarkdownView markdown={"- [ ] todo\n- [x] done"} />
-      </TaskBoardContext.Provider>,
-    );
-    expect(container.querySelectorAll("table.task-table")).toHaveLength(0);
-    const boxes = container.querySelectorAll<HTMLInputElement>("input[type='checkbox']");
-    expect(boxes).toHaveLength(2);
-    expect(boxes[0]).toBeDisabled();
-    expect(boxes[1]).toBeDisabled();
-    expect(boxes[1]).toBeChecked();
-  });
-
   it("leaves a plain checklist inert with no note behind it", () => {
     const { container } = render(<MarkdownView markdown={"- [ ] todo"} />);
     expect(container.querySelector<HTMLInputElement>("input[type='checkbox']")).toBeDisabled();
   });
 
-  it("keeps a checklist plain once the engine stamps a completion date", () => {
-    const { container } = render(<MarkdownView markdown={"- [ ] todo\n- [x] done [done:2026-07-30]"} />);
-    // The stamp is written by the engine, not authored, so it must not promote the list to the
-    // four-column table under the user's cursor.
-    expect(container.querySelectorAll("table.task-table")).toHaveLength(0);
-    expect(container.querySelectorAll("input[type='checkbox']")).toHaveLength(2);
+  it("keeps old state markers and dates as text next to native checkboxes", () => {
+    const { container } = render(<MarkdownView markdown={"- [/] research [#A] [due:2026-07-24]\n- [x] finished [done:2026-07-24]"} />);
+    expect(container).toHaveTextContent("[/] research [#A] [due:2026-07-24]");
+    expect(container).toHaveTextContent("finished [done:2026-07-24]");
+    expect(screen.getByRole("checkbox")).toBeDisabled();
+    expect(container.querySelector("table,select")).toBeNull();
   });
 
-  it("shows task dates without editing controls", async () => {
-    const tasks = { items: [{ line: 1, state: "TODO", done: false, text: "a task", due: "2026-07-24" }] };
-    const { container } = renderWithQuery(
-      <TaskBoardContext.Provider value={tasks}>
-        <MarkdownView markdown={"- [ ] a task [due:2026-07-24]"} />
-      </TaskBoardContext.Provider>,
-    );
-    expect(container.querySelector("td.task-row-due")?.textContent).toContain("2026-07-24");
-    expect(container.querySelector("td.task-row-due button, input[type=date]")).toBeNull();
-  });
-
-  it("keeps the date cells as plain text with no note behind them", () => {
-    const { container } = render(<MarkdownView markdown={"- [ ] a task [due:2026-07-24]"} />);
-    expect(container.querySelector("button.task-row-date-input")).toBeNull();
-    expect(container.querySelector("td.task-row-due")?.textContent).toBe("! 2026-07-24");
-  });
-
-  it("shows task markup without a state selector", () => {
-    const tasks = { items: [{ line: 1, state: "DOING", done: false, text: "a bold task" }] };
-    const { container } = renderWithQuery(
-      <TaskBoardContext.Provider value={tasks}>
-        <MarkdownView markdown={"- [/] a **bold** task [#A]"} />
-      </TaskBoardContext.Provider>,
-    );
-    const select = container.querySelector<HTMLSelectElement>("select.task-row-state");
-    expect(select).toBeNull();
-    expect(container.querySelector("strong")?.textContent).toBe("bold");
+  it.each(["taskboard", "track-query", "track-view"])("shows a former %s fence as plain code", (lang) => {
+    const markdown = ["~~~" + lang, "archived content", "~~~"].join("\n");
+    const { container } = render(<MarkdownView markdown={markdown} />);
+    expect(container.querySelector(".code-block")).toHaveTextContent("archived content");
   });
 
   it("renders a fenced code block through CodeBlock", () => {
@@ -1045,8 +928,6 @@ describe("MarkdownView", () => {
   it("keeps embedded tasks read-only even when the source is known", async () => {
     // The excerpt starts at the source note's line 10 (0-based source_line 9), so its first line
     // is that file's line 10 — not line 1 of the host note.
-    const sourceTasks = { items: [{ line: 10, state: "TODO", done: false, text: "owned task" }] };
-    getNote.mockResolvedValue({ note: { tasks: sourceTasks, etag: "source-etag" } });
     const { container } = renderWithQuery(
       <FloatingProvider>
         <MarkdownView
@@ -1067,48 +948,6 @@ describe("MarkdownView", () => {
     );
     const card = container.querySelector(".note-include") as HTMLElement;
     expect(within(card).getByRole("checkbox")).toBeDisabled();
-  });
-
-  it("leaves an embedded task inert when the excerpt is not one run of the source", async () => {
-    getNote.mockResolvedValue({ note: { tasks: { items: [{ line: 1, state: "TODO", done: false, text: "t" }] } } });
-    const { container } = renderWithQuery(
-      <FloatingProvider>
-        <MarkdownView
-          markdown={"![[Design]] :lines 1,3"}
-          includes={[
-            { line: 0, note_id: 42, title: "Design", caption: "Design", lines: ["- [ ] t"], source_line: -1 },
-          ]}
-        />
-      </FloatingProvider>,
-    );
-    const card = container.querySelector(".note-include") as HTMLElement;
-    expect(within(card).getByRole("checkbox")).toBeDisabled();
-  });
-
-  it("leaves an embedded task inert when its source has changed since the excerpt was rendered", async () => {
-    getNote.mockResolvedValue({
-      note: { tasks: { items: [{ line: 10, state: "TODO", done: false, text: "new task" }] }, etag: "new" },
-    });
-    const { container } = renderWithQuery(
-      <FloatingProvider>
-        <MarkdownView
-          markdown={"![[Design]]"}
-          includes={[
-            {
-              line: 0,
-              note_id: 42,
-              title: "Design",
-              caption: "Design",
-              lines: ["- [ ] old task"],
-              source_line: 9,
-              etag: "old",
-            },
-          ]}
-        />
-      </FloatingProvider>,
-    );
-    const box = await waitFor(() => within(container.querySelector(".note-include")!).getByRole("checkbox"));
-    expect(box).toBeDisabled();
   });
 
   it("renders an include error as a warning card instead of dropping the line", () => {

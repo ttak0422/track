@@ -226,33 +226,9 @@ function M.setup()
       elseif opts.range > 0 then passages.add(buf)
       else passages.list(buf) end
    end, { range = true, nargs = "?", desc = "Comment on selected text or open threads" })
-   register("babel_exec", function()
-      require("track.babel").exec()
-   end, { desc = "Run the source block under the cursor and show its result" })
-
-   register("babel_restore", function()
-      require("track.babel").restore()
-   end, { desc = "Restore stored source block results in the buffer" })
-
-   register("babel_clear", function()
-      require("track.babel").clear()
-   end, { desc = "Clear rendered babel results in the buffer" })
-
    register("include_toggle", function()
       require("track.include").toggle()
    end, { desc = "Expand or truncate the ![[...]] include under the cursor" })
-
-   register("task_cycle", function()
-      require("track.tasks").cycle()
-   end, { desc = "Cycle the task on the cursor line to the next state (wraps)" })
-
-   register("taskPreview", function()
-      require("track.preview").toggle("tasks")
-   end, { desc = "Toggle the note's saved task progress on this line" })
-
-   register("queryPreview", function()
-      require("track.preview").toggle("query")
-   end, { desc = "Toggle results below the current track-query block" })
 
    register("today", function()
       require("track.journal").open(0)

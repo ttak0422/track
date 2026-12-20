@@ -1,6 +1,5 @@
 import { MarkdownView } from "./MarkdownView";
 import { LineHint } from "./LineHint";
-import { TaskBoardContext } from "./markdown/context";
 import {
   LoadingIndicator,
   NoteAside,
@@ -66,16 +65,14 @@ export function NoteReaderStatic({ noteID }: { noteID: NoteID }) {
               <NoteStamps flags={data.note.flags} />
               {/* The published site reads only, so the rough source-line marker is always live. */}
               <LineHint />
-              <TaskBoardContext.Provider value={data.note.tasks}>
-                <MarkdownView
-                  markdown={body}
-                  title={data.note.title}
-                  noteId={noteID}
-                  kind={data.note.file_kind}
-                  includes={data.note.includes}
-                  copyPath={data.note.copy_path}
-                />
-              </TaskBoardContext.Provider>
+              <MarkdownView
+                markdown={body}
+                title={data.note.title}
+                noteId={noteID}
+                kind={data.note.file_kind}
+                includes={data.note.includes}
+                copyPath={data.note.copy_path}
+              />
             </div>
           </section>
 

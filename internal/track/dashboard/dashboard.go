@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ttak0422/track/internal/track/babel"
+	"github.com/ttak0422/track/internal/track/fence"
 	"github.com/ttak0422/track/internal/track/link"
 	"gopkg.in/yaml.v3"
 )
@@ -50,27 +50,13 @@ type config struct {
 // viewspec export surfaces a bad block), so the page still renders. Bodies with no dashboard fence — the
 // common case — are returned untouched.
 func Resolve(body string, data Data) string {
-	lines := strings.Split(body, "\n")
-	var out []string
-	next := 0
-	for _, b := range babel.ParseBlocks(body) {
-		if !strings.EqualFold(b.Language, Lang) {
-			continue
-		}
-		out = append(out, lines[next:b.StartLine]...)
+	return fence.Replace(body, Lang, func(src string) string {
 		var cfg config
-		if err := yaml.Unmarshal([]byte(b.Body), &cfg); err != nil {
-			out = append(out, "> Dashboard error: "+err.Error(), "", "```"+Lang, b.Body, "```")
-		} else {
-			out = append(out, render(cfg, data))
+		if err := yaml.Unmarshal([]byte(src), &cfg); err != nil {
+			return "> Dashboard error: " + err.Error() + "\n\n```" + Lang + "\n" + src + "\n```"
 		}
-		next = b.EndLine + 1
-	}
-	if next == 0 {
-		return body // no dashboard fences: untouched
-	}
-	out = append(out, lines[next:]...)
-	return strings.Join(out, "\n")
+		return render(cfg, data)
+	})
 }
 
 // render turns one block's config into Markdown: a titled section per requested widget, each a heading

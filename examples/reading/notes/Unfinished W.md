@@ -7,6 +7,5 @@
 
 ## Notes
 
-積読 — bought, not yet started. It shows up in the unread backlog query and in the genre treemap
-(the area is its `pages`), but never in the "read this year" table, whose `props.status = done`
-filter excludes it.
+I bought this book and have yet to start it. It appears as Unread in the reading log.
+Its 288 pages count toward the novel total in the genre treemap.

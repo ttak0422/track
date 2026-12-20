@@ -15,12 +15,12 @@ Because only one note is exported, cross-note link targets are not known, so lin
 Export runs in five stages:
 
 1. **Load** — read the note body and its sidecar metadata. Split off legacy `<!--track ... -->` footmatter if present, keeping only the body.
-2. **Scan** — extract track-specific spans from the body using the engine's existing parsers: `link.Refs` (wiki links), an action-link matcher (`[label](<...>)`), and `babel.ParseBlocks` (code blocks). Everything not matched is plain Markdown.
+2. **Scan** — recognize fenced code first, then extract wiki links and action links from prose.
 3. **Transform** — replace each scanned span with the renderer's output. Plain Markdown lines pass through unchanged.
 4. **Assemble** — optionally prepend a metadata frontmatter block, then the transformed body.
 5. **Emit** — write to stdout (default) or to a file (`--out`).
 
-The output format is produced by a `Renderer`. The first and only renderer is Markdown; the interface exists so other formats can be added without changing the pipeline.
+The Markdown renderer flattens wiki links. The Web renderer keeps them for navigation.
 
 ## Element Handling
 
@@ -53,22 +53,16 @@ Template-backed action links cannot be evaluated outside track, so they are remo
 
 A labeled action link is flattened to its label; a bare angle-bracketed action with no label is dropped entirely.
 
-### Babel code blocks
+### Code fences
 
-A language-tagged fenced block is emitted according to its `:exports` header argument. track-specific header arguments (`:name`, `:results`, `:visible-lines`, `:session`, and the rest) are stripped, leaving a plain language-tagged fence.
+Export preserves fenced code verbatim, including the full opening line and its language or
+other arguments. A matching close uses the same marker and at least as many backticks or
+tildes as the opening fence. A longer outer fence protects shorter examples inside it.
+Track never evaluates the code or inserts stored output. A `track-query` fence remains source.
 
-| `:exports` | Output |
-| --- | --- |
-| `code` (default) | source only |
-| `results` | results only |
-| `both` | source then results |
-| `none` | nothing |
-
-- Results come from validated sidecar `last_run` for the block (see `docs/spec/babel.md`). The `:results` token set decides the shape: `output` emits captured stdout/stderr, `verbatim`/`scalar` emits the raw value.
-- If `results` (or `both`) is requested but no stored result exists, the results portion is skipped and a warning is written to stderr; the source portion (for `both`) is still emitted.
-- `:results none` / `discard` suppress results. `silent` leaves previous storage unchanged; only a result matching the current document inputs can be exported.
-- `:visible-lines` is an editor-only display hint; export emits the full block body regardless.
-- Plain fenced blocks (no language tag) are not Babel blocks and pass through unchanged.
+**Review older notes before sharing.** Export now includes the full source even if a legacy
+block specifies `:exports none` or `:exports results`. Remove sensitive content from the copy
+before publishing. The `--exports-default` option has been retired.
 
 ### Legacy footmatter
 
@@ -86,7 +80,7 @@ tags: [...]
 ---
 ```
 
-Only non-empty fields are written. Babel block metadata is never emitted as frontmatter.
+Only non-empty `title`, `created`, `tags`, `description` and `image` fields appear in frontmatter.
 
 ## Options
 
@@ -94,22 +88,19 @@ Only non-empty fields are written. Babel block metadata is never emitted as fron
 | --- | --- | --- |
 | `--frontmatter` | off | Prepend a YAML metadata block. |
 | `--out <file>` | stdout | Write to a file instead of stdout. |
-| `--exports-default <code\|results\|both\|none>` | `code` | Value used for Babel blocks that omit `:exports`. |
 
 ## CLI
 
 ```sh
-track export (--id <n> | --title <s> | --path <p>) [--out <file>] [--frontmatter] [--exports-default <mode>]
+track export (--id <n> | --title <s> | --path <p>) [--out <file>] [--frontmatter]
 ```
 
-The target note is given by `--id`, by `--title` (resolved through the keyword dictionary like other commands), or by `--path`. The rendered Markdown is written to stdout. With `--out`, it is written to the file instead and the command prints `{"path": <file>}` as JSON, matching the other commands. Warnings (such as a missing stored result) go to stderr and do not change the exit code.
+The target note is given by `--id`, by `--title` (resolved through the keyword dictionary like other commands), or by `--path`. The rendered Markdown is written to stdout. With `--out`, it is written to the file instead and the command prints `{"path": <file>}` as JSON, matching the other commands.
 
 ## Backup archives
 
-For recovery rather than presentation, use [`track backup`](backup.md). It preserves
-canonical bodies, sidecars, assets, data, events and vault-owned history in tar.gz,
-with a versioned checksum manifest; `export` and `export-site` do not preserve that
-complete local state.
+Use [`track backup`](backup.md) for recovery. Its checksummed archive includes bodies, sidecars,
+assets, data and vault history. A presentation export alone cannot recover the vault.
 
 ## Static site export
 
@@ -118,7 +109,7 @@ Vite client and server renderer, runs `track export-site --frontend web/dist-sta
 prerenders real directory indexes. The default vault is `docs/help`. The output is `_site/`.
 Set `SITE_VAULT` to a vault with a configured home, `SITE_BASE` to the deployment path
 (e.g. `/track/`) and `SITE_ORIGIN` to its absolute URL for canonical and social links.
-Use `SITE_CALENDAR=true` for dated pages or `SITE_SHARE=true` for sharing with a public origin.
+Use `SITE_CALENDAR=true` for activity pages or `SITE_SHARE=true` for sharing with a public origin.
 The build publishes all non-journal notes plus the root. Only the bundled help enables the
 counter app by default. Use a fresh output directory for custom `SITE_OUT` values.
 
@@ -126,7 +117,8 @@ Use `track export-site --all --root ID --out DIR` with a fresh output directory.
 Go renderer produces standalone HTML, relative navigation and content-addressed attachments.
 The landing page and note pages use the same published keys as the optional bundle format.
 Markdown raw HTML is disabled. View Spec image attachments are rendered as SVG.
-Interactive fences can remain source. Dashboard and query expansion uses only the published set.
+The home dashboard uses only the published notes. The interactive frontend also draws resolved
+`viewspec` charts and `metrics-dashboard` panels. Old query and execution examples remain code.
 The vault keys `web.home` and `web.icon` still select a landing page and favicon.
 
 Use repeated `--id` for a selection. The root is always included and `--all` excludes journals.

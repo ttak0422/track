@@ -57,9 +57,7 @@ function M.vault_of(buf)
    return nil
 end
 
--- EOL text follows the heading spacer (0) and Nagi's SVG (4096), even if a
--- comment refresh completes after a task preview on the same row.
-M.progress_priority = 4100
+-- Display comments after Nagi's SVG annotations.
 M.comment_priority = 4200
 
 -- Callers own the extmark and release its chunks after removing it. Plain

@@ -15,7 +15,6 @@ import type {
   SearchResponse,
   SearchResult,
   SiteResponse,
-  TaskListResponse,
 } from "./types";
 
 export class APIError extends Error {
@@ -121,9 +120,6 @@ export function getHierarchy(): Promise<HierarchyResponse> {
 export function listNotes(): Promise<NotesResponse> {
   return staticData<NotesResponse>("notes.json");
 }
-export function listDatedTasks(): Promise<TaskListResponse> {
-  return staticData<TaskListResponse>("tasks.json");
-}
 
 function staticResolveMap(): Promise<Record<string, ResolveResponse["note"]>> {
   resolveFile ??= staticData<Record<string, ResolveResponse["note"]>>("resolve.json").then(
@@ -143,7 +139,7 @@ export function resolveTerm(term: string, vault = ""): Promise<ResolveResponse> 
   });
 }
 export function getAgenda(date: string, vault = ""): Promise<AgendaResponse> {
-  return staticData<NotesResponse>("notes.json").then((data) => ({
+  return listNotes().then((data) => ({
     date,
     notes: data.notes.filter((note) => (note.days ?? []).includes(date)),
   }));

@@ -1,6 +1,6 @@
 ---
 name: track
-description: Maintain a Track v1 vault. Use for selecting a vault, renaming notes, updating tasks, diagnosing index issues, managing generations, or coordinating several Track operations.
+description: Maintain a Track v1 vault. Use for selecting a vault, renaming notes, listing daily activity, diagnosing index issues, or coordinating several Track operations.
 ---
 
 # Maintain a Track vault
@@ -30,15 +30,9 @@ track backlinks --id 503
 
 Confirm that the new title resolves to the same ID. Inspect the backlinks and affected passages. Leave the metadata in `.track/notes/` and the index to the CLI.
 
-## Change a task
+## Review activity
 
-Read the latest body with `track cite --id 503`. Identify the task by its text and one-based line number.
-
-```sh
-track toggle --id 503 --line 14 --state check
-```
-
-Use `check` to mark a task done and `uncheck` to clear it. Omitting the state toggles the checkbox. Check `checked` and `changed` in the result. If the response is lost, reread the line before repeating the operation.
+Use `track agenda` for today or `track agenda --date 2026-09-24` for the notes created or updated on a day. Read the returned notes before drawing conclusions. Checkboxes are ordinary Markdown.
 
 ## Diagnose and recover
 
@@ -49,8 +43,6 @@ Use `check` to mark a task done and `uncheck` to clear it. Omitting the state to
 
 ## Protect work across edits
 
-Before a batch edit, inspect the generations and `cursor` with `track gen list` and pending changes with `track gen status`. If generations are enabled, `track gen increment` saves a snapshot and discards any generations ahead of the cursor. Check that history first.
+Before a batch edit, confirm the target vault and inspect the affected notes. For a recovery copy, finish syncing, pause edits and use `track backup --out /path/to/backup.tar.gz` with an existing parent directory on independent storage outside the vault. Review the result before editing.
 
-Use `track gen peek --gen 2 --id 503` to read earlier Markdown without restoring it. Compare with the current body before restoring a passage. Both `track gen undo` and `track gen redo` affect the whole vault, including other pending changes.
-
-Generations cover notes, journals and note metadata. To include assets, saved source versions and comments, run `track backup --out /path/to/backup.tar.gz` with an existing parent directory outside the vault.
+Read back the changed documents and verify affected links. Before sharing exported Markdown, inspect the code fences. Source text remains visible even if a legacy header requested results only.

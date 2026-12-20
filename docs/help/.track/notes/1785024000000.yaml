@@ -1,4 +1,4 @@
-version: 8
+version: 10
 title: Babel
 tags:
     - help/authoring
@@ -10,3 +10,5 @@ props:
     up: '[[CLI]]'
 icon: "\U0001F9EA"
 slug: 1fBExGozUeXAXNB324DsDk
+flags:
+    - DEPRECATED

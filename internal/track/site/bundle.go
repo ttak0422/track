@@ -17,9 +17,7 @@ import (
 	"github.com/ttak0422/track/internal/track/dashboard"
 	"github.com/ttak0422/track/internal/track/link"
 	"github.com/ttak0422/track/internal/track/note"
-	"github.com/ttak0422/track/internal/track/query"
 	"github.com/ttak0422/track/internal/track/store"
-	"github.com/ttak0422/track/internal/track/task"
 )
 
 // HTML and optional external frontend bundles share published note and asset identities.
@@ -47,7 +45,6 @@ type doc struct {
 	image    string      // cover image, relative under assets/ ("" = none), published as og:image
 	icon     string      // resolved icon shown beside the title in lists/nav ("" = none)
 	dataDir  string      // canonical-data directory for embedded ```viewspec charts ("" = inline data only)
-	tasks    *task.Set   // parsed task lines + state set, for the read-only board (nil = none)
 	props    []note.Prop // flattened typed properties (sidecar props + inline fields), shown read-only
 	up       []int64     // ids of the doc's parents ("up" relation), resolved by the input front-end; out-of-set ids are skipped
 }
@@ -65,21 +62,8 @@ type jsonRef struct {
 	FileKind string `json:"file_kind"`
 	Path     string `json:"path,omitempty"`
 	Title    string `json:"title"`
-	// Flags are the note's author-assigned markers from the implementation-defined closed set (ADR
-	// 0074), so the published site's backlink/trail/children lists can badge them from vault metadata
-	// like the live server's refs do. They are author metadata, unlike the reading milestones, which
-	// the static export deliberately strips (they stay per-visitor, ADR 0072).
+	// The site's backlink, trail and child lists display author-assigned flags (ADR 0074).
 	Flags []string `json:"flags,omitempty"`
-}
-
-// jsonTaskRow mirrors store.TaskRow on the wire, so the published calendar and day pages read dated
-// tasks with the same frontend code the live server feeds. The note id is the published slug, like
-// every other id in the bundle.
-type jsonTaskRow struct {
-	NoteID   string `json:"note_id"`
-	FileKind string `json:"file_kind"`
-	Title    string `json:"title"`
-	task.Task
 }
 
 type jsonSearchResult struct {
@@ -93,8 +77,7 @@ type jsonSearchResult struct {
 	// Flags are the note's author-assigned markers (DEPRECATED, CONFIDENTIAL, …) from the closed set
 	// of ADR 0074, as stored in the sidecar. They ride on the published listings and note detail so
 	// the stamp and badges draw from vault metadata on the static site, exactly as they do on the
-	// live server. Unlike seen_at/read_at (per-visitor reading milestones, stripped by this export)
-	// they are author metadata, so they publish.
+	// live server.
 	Flags []string `json:"flags,omitempty"`
 	// Description and Image feed the prerender's og: tags; Image is the published asset path
 	// (assets/<slug><ext>), so the consumer never sees the source file name.
@@ -121,8 +104,6 @@ type jsonNoteDetail struct {
 	Props []note.Prop `json:"props,omitempty"`
 	Body  string      `json:"body"`
 	ETag  string      `json:"etag"`
-	// Tasks feeds the read-only task board (```taskboard) on the published site.
-	Tasks *task.Set `json:"tasks,omitempty"`
 }
 
 type jsonNoteResponse struct {
@@ -183,10 +164,9 @@ type jsonSite struct {
 }
 
 // writeBundle emits the data bundle, copies the static frontend over it, and copies assets. frontendDir
-// is the static-mode Vite build (index.html + assets/...). root is the entry note's id. saved supplies
-// the named queries a ```track-query fence may reference (nil on a directory site, which has no config).
+// is the static-mode Vite build (index.html + assets/...). root is the entry note's id.
 // iconSrc is the resolved site-icon file to publish as icon.<ext> at the site root ("" = none).
-func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, baseURL, appsBaseURL, vaultDir string, apps []string, iconSrc string, saved map[string]string, frontendDir, outDir string) (Result, error) {
+func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, baseURL, appsBaseURL, vaultDir string, apps []string, iconSrc string, frontendDir, outDir string) (Result, error) {
 	if len(docs) == 0 {
 		return Result{}, fmt.Errorf("no notes to publish")
 	}
@@ -241,24 +221,6 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 	// searchBodies collects the corpus the site's full-text search scans; it is written below, once the
 	// per-note loop has produced each published body.
 	searchBodies := make(map[int64]string, len(docs))
-
-	// tasks.json: every published task carrying a date, the read-only half of the live workspace's
-	// vault-wide listing. Written even when empty, so the client's fetch is never a 404.
-	datedTasks := []jsonTaskRow{}
-	for _, d := range listed {
-		if d.tasks == nil {
-			continue
-		}
-		for _, t := range d.tasks.Items {
-			if t.Scheduled == "" && t.Due == "" {
-				continue
-			}
-			datedTasks = append(datedTasks, jsonTaskRow{NoteID: slugOf(&d), FileKind: kindOf(d), Title: d.title, Task: t})
-		}
-	}
-	if err := bundle.writeJSON("tasks.json", map[string]any{"tasks": datedTasks}); err != nil {
-		return Result{}, err
-	}
 
 	// note/<id>.json with backlinks derived from edges, each list in the shared order.
 	linkers := map[int64][]doc{}
@@ -362,22 +324,6 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 		return Result{}, err
 	}
 
-	// The query domain for embedded ```track-query fences is the published set (in the shared
-	// recently-updated-first order), so a published table never links to — or leaks — an unpublished
-	// note; its [[Title]] cells resolve through resolve.json like any other wiki link.
-	queryRows := make([]query.NoteRow, 0, len(listed))
-	// Gallery covers publish under their opaque asset names, matching the copied files (covers are
-	// always copied, referenced or not — see the asset loop below). Icons stand in on cards without
-	// a cover; docs carry them already resolved.
-	queryCovers := map[int64]string{}
-	queryIcons := map[int64]string{}
-	for _, d := range listed {
-		queryRows = append(queryRows, query.NoteRow{ID: d.id, Title: d.title, Tags: d.tags, Props: d.props, Mtime: d.mtime, Body: d.body})
-		if d.image != "" {
-			queryCovers[d.id] = "assets/" + names.name(d.assetSrc, d.image)
-		}
-		queryIcons[d.id] = d.icon
-	}
 	for _, d := range docs {
 		srcs := linkers[d.id]
 		byRecency(srcs)
@@ -397,13 +343,10 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 		// a published home note shows the same landing view the live workspace does.
 		dashData.LinkFormat = d.linkFormat
 		body = dashboard.Resolve(body, dashData)
-		// Then resolve ```viewspec fences to ready-to-draw ```echarts option blocks, and
-		// ```track-query fences to their Markdown result tables, at build time.
 		if !names.standalone {
 			body = resolveMetricsDashboardBlocks(body, d.dataDir, noteSlug)
 			body = resolveViewSpecBlocks(body, d.dataDir, noteSlug)
 		}
-		body = query.ExpandBlocks(body, saved, queryRows, func(id int64) (string, string) { return queryCovers[id], queryIcons[id] }, d.linkFormat)
 		body = publishBodyLinks(body, d.linkFormat, d.vaultName)
 		searchBodies[d.id] = body
 		if names.standalone {
@@ -414,9 +357,7 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 				// Includes resolve against the published body so their line numbers match what the
 				// frontend renders. Target ids stay unpublished (0): the embed header navigates by
 				// key through resolve.json, like every other link on the static site.
-				// ponytail: a viewspec or track-query fence inside an embedded region shows as
-				// source in static mode (targets skip the fence resolvers); resolve per-target if
-				// that ever matters.
+				// Embedded sources keep their original fenced code.
 				Includes: link.ResolveIncludes(body, func(key string) (int64, string, string, string, bool) {
 					t, ok := keyDocs[key]
 					if !ok {
@@ -431,7 +372,6 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 				Props:            d.props,
 				Body:             body,
 				ETag:             etag(body),
-				Tasks:            d.tasks,
 			},
 			Backlinks: bl,
 			Trail:     trailOf(d.id),

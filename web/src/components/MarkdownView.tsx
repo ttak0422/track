@@ -23,10 +23,7 @@ MarkdownSourceContext,
 NoteIdentityContext,
 NoteKindContext,
 NoteVaultContext,
-TaskBoardContext,
 } from "./markdown/context";
-import { TaskBoard } from "./markdown/TaskBoard";
-import { TaskCheck, TaskRow, TaskTable } from "./markdown/TaskControls";
 import { Embed } from "./markdown/Embed";
 import { ExternalLink } from "./markdown/ExternalLink";
 import { ExternalMarkdownView, type ExternalMarkdownOptions } from "./markdown/ExternalMarkdownView";
@@ -46,15 +43,12 @@ remarkBlockID,
 remarkEmbedOptions,
 remarkInclude,
 remarkHeadingID,
-remarkTaskLine,
 rehypeCopyLine,
-rehypeTaskCheck,
 remarkWikiLink,
 spliceIncludeTokens,
 } from "./markdown/plugins";
 import { tocEntries } from "./markdown/toc";
 import { EChartsFence } from "./markdown/EChartsBlock";
-import { QueryView } from "./markdown/QueryView";
 import { MetricsDashboard, MetricsSnapshot } from "./markdown/MetricsDashboard";
 import { GrafanaFrame } from "./markdown/GrafanaFrame";
 import { ViewSpecChart } from "./markdown/ViewSpecChart";
@@ -72,7 +66,7 @@ type CopyLineRange,
 interface MarkdownViewProps {
   markdown: string;
   // External files are untrusted, read-only documents, never vault notes. The separate renderer
-  // deliberately omits note resolution, embeds, query fences, and all task-writing controls.
+  // deliberately omits note resolution and active embeds.
   external?: true | ExternalMarkdownOptions;
   // The canonical note title is the chrome h1 above the body in full-page readers. The body renders
   // as-is: a note whose leading h1 repeats the title keeps both, and that body h1 is an ordinary
@@ -251,17 +245,12 @@ function VaultMarkdownView({
     // token, so running this first would spend a real heading's id on a token and shift every
     // heading below an include onto the wrong one. remarkInclude has replaced them by now.
     [remarkHeadingID, headingIDs] as [typeof remarkHeadingID, string[]],
-    // After remarkWikiLink, so a [[link]] in task text is consumed before token extraction.
-    remarkTaskLine,
   ];
   // BudouX (Japanese word-break) is gated behind __TRACK_STATIC__, a build-time literal, so the static
   // help site tree-shakes its ~190KB model away (English content is never segmented) while the live
   // workspace keeps it eager.
   const rehypePlugins = [
     ...(math ? [math.rehype] : []),
-    // Stamps each checklist item's source line onto its native checkbox, so a plain "- [ ]" list
-    // can be ticked (see TaskCheck). Cheap and static-safe: the static site just never wires it up.
-    rehypeTaskCheck,
     ...(copyPath ? [rehypeCopyLine] : []),
     ...(__TRACK_STATIC__ ? [] : [rehypeBudoux]),
   ];
@@ -415,10 +404,7 @@ function IncludeEmbed({ include }: { include: NoteInclude }) {
           include.caption
         )}
       </div>
-      {/* An excerpt must never inherit the host note's board. */}
-      <TaskBoardContext.Provider value={undefined}>
-        <MarkdownView markdown={include.lines.join("\n")} kind={include.kind ?? "note"} vault={vault} noteId={String(include.note_id ?? include.title ?? include.caption)} />
-      </TaskBoardContext.Provider>
+      <MarkdownView markdown={include.lines.join("\n")} kind={include.kind ?? "note"} vault={vault} noteId={String(include.note_id ?? include.title ?? include.caption)} />
       {(include.bad_options ?? []).map((bad) => (
         <div key={bad} className="note-include-warning">
           ⚠ unknown option: {bad}
@@ -534,14 +520,8 @@ const markdownComponents = {
       if (normalized === "viewspec") {
         return <ViewSpecChart text={text} />;
       }
-      if (normalized === "taskboard") {
-        return <TaskBoard />;
-      }
       if (normalized === "echarts") {
         return <EChartsFence text={text} />;
-      }
-      if (normalized === "track-view") {
-        return <QueryView text={text} />;
       }
       return <CodeBlock lang={lang} text={text} copyLineProperties={copyLineProperties(node)} />;
     }
@@ -552,38 +532,11 @@ const markdownComponents = {
     const props = (node?.properties ?? {}) as { target?: unknown; display?: unknown; resolveTitle?: unknown };
     return <WikiLink target={String(props.target ?? "")} display={String(props.display ?? "")} resolveTitle={props.resolveTitle === true} />;
   },
-  tasktable: TaskTable,
-  taskrow: TaskRow,
-  // A checklist checkbox carrying a source line (rehypeTaskCheck) becomes tickable; every other
-  // input renders as react-markdown produced it.
-  input: ({ node, ...props }: ElementProps & InputHTMLAttributes<HTMLInputElement>) => {
-    const line = (node?.properties as { dataTaskLine?: unknown } | undefined)?.dataTaskLine;
-    if (typeof line === "number" && props.type === "checkbox") {
-      return <TaskCheck line={line} checked={props.checked === true} />;
-    }
-    return <input {...props} />;
-  },
-  taskchip: ({ node }: ElementProps) => {
-    const props = (node?.properties ?? {}) as { kind?: unknown; value?: unknown };
-    const value = String(props.value ?? "");
-    switch (String(props.kind ?? "")) {
-      case "priority":
-        return <span className="task-chip task-chip-priority">#{value}</span>;
-      case "sched":
-        return <span className="task-chip">▷ {value}</span>;
-      case "due":
-        return <span className="task-chip task-chip-due">! {value}</span>;
-      case "done":
-        return <span className="task-chip">✓ {value}</span>;
-      default:
-        return <span className="task-chip">{value}</span>;
-    }
-  },
   trackinclude: TrackInclude,
 } as Components;
 
 // A capability comes only from the current live note's render response. Nested
-// MarkdownView instances reset it, so includes, queries and previews stay inert.
+// MarkdownView instances reset it, so includes and previews stay inert.
 // hastText concatenates the text content of a hast element, dropping the single trailing newline that a
 // fenced code block carries, so the code is shown exactly as written.
 function hastText(node: Element): string {

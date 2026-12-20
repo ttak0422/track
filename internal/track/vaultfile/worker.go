@@ -17,7 +17,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/ttak0422/track/internal/track/notedata"
-	"github.com/ttak0422/track/internal/track/task"
 	"gopkg.in/yaml.v3"
 )
 
@@ -62,7 +61,6 @@ type NoteRead struct {
 	Metadata           []byte
 	Found, Legacy      bool
 	BodyInfo, MetaInfo fileInfo
-	Tasks              []task.Task
 }
 type response struct {
 	Data               []byte
@@ -311,7 +309,7 @@ func parseNote(r request) (*NoteRead, error) {
 		}
 	}
 
-	return &NoteRead{Body: body, Metadata: data, Found: found, Legacy: hasLegacy, BodyInfo: bodyInfo, MetaInfo: metaInfo, Tasks: task.Parse(body)}, nil
+	return &NoteRead{Body: body, Metadata: data, Found: found, Legacy: hasLegacy, BodyInfo: bodyInfo, MetaInfo: metaInfo}, nil
 }
 
 type childProcess struct {

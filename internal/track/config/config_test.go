@@ -392,12 +392,12 @@ func TestLoadVaultConfigOwnsNoteSemantics(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("vault_dir: "+vault+"\ncache_dir: "+t.TempDir()+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeVaultConfig(t, vault, "capture_inbox: Intake\ngen_keep: 3\nqueries:\n  open: 'task:open'\n")
+	// A legacy queries section must not prevent the remaining settings from loading.
+	writeVaultConfig(t, vault, "capture_inbox: Intake\nqueries:\n  open: 'task:open'\n")
 	t.Setenv("TRACK_CONFIG", configPath)
 	t.Setenv("TRACK_VAULT", "")
 	t.Setenv("TRACK_CACHE_DIR", "")
 	t.Setenv("TRACK_CAPTURE_INBOX", "")
-	t.Setenv("TRACK_GEN_KEEP", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -405,12 +405,6 @@ func TestLoadVaultConfigOwnsNoteSemantics(t *testing.T) {
 	}
 	if cfg.CaptureInbox != "Intake" {
 		t.Fatalf("CaptureInbox = %q, want Intake", cfg.CaptureInbox)
-	}
-	if cfg.GenKeep != 3 {
-		t.Fatalf("GenKeep = %d, want 3", cfg.GenKeep)
-	}
-	if cfg.Queries["open"] != "task:open" {
-		t.Fatalf("Queries = %v, want open -> task:open", cfg.Queries)
 	}
 }
 
@@ -708,16 +702,13 @@ func TestRelativeVaultDirIsRefused(t *testing.T) {
 	}
 }
 
-func TestVaultCanTurnJournalsAndGenerationsOff(t *testing.T) {
-	// A vault checked into a repository wants neither: the journal tree records which days its
-	// author worked, and .track/gen/ keeps a full copy of every past state. Both are written without
-	// anyone asking, so the vault itself has to be able to say no.
+func TestVaultCanTurnJournalsOffWithLegacySettings(t *testing.T) {
 	vault := t.TempDir()
 	configPath := filepath.Join(t.TempDir(), "config.yml")
 	if err := os.WriteFile(configPath, []byte("vault_dir: "+vault+"\ncache_dir: "+t.TempDir()+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeVaultConfig(t, vault, "journal: false\ngen: false\n")
+	writeVaultConfig(t, vault, "journal: false\ngen: false\ngen_keep: 3\n")
 	t.Setenv("TRACK_CONFIG", configPath)
 	t.Setenv("TRACK_VAULT", "")
 	t.Setenv("TRACK_CACHE_DIR", "")
@@ -726,23 +717,22 @@ func TestVaultCanTurnJournalsAndGenerationsOff(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if !cfg.JournalOff || !cfg.GenOff {
-		t.Fatalf("journal/gen should be off, got JournalOff=%v GenOff=%v", cfg.JournalOff, cfg.GenOff)
+	if !cfg.JournalOff {
+		t.Fatal("legacy snapshot settings must not affect journal: false")
 	}
 
-	// Both default on, so every existing vault keeps behaving as it did.
 	writeVaultConfig(t, vault, "capture_inbox: Inbox\n")
 	cfg, err = Load()
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.JournalOff || cfg.GenOff {
-		t.Fatalf("journal/gen must default on, got JournalOff=%v GenOff=%v", cfg.JournalOff, cfg.GenOff)
+	if cfg.JournalOff {
+		t.Fatal("journals must default on")
 	}
 }
 
 // TRACK_VAULTS_<NAME> is the registry's entry in the environment-override convention every other key
-// already follows (TRACK_CACHE_DIR/cache_dir, TRACK_GEN_KEEP/gen_keep, ...). It is what lets a
+// already follows (TRACK_CACHE_DIR/cache_dir, ...). It is what lets a
 // checkout carry a vault: the repository cannot register itself, but the shell entering it can.
 func TestEnvironmentAddsVaultsToTheRegistry(t *testing.T) {
 	work, help := t.TempDir(), t.TempDir()

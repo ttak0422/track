@@ -33,7 +33,7 @@ def main():
         vault = Path(folder)
         (vault / "data").mkdir()
         (vault / ".track").mkdir()
-        (vault / ".track/config.yml").write_text("journal: false\ngen: false\nweb:\n  home: Cache observations\n")
+        (vault / ".track/config.yml").write_text("journal: false\nweb:\n  home: Cache observations\n")
         (vault / "data/observations.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
         env = {key: value for key, value in os.environ.items() if not key.startswith("TRACK_")}
         env.update(TRACK_CONFIG=str(vault / "machine.yml"), TRACK_VAULT=folder,

@@ -94,18 +94,6 @@ M.defaults = {
    -- Raising conceallevel for links also lets Neovim's bundled treesitter markdown query conceal
    -- code-fence delimiters (```lua disappears). When true, track reveals those fences again.
    reveal_code_fences = true,
-   -- Task-notation decoration (the "Tasks" help note):
-   -- on a task line, bracket tokens conceal down to chips ("[#A]" → "#A", "[sched:d]" → "▷ d",
-   -- "[due:d]" → "! d", "[done:d]" → "✓ d", cookies lose their brackets) and a done-family line is
-   -- struck through (TrackTaskDone). Concealing follows the conceal option above; the cursor line
-   -- stays raw. task_chars lists the state markers, task_done_chars the done-family subset — they
-   -- mirror the engine's fixed state set (internal/track/task). Set task_chars = "" to disable the
-   -- decoration entirely.
-   task_chars = " /?x-",
-   task_done_chars = "x-",
-   -- Conceal the "[c]" state marker itself to a glyph ("- [ ]" shows "- ☐", "- [x]" shows "- ☑").
-   -- Keyed by marker character; a char without an entry keeps its raw [c] form. {} shows all raw.
-   task_glyphs = { [" "] = "☐", ["/"] = "◐", ["?"] = "⧖", ["x"] = "☑", ["-"] = "☒" },
    -- Debounce for re-highlighting, in milliseconds.
    debounce_ms = 150,
    -- How often to check the vault for notes added or updated elsewhere (another editor, the web
@@ -118,10 +106,6 @@ M.defaults = {
     include_hl = "TrackInclude",
     -- Highlight group for the note title rendered as virtual text on the first line.
     title_hl = "TrackTitle",
-    -- Highlight groups for rendered babel results (status header, stdout, stderr).
-   babel_hl_header = "TrackBabelHeader",
-   babel_hl_result = "TrackBabelResult",
-   babel_hl_error = "TrackBabelError",
    -- Optional hook run once per track note buffer right after it attaches, as on_attach(buf). The place
    -- for buffer-local keymaps (e.g. mapping a references key to require("track.backlinks").show). Left
    -- unset by default; a nil table value is omitted, so it is documented here rather than assigned.

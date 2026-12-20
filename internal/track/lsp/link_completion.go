@@ -32,7 +32,7 @@ func (s *Server) completion(uri string, pos position) ([]completionItem, error) 
 		if items, ok := s.propertyCompletion(text, pos); ok {
 			return items, nil
 		}
-		return s.babelCompletion(text, pos), nil
+		return []completionItem{}, nil
 	}
 	if strings.Contains(ctx.Target, "#") {
 		return s.headingCompletion(ctx)
@@ -275,5 +275,26 @@ func createNoteCompletionItem(uri string, ctx openLinkContext) completionItem {
 		SortText:   ctx.Target,
 		TextEdit:   completionTextEdit(ctx, ctx.Target),
 		Command:    createNoteCompletionCommand(ctx.Target, uri, newRange(ctx.Line, ctx.ReplaceStart, ctx.Line, ctx.ReplaceStart+len(ctx.Target))),
+	}
+}
+
+func plainCompletionTextEdit(line, start, end int, text string) *protocol.Or_CompletionItem_textEdit {
+	return &protocol.Or_CompletionItem_textEdit{
+		Value: textEdit{
+			Range:   newRange(line, start, line, end),
+			NewText: text,
+		},
+	}
+}
+
+func markdownDocumentation(text string) *protocol.Or_CompletionItem_documentation {
+	if text == "" {
+		return nil
+	}
+	return &protocol.Or_CompletionItem_documentation{
+		Value: protocol.MarkupContent{
+			Kind:  protocol.Markdown,
+			Value: text,
+		},
 	}
 }
