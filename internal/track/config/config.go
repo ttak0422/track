@@ -25,7 +25,7 @@ import (
 // IndexSchemaVersion namespaces the disposable database filename as well as the
 // schema. Bump it when internal/track/store/schema.go changes incompatibly: an
 // older CLI must not replace the cache held open by a newer web/native server.
-const IndexSchemaVersion = 12
+const IndexSchemaVersion = 13
 
 func indexDBName() string { return fmt.Sprintf("index-v%d.db", IndexSchemaVersion) }
 

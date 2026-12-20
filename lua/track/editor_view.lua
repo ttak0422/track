@@ -105,6 +105,109 @@ local function conflict(buf, reason)
    return nil, message
 end
 
+-- Both the editor and CLI verify this narrow move. The same manifest
+-- entry must still link the same ID in the other document directory.
+local function same_note(buf, info)
+   local state = states[buf]
+   if state.path == info.path then return true end
+   local root, kind, file = state.path:match("^(.*)/([^/]+)/(%d+%.md)$")
+   local other = ({ page = "record", record = "page" })[kind]
+   local _, _, reason = uv.fs_lstat(state.path)
+   if not other or reason ~= "ENOENT" or info.path ~= root .. "/" .. other .. "/" .. file
+      or info.editor_path ~= state.name or not in_view(state.name) then return false end
+   state.path = info.path
+   vim.b[buf].track_canonical_path = info.path
+   return true
+end
+
+local function retired(old, new)
+   local before, _, reason = uv.fs_lstat(old)
+   if not before then return reason == "ENOENT" end
+   -- On case-insensitive filesystems the retired spelling can still name
+   -- the exact same symlink. Never accept a replacement file here.
+   local after = uv.fs_lstat(new)
+   return before.type == "link" and after and before.dev == after.dev and before.ino == after.ino
+end
+
+-- :file sets Neovim's "not edited" flag (E13 on the next ordinary :write).
+-- A split on the same name acknowledges the existing buffer without reading
+-- or writing the file. Use a temporary tab so even a small window can do this.
+local function adopt_file(buf, path)
+   vim.api.nvim_buf_set_name(buf, path)
+   vim.api.nvim_buf_call(buf, function()
+      local tab = vim.api.nvim_get_current_tabpage()
+      vim.cmd("silent noautocmd keepalt keepjumps tab split %")
+      if vim.api.nvim_get_current_tabpage() ~= tab then
+         vim.cmd("silent noautocmd keepalt keepjumps tabclose")
+         vim.cmd("noautocmd tabnext " .. vim.api.nvim_tabpage_get_number(tab))
+      end
+   end)
+end
+
+-- Move a live buffer, keeping its number, undo history and pending changes.
+-- Neovim normally reports a URI change only at :write. Reattach Track now
+-- so references and rename see the new URI even with unsaved edits.
+local function use_name(buf, info)
+   local state = states[buf]
+   if not state or state.switching or state.conflict then return not state or not state.conflict, state and state.conflict end
+   if not same_note(buf, info) then return conflict(buf, "canonical note changed") end
+   local name = vim.api.nvim_buf_get_name(buf)
+   if absolute(name) == info.editor_path then return true end
+   if absolute(name) ~= state.name then return conflict(buf, "buffer was renamed outside Track") end
+   state.switching = true
+   local clients = vim.lsp.get_clients({ bufnr = buf, name = "track-lsp", _uninitialized = true })
+   for _, lsp in ipairs(clients) do
+      vim.lsp.buf_detach_client(buf, lsp.id)
+   end
+   local ok, err = pcall(adopt_file, buf, info.editor_path)
+   if ok then state.name = info.editor_path end
+   state.switching = nil
+   for _, lsp in ipairs(clients) do
+      if not lsp:is_stopped() then vim.lsp.buf_attach_client(buf, lsp.id) end
+   end
+   if not ok then return conflict(buf, err) end
+   return true
+end
+
+function M.refresh(buf)
+   local state = states[buf]
+   if not state or state.switching then return true end
+   if state.conflict then return nil, state.conflict end
+   -- An already retired name is safe to leave only via the previously
+   -- verified canonical ID. Never ignore a replacement at the old path.
+   local name = state.name
+   local info, err = M.info(name)
+   if not info and in_view(name) then
+      local fresh = M.info(state.path)
+      if fresh and fresh.editor_path ~= name and retired(name, fresh.editor_path) then info = fresh end
+   end
+   if not info then
+      if tostring(err):find("publication is locked", 1, true) then return nil, err end
+      return conflict(buf, err)
+   end
+   return use_name(buf, info)
+end
+
+function M.path_changed(_, change)
+   if not change or not M.enabled() then return end
+   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      local state = states[buf]
+      if state and state.path == change.path and vim.api.nvim_buf_is_loaded(buf) then
+         local ok, err = M.refresh(buf)
+         if ok then require("track.title").attach(buf) else vim.notify(err, vim.log.levels.ERROR) end
+      elseif change.previous ~= "" and vim.api.nvim_buf_get_name(buf) == change.previous
+         and not vim.api.nvim_buf_is_loaded(buf) and retired(change.previous, change.editorPath) then
+         -- Quickfix also owns unloaded buffer numbers. Verify the destination
+         -- with the CLI before updating an existing result in place.
+         local info = M.info(change.editorPath, true)
+         if info and info.path == change.path then
+            pcall(vim.api.nvim_buf_set_name, buf, info.editor_path)
+            states[buf] = nil
+         end
+      end
+   end
+end
+
 function M.attach(buf)
    if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "" then
       return true
@@ -116,15 +219,17 @@ function M.attach(buf)
    if states[buf] then
       return not states[buf].conflict, states[buf].conflict
    end
-   local info, err = M.info(path, true)
+   if not in_view(path) and not uv.fs_stat(path) then return true end
+   local info, err = M.info(path)
    if not info then
+      if tostring(err):find("publication is locked", 1, true) then return nil, err end
       return conflict(buf, err)
    end
    states[buf] = { path = info.path, name = absolute(path) }
    -- yes writes through a symlink. auto/no and either break* flag can replace its inode.
    vim.bo[buf].backupcopy = "yes"
    vim.b[buf].track_canonical_path = info.path
-   return true
+   return use_name(buf, info)
 end
 
 -- validate is also used before engine-backed mutations that do not run BufWritePre.
@@ -135,7 +240,7 @@ function M.validate(buf)
       return nil, err
    end
    local state = states[buf]
-   if not state then
+   if not state or state.switching then
       return true
    end
    if state.conflict then
@@ -143,10 +248,15 @@ function M.validate(buf)
    end
    local name = vim.api.nvim_buf_get_name(buf)
    local info, problem = M.info(name, true)
+   if not info and name == state.name and in_view(name) then
+      local refreshed, reason = M.refresh(buf)
+      if not refreshed then return nil, reason end
+      info, problem = M.info(vim.api.nvim_buf_get_name(buf), true)
+   end
    if not info then
       return conflict(buf, problem)
    end
-   if info.path ~= state.path then
+   if not same_note(buf, info) then
       return conflict(buf, "buffer identity changed from " .. state.path .. " to " .. info.path)
    end
    if not uv.fs_stat(state.path) then
@@ -183,14 +293,24 @@ function M.setup()
    end
    installed = true
    local group = vim.api.nvim_create_augroup("track_editor_view", { clear = true })
-   vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile", "BufEnter" }, {
+   vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
       group = group,
       callback = function(ev)
-         local ok, err = M.validate(ev.buf)
+         local ok, err = M.attach(ev.buf)
          if not ok and not vim.b[ev.buf].track_editor_conflict_reported then
             vim.b[ev.buf].track_editor_conflict_reported = true
             vim.notify(err, vim.log.levels.ERROR)
          end
+      end,
+   })
+   vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
+      group = group,
+      callback = function(ev)
+         local state = states[ev.buf]
+         if state and (state.conflict or state.switching) then return end
+         local action = state and M.refresh or M.attach
+         local ok, err = action(ev.buf)
+         if not ok then vim.notify(err, vim.log.levels.ERROR) end
       end,
    })
    vim.api.nvim_create_autocmd("BufWritePre", {
@@ -228,6 +348,15 @@ function M.setup()
          -- Also run after later BufWritePost formatters; this is detection, not support for
          -- arbitrary tools that rewrite aliases. Never repair or copy their output automatically.
          vim.schedule(verify)
+      end,
+   })
+   -- A re-read resets local options, including backupcopy. Reattach it
+   -- from the verified name, but keep a recovery conflict sticky until wipe.
+   vim.api.nvim_create_autocmd("BufUnload", {
+      group = group,
+      callback = function(ev)
+         local state = states[ev.buf]
+         if state and not state.conflict and not state.switching then states[ev.buf] = nil end
       end,
    })
    vim.api.nvim_create_autocmd("BufWipeout", {

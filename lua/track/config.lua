@@ -71,6 +71,9 @@ local function default_vault()
 end
 
 M.defaults = {
+   -- A local title-based filename for Neovim, Quickfix and LSP. The CLI
+   -- independently rejects vault paths and known synchronized directories.
+   editor_view = true,
    -- Binary name used when falling back to $PATH lookup.
    bin = "track",
    -- LSP binary name used when falling back to $PATH lookup.
@@ -135,6 +138,15 @@ function M.setup(opts)
       error("track: vault_dir is required in config.yml or require('track').setup({ vault_dir = ... }).")
    end
    vim.env.TRACK_VAULT = M.options.vault_dir
+   if not M.options.editor_view then
+      vim.env.TRACK_EDITOR_VIEW = nil
+   elseif not vim.env.TRACK_EDITOR_VIEW or vim.env.TRACK_EDITOR_VIEW == "" then
+      local os_name = (vim.uv or vim.loop).os_uname().sysname
+      if os_name == "Darwin" or os_name == "Linux" then
+         local cache = vim.fn.stdpath("cache")
+         vim.env.TRACK_EDITOR_VIEW = ((vim.uv or vim.loop).fs_realpath(cache) or cache) .. "/track/editor"
+      end
+   end
    -- Clear any TRACK_CACHE_DIR a previous plugin version exported: the CLI resolves the cache now, and
    -- a stale export would keep steering spawned processes to the old nvim-private cache until restart.
    vim.env.TRACK_CACHE_DIR = nil

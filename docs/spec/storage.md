@@ -98,7 +98,7 @@ The rebuildable SQLite index is a cache outside the vault. By default it lives u
 <user-cache>/track/<vault-key>/index-v<schema>.db
 ```
 
-`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: the Neovim plugin never computes its own cache directory, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v12.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a newer CLI's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
+`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: the Neovim plugin delegates the database location to the CLI, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v13.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a newer CLI's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
 
 Environment overrides use the `TRACK_` prefix. `TRACK_CACHE_DIR` sets `cache_dir`, `TRACK_CAPTURE_INBOX` sets `capture_inbox`, and `TRACK_VAULTS_<NAME>` sets one entry of the `vaults:` registry. Each variable sets exactly the thing it names — a `TRACK_VAULTS_` entry adds one vault, or replaces the same-named one, and never displaces the rest of the registry. The rule spans both config files, which works because their key namespaces are disjoint by construction: a key in the wrong file is a hard error (ADR 0050).
 
@@ -120,12 +120,15 @@ The vault path is canonicalized (symlinks resolved, made absolute) before use. A
 
 ### Editor views are not vault storage
 
-`TRACK_EDITOR_VIEW` optionally names an absolute machine-local directory outside known
-vault and sync roots. `track editor-view` builds readable symlinks there; `track editor-path`
+On Linux and macOS the Neovim plugin defaults `TRACK_EDITOR_VIEW` to
+`stdpath("cache")/track/editor`. An explicit environment value takes precedence.
+The root must be absolute and outside known vault and sync roots. `track editor-view` builds readable symlinks there; `track editor-path`
 returns a canonical `path` and separate `editor_path`. A versioned private manifest owns
-the mapping. Alias filenames are pinned, including across title changes; there is no
-automatic retitling, cleanup or copy-back. They are neither indexed notes nor metadata,
-and must not be synced, snapshotted or used as durable body-link targets. See the
+the mapping. On rename the publisher validates the old symlink and its target,
+publishes the new title, then retires the old spelling. A same-ID Page/Record move
+can retarget an intact symlink once the previous file is gone. The plugin keeps the
+buffer and reconnects its LSP identity. Never sync or snapshot aliases, copy their
+contents back, or use the aliases as durable link targets. See the
 Searching notes help page for setup, save guards and unsupported-writer limitations.
 
 Naming version 1 preserves authored Unicode without normalization. It replaces control
@@ -202,7 +205,7 @@ the lazy absence of a document directory or `journal/` is still allowed. The CLI
 through `Full` and `RefreshIfStale`; an explicit single-note read or update still returns parse errors.
 SQLite `PRAGMA user_version` stores the database schema version and is independent from sidecar metadata versions.
 
-Schema version 12 stores each document's ID, file kind, title, creation date, body `mtime`,
+Version 13 rebuilds the link graph to include relative Markdown destinations. It stores each document's ID, file kind, title, creation date, body `mtime`,
 sidecar `meta_mtime`, icon and normalized `flags` in `notes`. Search uses the flags to demote
 `DEPRECATED` notes. The two mtimes let `RefreshIfStale` detect both body changes and sidecar-only changes. `tags` stores the note's tags, `links` stores computed directed links between notes, and `ext_links` stores outgoing cross-vault references with a vault namespace and separate title/typed-ID target fields. `index_state` records the source link format, so changing `link_format` invalidates computed edges even if body mtimes are unchanged. The `body_keywords` view adds typed keys only in `id-v1`; title uniqueness checks continue to use the unchanged title dictionary.
 

@@ -232,7 +232,10 @@ func (ix *Indexer) full(prune bool, activity map[int64]int64) (Report, error) {
 			return err
 		}
 		for _, n := range notes {
-			targets, ext := indexed.resolveLinks(n.Body, dict)
+			targets, ext, err := indexed.resolveLinks(n, dict)
+			if err != nil {
+				return err
+			}
 			if err := tx.ReplaceLinks(n.ID, targets); err != nil {
 				return err
 			}
@@ -497,7 +500,10 @@ func (ix *Indexer) One(path string) error {
 	if err != nil {
 		return err
 	}
-	targets, ext := ix.resolveLinks(n.Body, dict)
+	targets, ext, err := ix.resolveLinks(n, dict)
+	if err != nil {
+		return err
+	}
 	if err := ix.store.ReplaceLinks(n.ID, targets); err != nil {
 		return err
 	}
@@ -572,14 +578,14 @@ func (ix *Indexer) keywordDict() (map[string]int64, error) {
 	return dict, nil
 }
 
-// resolveLinks returns the deduplicated note ids referenced by body's [[...]] links, in first-seen
+// resolveLinks returns the deduplicated note ids referenced by wiki and Markdown links, in stable
 // order, plus the cross-vault references ([[vault:title]], gated on the *other* registered vault
 // names). The qualifier gate runs before the local dictionary so a registered name always reads as
 // a qualifier — doctor lints local titles that shadowing affects. The active vault's own name is
 // not a qualifier: it falls through to the dictionary, which carries the "self:Title" spelling
 // (keywordDict), so the edge is an ordinary local link. Unresolved local references (no matching
 // title) are skipped.
-func (ix *Indexer) resolveLinks(body string, dict map[string]int64) ([]int64, []store.ExtRef) {
+func (ix *Indexer) resolveLinks(n *note.Note, dict map[string]int64) ([]int64, []store.ExtRef, error) {
 	isVault := func(name string) bool {
 		if name == ix.cfg.VaultName {
 			return false
@@ -591,7 +597,7 @@ func (ix *Indexer) resolveLinks(body string, dict map[string]int64) ([]int64, []
 	var ext []store.ExtRef
 	seen := make(map[int64]bool)
 	seenExt := make(map[store.ExtRef]bool)
-	for _, ref := range link.Refs(body) {
+	for _, ref := range link.Refs(n.Body) {
 		if vault, title, ok := link.SplitVaultRef(ref.Text, isVault); ok {
 			key, valid := store.NewExtRef(vault, title, ix.cfg.LinkFormat)
 			if valid && !seenExt[key] {
@@ -607,7 +613,17 @@ func (ix *Indexer) resolveLinks(body string, dict map[string]int64) ([]int64, []
 		seen[id] = true
 		ids = append(ids, id)
 	}
-	return ids, ext
+	for _, dest := range link.ParseMarkdown(n.Body) {
+		target, ok, err := ix.store.MarkdownTarget(ix.cfg, n.Path, dest)
+		if err != nil {
+			return nil, nil, err
+		}
+		if ok && !seen[target.NoteID] {
+			seen[target.NoteID] = true
+			ids = append(ids, target.NoteID)
+		}
+	}
+	return ids, ext, nil
 }
 
 func (ix *Indexer) scanFiles() ([]string, error) {

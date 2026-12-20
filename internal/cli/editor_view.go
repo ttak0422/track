@@ -35,26 +35,31 @@ func cmdEditorPath(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	var e editorview.Entry
 	if editorview.IsViewPath(*path) {
-		aliasCfg, _, err := editorview.Discover(*path)
+		aliasCfg, entry, err := editorview.Discover(*path)
 		if err != nil {
 			return fail("%v", err)
 		}
 		if selectedVault != "" && aliasCfg.VaultDir != cfg.VaultDir {
 			return fail("editor alias belongs to a different vault")
 		}
-		cfg = aliasCfg
+		cfg, e = aliasCfg, entry
+	} else {
+		e, err = editorview.Resolve(cfg, *path)
+		if err != nil {
+			return fail("%v", err)
+		}
 	}
-	e, err := editorview.Resolve(cfg, *path)
+	meta, found, err := note.ReadMetadata(cfg.MetadataPath(e.ID))
 	if err != nil {
 		return fail("%v", err)
 	}
-	meta, _, err := note.ReadMetadata(cfg.MetadataPath(e.ID))
-	if err != nil {
-		return fail("%v", err)
+	current := e.EditorPath != e.Path && (!found || meta.Title == e.Title)
+	if found {
+		e.Title = meta.Title
 	}
-	e.Title = meta.Title
-	if !*check {
+	if !*check && !current {
 		e, err = editorview.Ensure(cfg, e.FileKind, e.ID, e.Title)
 		if err != nil {
 			return fail("%v", err)
@@ -125,15 +130,19 @@ func cmdEditorView(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	rows := make([]editorResult, 0, len(refs))
+	requested := make([]editorview.Entry, 0, len(refs))
 	for _, ref := range refs {
 		if ref.FileKind != config.KindNote && ref.FileKind != config.KindJournal {
 			continue
 		}
-		e, err := editorview.Ensure(cfg, ref.FileKind, ref.NoteID, ref.Title)
-		if err != nil {
-			return fail("%v", err)
-		}
+		requested = append(requested, editorview.Entry{ID: ref.NoteID, FileKind: ref.FileKind, Title: ref.Title})
+	}
+	entries, err := editorview.EnsureAll(cfg, requested)
+	if err != nil {
+		return fail("%v", err)
+	}
+	rows := make([]editorResult, 0, len(entries))
+	for _, e := range entries {
 		rows = append(rows, editorRow(cfg, e))
 	}
 	return emitRead(s, map[string]any{"root": root, "entries": rows})

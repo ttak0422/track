@@ -32,7 +32,7 @@ func (s *Server) completion(uri string, pos position) ([]completionItem, error) 
 		if items, ok := s.propertyCompletion(text, pos); ok {
 			return items, nil
 		}
-		return []completionItem{}, nil
+		return s.tagCompletion(uri, text, pos)
 	}
 	if strings.Contains(ctx.Target, "#") {
 		return s.headingCompletion(ctx)

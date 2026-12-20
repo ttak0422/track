@@ -489,6 +489,7 @@ local function ensure_client(buf)
    end
    local ok, id = pcall(vim.lsp.start, {
       name = "track-lsp",
+      handlers = { ["track/editorPathChanged"] = require("track.editor_view").path_changed },
       cmd = { find_binary() },
       root_dir = vault,
       cmd_env = {

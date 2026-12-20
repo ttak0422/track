@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -9,6 +10,48 @@ import (
 )
 
 func (s *Server) codeActions(uri string, rng rangeValue) ([]codeAction, error) {
+	return s.collectCodeActions(uri, rng, s.lazyQuickFixes)
+}
+
+// actionSource ties a choice to its source text and (for rename) stable target.
+// Rebuild commands from the current document rather than accepting client arguments.
+type actionSource struct {
+	URI     string     `json:"uri"`
+	Range   rangeValue `json:"range"`
+	Version int32      `json:"version"`
+	NoteID  int64      `json:"noteID,omitempty"`
+}
+
+func (s *Server) actionData(uri string, rng rangeValue, id int64) *json.RawMessage {
+	data, _ := json.Marshal(actionSource{URI: uri, Range: rng, Version: s.versions[uri], NoteID: id})
+	raw := json.RawMessage(data)
+	return &raw
+}
+
+func (s *Server) resolveCodeAction(action codeAction) (any, *rpcError) {
+	var source actionSource
+	if action.Data == nil || json.Unmarshal(*action.Data, &source) != nil || !s.inVault(source.URI) {
+		return nil, &rpcError{Code: -32602, Message: "invalid track code action source"}
+	}
+	stale := &rpcError{Code: -32801, Message: "the note or link changed; request code actions again"}
+	if source.Version != s.versions[source.URI] {
+		return nil, stale
+	}
+	actions, err := s.collectCodeActions(source.URI, source.Range, false)
+	if err != nil {
+		return nil, &rpcError{Code: -32000, Message: err.Error()}
+	}
+	for _, candidate := range actions {
+		var current actionSource
+		if candidate.Kind == action.Kind && candidate.Title == action.Title &&
+			json.Unmarshal(*candidate.Data, &current) == nil && current == source {
+			return candidate, nil
+		}
+	}
+	return nil, stale
+}
+
+func (s *Server) collectCodeActions(uri string, rng rangeValue, lazy bool) ([]codeAction, error) {
 	if !s.inVault(uri) {
 		return []codeAction{}, nil
 	}
@@ -44,11 +87,15 @@ func (s *Server) codeActions(uri string, rng rangeValue) ([]codeAction, error) {
 		if !ok {
 			continue
 		}
-		actions = append(actions, codeAction{
-			Title:   fmt.Sprintf("Create note %q", title),
-			Kind:    protocol.QuickFix,
-			Command: createNoteLSPCommand(title, uri, replacement),
-		})
+		action := codeAction{
+			Title: fmt.Sprintf("Create note %q", title),
+			Kind:  protocol.QuickFix,
+			Data:  s.actionData(uri, replacement, 0),
+		}
+		if !lazy {
+			action.Command = createNoteLSPCommand(title, uri, replacement)
+		}
+		actions = append(actions, action)
 	}
 	if action, ok := s.renameNoteAction(uri, rng); ok {
 		actions = append(actions, action)
@@ -67,8 +114,10 @@ func (s *Server) renameNoteAction(uri string, rng rangeValue) (codeAction, bool)
 		return codeAction{}, false
 	}
 	return codeAction{
-		Title:   fmt.Sprintf("Rename note %q", oldTitle),
-		Kind:    protocol.Refactor,
+		Title: fmt.Sprintf("Rename note %q", oldTitle),
+		Kind:  protocol.Refactor,
+		Data:  s.actionData(uri, rng, id),
+		// The dedicated Neovim rename binding reads the command directly.
 		Command: renameNoteLSPCommand(uri, rng.Start, oldTitle, id),
 	}, true
 }

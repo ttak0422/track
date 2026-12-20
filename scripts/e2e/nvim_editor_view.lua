@@ -45,12 +45,12 @@ local function test()
    local source = call({ "new", "--id", "9200002", "--title", "Readable source", "--body", "[[id:9200001|Readable target]]" })
    local third = call({ "new", "--id", "9200004", "--title", "実装記録 30%", "--body", "[[id:9200001|Readable target]]" })
 
-   -- Canonical-first openings retain that single buffer/URI, rather than making an alias copy.
+   -- Canonical-first openings switch the same buffer to its readable name.
    vim.cmd.edit(vim.fn.fnameescape(target.path))
    local canonical_buf = vim.api.nvim_get_current_buf()
    lsp_for(canonical_buf)
    check(editor.open(target_info.editor_path) == canonical_buf, "canonical-first buffer not reused")
-   check(vim.api.nvim_buf_get_name(canonical_buf) == target.path, "canonical owner unexpectedly renamed")
+   check(vim.api.nvim_buf_get_name(canonical_buf) == target_info.editor_path, "numeric open did not adopt a readable name")
 
    -- Ordinary LSP references must identify both sources before either has been opened.
    vim.lsp.buf.references()
@@ -70,7 +70,7 @@ local function test()
 
    local source_buf = check(editor.open(source.path))
    local def = request(source_buf, "textDocument/definition", { position = { line = 0, character = 5 } })
-   check(def and (def.uri or def[1] and def[1].uri) == vim.uri_from_fname(target.path), "definition did not retain canonical owner URI: " .. vim.inspect(def))
+   check(def and (def.uri or def[1] and def[1].uri) == vim.uri_from_fname(target_info.editor_path), "definition did not use the visible owner URI: " .. vim.inspect(def))
    vim.api.nvim_buf_delete(canonical_buf, { force = true })
    vim.wait(50)
 
@@ -112,8 +112,7 @@ local function test()
    check(reference_paths[vim.uri_from_bufnr(third_buf)], "references did not retain third-note alias URI: " .. vim.inspect(references))
    vim.api.nvim_set_current_buf(target_buf)
 
-   -- Aliases stay pinned indefinitely, including after title changes. Metadata titles refresh.
-   -- Exercise the popup's real :wq path on a pinned alias. A second normal window prevents an
+   -- Exercise the popup's real :wq path on a live alias. A second normal window prevents an
    -- accidental source-window quit from terminating Neovim before assertions can run.
    vim.cmd.vsplit()
    local source_win = vim.api.nvim_get_current_win()
@@ -127,10 +126,11 @@ local function test()
    check(vim.api.nvim_win_get_buf(source_win) == target_buf, ":wq changed the source buffer")
    vim.cmd.close()
    local renamed = check(editor.info(target.path))
-   check(renamed.editor_path == target_info.editor_path, "pinned alias moved after title change")
-   check(uv.fs_lstat(target_info.editor_path).type == "link", "old alias was removed")
+   check(renamed.editor_path ~= target_info.editor_path, "alias failed to follow a title change")
+   check(not uv.fs_lstat(target_info.editor_path), "retired alias remains")
+   check(vim.api.nvim_buf_get_name(target_buf) == renamed.editor_path, "live buffer did not follow rename")
    check(editor.open(renamed.editor_path) == target_buf, "renamed alias duplicated buffer")
-   check(editor.validate(target_buf), "old pinned alias stopped validating")
+   check(editor.validate(target_buf), "current alias failed validation")
    require("track.title").attach(target_buf)
    local marks = vim.api.nvim_buf_get_extmarks(target_buf, vim.api.nvim_create_namespace("track_title"), 0, -1, { details = true })
    check(#marks > 0 and vim.inspect(marks):find("Readable renamed", 1, true), "metadata title did not refresh via alias")
@@ -155,7 +155,8 @@ local function test()
    for i = 1, picker.manager:num_results() do
       entry = picker.manager:get_entry(i)
       local path = entry.path or entry.filename or entry.value
-      if tostring(path):find("Readable target", 1, true) then readable = true end
+      if tostring(path):find("Readable renamed", 1, true) then readable = true end
+      check(not tostring(path):find("Readable target", 1, true), "retired title leaked into picker")
       check(not tostring(path):find("manifest.json", 1, true), "manifest leaked into generic picker")
    end
    check(readable, "generic picker did not enumerate title alias")

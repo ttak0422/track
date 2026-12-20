@@ -296,6 +296,11 @@ func (s *Store) ResolveLink(key, format string) (NoteRef, bool, error) {
 	if id == 0 {
 		return NoteRef{}, false, nil
 	}
+	return s.NoteByID(id)
+}
+
+// NoteByID looks up an identity independently of the wiki target namespace.
+func (s *Store) NoteByID(id int64) (NoteRef, bool, error) {
 	var ref NoteRef
 	err := s.runner().QueryRow(`SELECT id, kind, title FROM notes WHERE id = ? AND kind IN ('note', 'journal')`, id).Scan(&ref.NoteID, &ref.FileKind, &ref.Title)
 	if isNoRows(err) {

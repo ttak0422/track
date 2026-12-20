@@ -94,7 +94,7 @@ assert_true(vim.fn.isdirectory(action_vault .. "/journal") == 0, "fresh action v
 require("track.action").run("note?title={{date}} E2E")
 local today = os.date("%Y%m%d")
 assert_true(vim.fn.isdirectory(action_vault .. "/note") == 1, "note action should create note dir")
-assert_true(vim.api.nvim_buf_get_name(0):match("/note/%d+%.md$") ~= nil, "note action did not open a note file")
+assert_true(require("track.util").canonical_path(0):match("/note/%d+%.md$") ~= nil, "note action did not open a note file")
 -- With no explicit template, creation applies the builtin "default" template. The title lives in the
 -- sidecar metadata and is displayed as virtual text, so the body is empty.
 local note_lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
@@ -112,7 +112,7 @@ assert_true(note_resolved.found == true, "note action should write sidecar title
 assert_true(vim.fn.isdirectory(action_vault .. "/journal") == 1, "the note action's day hub should create the journal dir")
 require("track.action").run("journal?offset=0")
 assert_true(vim.fn.isdirectory(action_vault .. "/journal") == 1, "journal dir should still exist after journal action")
-assert_true(vim.api.nvim_buf_get_name(0):sub(-#("/journal/" .. today .. ".md")) == "/journal/" .. today .. ".md", "journal action did not open today's journal")
+assert_true(require("track.util").canonical_path(0):match("/journal/" .. today .. "%.md$") ~= nil, "journal action did not open today's journal")
 -- With no explicit template, creation applies the builtin "journal" template. The title lives in the
 -- sidecar metadata, so the body is empty.
 local journal_lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)

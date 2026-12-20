@@ -1,5 +1,5 @@
 // Package editorview presents machine-local, readable symlinks without changing note identity.
-// Aliases are pinned indefinitely: this package deliberately has no cleanup, rename or copy-back.
+// Each title alias points to the canonical ID file. Never copy editor contents back.
 package editorview
 
 import (
@@ -25,12 +25,13 @@ const Env = "TRACK_EDITOR_VIEW"
 const manifestVersion = 1
 
 type Entry struct {
-	ID         int64  `json:"id"`
-	FileKind   string `json:"file_kind"`
-	Path       string `json:"path"`
-	EditorPath string `json:"editor_path"`
-	Title      string `json:"title"`
-	VaultDir   string `json:"vault_dir"`
+	ID           int64  `json:"id"`
+	FileKind     string `json:"file_kind"`
+	Path         string `json:"path"`
+	EditorPath   string `json:"editor_path"`
+	Title        string `json:"title"`
+	PreviousPath string `json:"-"`
+	VaultDir     string `json:"vault_dir"`
 }
 type manifest struct {
 	Version int              `json:"version"`
@@ -198,15 +199,19 @@ func readManifest(cfg *config.Config, dir string, allowMissing bool) (manifest, 
 	if err = json.Unmarshal(raw, &m); err != nil {
 		return m, err
 	}
+	return m, m.validate(vault)
+}
+
+func (m manifest) validate(vault string) error {
 	if m.Version != manifestVersion || m.Vault != vault || m.Entries == nil {
-		return m, errors.New("editor manifest version or canonical vault identity mismatch")
+		return errors.New("editor manifest version or canonical vault identity mismatch")
 	}
 	for k, e := range m.Entries {
 		if k != key(e.FileKind, e.ID) {
-			return m, errors.New("editor manifest identity key mismatch")
+			return errors.New("editor manifest identity key mismatch")
 		}
 	}
-	return m, nil
+	return nil
 }
 func writeManifest(dir string, m manifest) error {
 	raw, err := json.MarshalIndent(m, "", "  ")
@@ -262,27 +267,36 @@ func validateAlias(cfg *config.Config, dir string, e Entry) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	if e.Path != expected.Path || e.VaultDir != expected.VaultDir || filepath.Dir(e.EditorPath) != filepath.Join(dir, e.FileKind) || !strings.HasSuffix(filepath.Base(e.EditorPath), "--"+strconv.FormatInt(e.ID, 10)+cfg.PrimaryExt()) {
+	if e.Path != expected.Path {
 		return Entry{}, errors.New("editor manifest entry does not match canonical identity")
 	}
-	if err = privateDir(filepath.Dir(e.EditorPath), false); err != nil {
+	if err := checkAlias(cfg, dir, e, expected.VaultDir); err != nil {
 		return Entry{}, err
+	}
+	return e, nil
+}
+func checkAlias(cfg *config.Config, dir string, e Entry, vault string) error {
+	if e.VaultDir != vault || filepath.Dir(e.EditorPath) != filepath.Join(dir, e.FileKind) || !strings.HasSuffix(filepath.Base(e.EditorPath), "--"+strconv.FormatInt(e.ID, 10)+cfg.PrimaryExt()) {
+		return errors.New("editor manifest entry does not match canonical identity")
+	}
+	if err := privateDir(filepath.Dir(e.EditorPath), false); err != nil {
+		return err
 	}
 	info, err := os.Lstat(e.EditorPath)
 	if err != nil {
-		return Entry{}, err
+		return err
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
-		return Entry{}, fmt.Errorf("editor recovery conflict: %s is no longer a symlink; its content is preserved, do not overwrite the master", e.EditorPath)
+		return fmt.Errorf("editor recovery conflict: %s is no longer a symlink; its content is preserved, do not overwrite the master", e.EditorPath)
 	}
 	target, err := os.Readlink(e.EditorPath)
 	if err != nil {
-		return Entry{}, err
+		return err
 	}
 	if target != e.Path {
-		return Entry{}, fmt.Errorf("editor alias target changed: %s", e.EditorPath)
+		return fmt.Errorf("editor alias target changed: %s", e.EditorPath)
 	}
-	return e, nil
+	return nil
 }
 
 // Editors resolve ../assets against the buffer name, including when it is an
@@ -321,63 +335,173 @@ func acquirePublicationLock(dir string) (string, error) {
 	}
 }
 
-// Ensure creates or reuses a pinned manifest-owned alias. Unknown occupants are never replaced.
+// Ensure returns the current readable name, refreshing it when a title changes.
 func Ensure(cfg *config.Config, kind string, id int64, title string) (Entry, error) {
-	e, err := canonicalEntry(cfg, kind, id, title)
+	if !Enabled() {
+		return canonicalEntry(cfg, kind, id, title)
+	}
+	entries, err := EnsureAll(cfg, []Entry{{FileKind: kind, ID: id, Title: title}})
 	if err != nil {
 		return Entry{}, err
 	}
-	if !Enabled() {
-		return e, nil
-	}
+	return entries[0], nil
+}
+
+// EnsureAll publishes a whole set under one lock. Only ID, FileKind and Title
+// are inputs. Never trust a caller's paths, even when refreshing a known ID.
+func EnsureAll(cfg *config.Config, requested []Entry) ([]Entry, error) {
 	dir, err := layout(cfg, true)
 	if err != nil {
-		return Entry{}, err
+		return nil, err
 	}
 	lock, err := acquirePublicationLock(dir)
 	if err != nil {
-		return Entry{}, err
+		return nil, err
 	}
 	defer os.Remove(lock)
 	m, err := readManifest(cfg, dir, true)
 	if err != nil {
-		return Entry{}, err
+		return nil, err
 	}
-	if err := ensureAssets(dir, m.Vault); err != nil {
-		return Entry{}, err
+	if err = ensureAssets(dir, m.Vault); err != nil {
+		return nil, err
 	}
-	k := key(kind, id)
-	if old, ok := m.Entries[k]; ok {
-		old.Title = title
-		return validateAlias(cfg, dir, old)
-	}
-	kindDir := filepath.Join(dir, kind)
-	if err = privateDir(kindDir, true); err != nil {
-		return Entry{}, err
-	}
-	suffix := "--" + strconv.FormatInt(id, 10) + cfg.PrimaryExt()
-	budget := 240 - len(suffix)
-	if pathBudget := 3800 - len(kindDir) - 1 - len(suffix); pathBudget < budget {
-		budget = pathBudget
-	}
-	if budget < 8 {
-		return Entry{}, errors.New("editor view root is too long for a readable filename")
-	}
-	e.EditorPath = filepath.Join(kindDir, SafeTitle(title, budget)+suffix)
-	if _, err = os.Lstat(e.EditorPath); !os.IsNotExist(err) {
+
+	rows := make([]Entry, 0, len(requested))
+	var updates []aliasChange
+	seen := map[string]bool{}
+	for _, req := range requested {
+		e, err := canonicalEntry(cfg, req.FileKind, req.ID, req.Title)
 		if err != nil {
-			return Entry{}, err
+			return nil, err
 		}
-		return Entry{}, fmt.Errorf("unowned editor view occupant: %s", e.EditorPath)
+		k := key(e.FileKind, e.ID)
+		if seen[k] {
+			return nil, fmt.Errorf("duplicate editor identity %s", k)
+		}
+		seen[k] = true
+		old, exists := m.Entries[k]
+		if exists {
+			// Missing sidecars can be transient during sync. An empty fallback
+			// must not retire a known title while the metadata is unavailable.
+			if e.Title == "" && old.Title != "" {
+				if _, found, err := note.ReadMetadata(cfg.MetadataPath(e.ID)); err != nil || !found {
+					e.Title = old.Title
+				}
+			}
+			if err = checkPrevious(cfg, dir, old, e); err != nil {
+				return nil, err
+			}
+		}
+		kindDir := filepath.Join(dir, e.FileKind)
+		if err = privateDir(kindDir, true); err != nil {
+			return nil, err
+		}
+		suffix := "--" + strconv.FormatInt(e.ID, 10) + cfg.PrimaryExt()
+		budget := min(240-len(suffix), 3800-len(kindDir)-1-len(suffix))
+		if budget < 8 {
+			return nil, errors.New("editor view root is too long for a readable filename")
+		}
+		e.EditorPath = filepath.Join(kindDir, SafeTitle(e.Title, budget)+suffix)
+		if old != e {
+			updates = append(updates, aliasChange{old, e})
+			m.Entries[k] = e
+			if old.EditorPath != e.EditorPath {
+				e.PreviousPath = old.EditorPath
+			}
+		}
+		rows = append(rows, e)
 	}
-	if err = os.Symlink(e.Path, e.EditorPath); err != nil {
-		return Entry{}, err
+	if len(updates) == 0 {
+		return rows, nil
 	}
-	m.Entries[k] = e
+	// Create before retiring the old spelling. Roll back only symlinks whose
+	// targets still match this publication if a later entry or manifest fails.
+	var created, retire, removed []Entry
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		for _, e := range created {
+			_ = removeOwned(e)
+		}
+		for _, e := range removed {
+			_ = os.Symlink(e.Path, e.EditorPath)
+		}
+	}()
+	for _, change := range updates {
+		old, e := change.old, change.next
+		if old.EditorPath == e.EditorPath && old.Path == e.Path {
+			continue
+		}
+		same := old.EditorPath == e.EditorPath
+		if info, err := os.Lstat(e.EditorPath); err == nil {
+			// APFS can resolve both case spellings to the same directory entry.
+			before, err := os.Lstat(old.EditorPath)
+			if err != nil || !os.SameFile(info, before) {
+				return nil, fmt.Errorf("unowned editor view occupant: %s", e.EditorPath)
+			}
+			same = true
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+		if same {
+			if err := removeOwned(old); err != nil {
+				return nil, err
+			}
+			removed = append(removed, old)
+		} else if old.EditorPath != "" {
+			retire = append(retire, old)
+		}
+		if err := os.Symlink(e.Path, e.EditorPath); err != nil {
+			return nil, err
+		}
+		created = append(created, e)
+	}
 	if err = writeManifest(dir, m); err != nil {
-		return Entry{}, fmt.Errorf("alias created but manifest publication failed; preserve and reconcile %s: %w", e.EditorPath, err)
+		return nil, err
 	}
-	return e, nil
+	committed = true
+	for _, e := range retire {
+		if err := removeOwned(e); err != nil {
+			return nil, fmt.Errorf("published current name but could not retire %s: %w", e.EditorPath, err)
+		}
+	}
+	return rows, nil
+}
+
+type aliasChange struct{ old, next Entry }
+
+func removeOwned(e Entry) error {
+	target, err := os.Readlink(e.EditorPath)
+	if err != nil {
+		return err
+	}
+	if target != e.Path {
+		return fmt.Errorf("editor alias target changed: %s", e.EditorPath)
+	}
+	return os.Remove(e.EditorPath)
+}
+
+// A move between page and record can leave a dangling alias. Permit that
+// single transition only when the old master is gone and the link is intact.
+func checkPrevious(cfg *config.Config, dir string, old, next Entry) error {
+	if old.Path == next.Path {
+		_, err := validateAlias(cfg, dir, old)
+		return err
+	}
+	other := config.RecordDirName
+	if filepath.Base(filepath.Dir(next.Path)) == config.RecordDirName {
+		other = config.PageDirName
+	}
+	if !cfg.SplitDocuments || next.FileKind != config.KindNote || old.Path != filepath.Join(next.VaultDir, other, filepath.Base(next.Path)) {
+		return errors.New("editor manifest entry does not match canonical identity")
+	}
+	if _, err := os.Lstat(old.Path); !os.IsNotExist(err) {
+		return errors.New("previous master is still present or inaccessible")
+	}
+	return checkAlias(cfg, dir, old, next.VaultDir)
 }
 
 // Resolve validates a canonical path or exact, manifest-owned alias. Numeric alias suffixes alone
@@ -402,15 +526,7 @@ func Resolve(cfg *config.Config, path string) (Entry, error) {
 			if err != nil {
 				return Entry{}, err
 			}
-			for k, e := range m.Entries {
-				if e.EditorPath == absolute {
-					if k != key(e.FileKind, e.ID) {
-						return Entry{}, errors.New("editor manifest identity key mismatch")
-					}
-					return validateAlias(cfg, dir, e)
-				}
-			}
-			return Entry{}, errors.New("path is not a manifest-owned editor alias")
+			return m.resolve(cfg, dir, absolute)
 		}
 	}
 	// Canonical vault-prefix symlinks remain supported, but arbitrary title-file symlinks do not.
@@ -509,8 +625,20 @@ func Discover(path string) (*config.Config, Entry, error) {
 	if expected != dir {
 		return nil, Entry{}, errors.New("editor manifest directory does not match its vault identity")
 	}
-	e, err := Resolve(cfg, absolute)
+	if err := m.validate(cfg.VaultDir); err != nil {
+		return nil, Entry{}, err
+	}
+	e, err := m.resolve(cfg, dir, absolute)
 	return cfg, e, err
+}
+
+func (m manifest) resolve(cfg *config.Config, dir, absolute string) (Entry, error) {
+	for _, e := range m.Entries {
+		if e.EditorPath == absolute {
+			return validateAlias(cfg, dir, e)
+		}
+	}
+	return Entry{}, errors.New("path is not a manifest-owned editor alias")
 }
 
 // Initialize prepares an empty view without adding aliases. Publication is serialized exactly like

@@ -50,7 +50,7 @@ vim.api.nvim_win_set_cursor(0, { 1, 0 })
 press_cr()
 assert_true(
    vim.wait(5000, function()
-      return vim.api.nvim_buf_get_name(0) == target.path
+      return require("track.util").canonical_path(0) == vim.uv.fs_realpath(target.path)
    end, 50),
    "<CR> on the include bang did not follow it (landed on " .. vim.api.nvim_buf_get_name(0) .. ")"
 )
@@ -71,7 +71,7 @@ vim.api.nvim_win_set_cursor(0, { 1, 2 }) -- on the "!" after two spaces
 press_cr()
 assert_true(
    vim.wait(5000, function()
-      return vim.api.nvim_buf_get_name(0) == target.path
+      return require("track.util").canonical_path(0) == vim.uv.fs_realpath(target.path)
    end, 50),
    "<CR> on an indented include bang did not follow it (landed on "
       .. vim.api.nvim_buf_get_name(0)
@@ -95,10 +95,10 @@ assert_true(
 vim.api.nvim_win_set_cursor(0, { 2, 4 }) -- on the "!" in line 2 "see ![[...]]"
 press_cr()
 vim.wait(500, function()
-   return vim.api.nvim_buf_get_name(0) ~= src3.path
+   return require("track.util").canonical_path(0) ~= vim.uv.fs_realpath(src3.path)
 end, 50)
 assert_true(
-   vim.api.nvim_buf_get_name(0) == src3.path,
+   require("track.util").canonical_path(0) == vim.uv.fs_realpath(src3.path),
    "inline non-block bang must not follow; navigated away to " .. vim.api.nvim_buf_get_name(0)
 )
 

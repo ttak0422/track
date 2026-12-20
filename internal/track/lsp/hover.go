@@ -22,6 +22,20 @@ func (s *Server) hover(uri string, pos position) (*hover, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, ref := range link.ParseMarkdown(text) {
+		if !markdownContainsPosition(ref, pos) {
+			continue
+		}
+		target, found := s.markdownTarget(uri, ref)
+		if !found {
+			return nil, nil
+		}
+		value, err := s.noteHoverMarkdown(target.FileKind, target.NoteID, link.Ref{})
+		if err != nil {
+			return nil, err
+		}
+		return &hover{Contents: markupContent{Kind: protocol.Markdown, Value: value}, Range: newRange(ref.Line, ref.Open, ref.Line, ref.Close)}, nil
+	}
 	for _, ref := range link.Refs(text) {
 		if !refContainsPosition(ref, pos) {
 			continue

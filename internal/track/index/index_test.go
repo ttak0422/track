@@ -473,3 +473,33 @@ exec_log:
 		}
 	}
 }
+
+func TestMarkdownPathsRespectPhysicalLayout(t *testing.T) {
+	cfg, s := setup(t)
+	cfg.SplitDocuments = true
+	writeNote(t, cfg, 1, "target", note.Metadata{Title: "Target"})
+	if err := os.MkdirAll(cfg.RecordDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(cfg.NotePath(1), cfg.RecordPath(1)); err != nil {
+		t.Fatal(err)
+	}
+	writeNote(t, cfg, 2, "[first](../record/1.md#part) [same](../record/1.md)", note.Metadata{Title: "Source"})
+	writeNote(t, cfg, 3, "[wrong](1.md) ![asset](../record/1.md) [file](../assets/1.md)", note.Metadata{Title: "Other"})
+	ix := New(cfg, s)
+	report, err := ix.Full()
+	if err != nil || report.Links != 1 {
+		t.Fatalf("report %+v %v", report, err)
+	}
+	back, err := s.Backlinks(1)
+	if err != nil || len(back) != 1 || back[0].NoteID != 2 {
+		t.Fatalf("backlinks %+v %v", back, err)
+	}
+	writeNote(t, cfg, 2, "[gone](../page/1.md)", note.Metadata{Title: "Source"})
+	if err := ix.One(cfg.NotePath(2)); err != nil {
+		t.Fatal(err)
+	}
+	if back, err = s.Backlinks(1); err != nil || len(back) != 0 {
+		t.Fatalf("stale backlink %+v %v", back, err)
+	}
+}

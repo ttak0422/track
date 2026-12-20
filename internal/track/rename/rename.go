@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/ttak0422/track/internal/track/config"
+	"github.com/ttak0422/track/internal/track/editorview"
 	"github.com/ttak0422/track/internal/track/index"
 	"github.com/ttak0422/track/internal/track/link"
 	"github.com/ttak0422/track/internal/track/note"
@@ -75,7 +76,25 @@ func Do(cfg *config.Config, s *store.Store, noteID int64, to string) (Result, er
 	if _, err := index.New(cfg, s).FullStrict(); err != nil {
 		return Result{}, fmt.Errorf("reindex: %w", err)
 	}
+	if editorview.Enabled() {
+		if _, err := RefreshEditorPath(cfg, s, noteID, to); err != nil {
+			fmt.Fprintf(os.Stderr, "track: title saved, but editor alias refresh failed: %v\n", err)
+		}
+	}
 	return res, nil
+}
+
+// RefreshEditorPath runs after the canonical rename commits. A cache error
+// must not tell the user to repeat an already successful rename.
+func RefreshEditorPath(cfg *config.Config, s *store.Store, id int64, title string) (editorview.Entry, error) {
+	n, found, err := s.NoteByID(id)
+	if err != nil {
+		return editorview.Entry{}, err
+	}
+	if !found {
+		return editorview.Entry{}, fmt.Errorf("note %d missing after rename", id)
+	}
+	return editorview.Ensure(cfg, n.FileKind, id, title)
 }
 
 type TitleConflict struct {
