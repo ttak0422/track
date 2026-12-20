@@ -49,6 +49,30 @@ describe("FloatingProvider", () => {
     expect(result.current.windows[0].content).toEqual({ kind: "note", noteID: "2" });
   });
 
+  it("moves kept windows aside without capturing hover previews or letting hover restore them", () => {
+    const { result, rerender } = renderHook(() => useFloating(), { wrapper });
+    const note = { kind: "note", noteID: "1" } as const;
+    const media = { kind: "media", src: "a.png", alt: "", noteKind: "note", vault: "" } as const;
+    act(() => result.current.open(note, bounds, false, { pinned: true }));
+    act(() => result.current.open(media, bounds, false));
+    act(() => result.current.open({ kind: "note", noteID: "3" }, bounds, false, { transient: true }));
+    act(() => result.current.moveAside());
+    const parked = () => result.current.windows.filter((w) => w.parked).map((w) => w.content);
+    expect(parked()).toEqual([note, media]);
+
+    act(() => result.current.open(note, bounds, false, { transient: true }));
+    expect(parked()).toEqual([note, media]);
+    act(() => result.current.open(media, bounds, false));
+    expect(parked()).toEqual([note]);
+    expect(result.current.windows).toHaveLength(3);
+
+    act(() => result.current.moveAside());
+    routerMock.pathname = "/graph";
+    rerender();
+    expect(result.current.windows).toHaveLength(1);
+    expect(parked()).toEqual([note]);
+  });
+
   it("toggles pinned without closing the window", () => {
     const { result } = renderHook(() => useFloating(), { wrapper });
     act(() => result.current.open({ kind: "note", noteID: "1" }, bounds, false));

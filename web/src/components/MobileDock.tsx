@@ -21,7 +21,7 @@ RailIcon
 } from "./icons";
 import { SearchPanel } from "./SearchPanel";
 import { railAnchor } from "./railAnchor";
-import { recentsForScope, useTabs } from "./tabs/tabsStore";
+import { recentsForScope, useRecentNotes } from "../recentNotes";
 
 // The phone's navigation: a round track logo floating over the reading surface that drags anywhere
 // and, tapped, fans its controls out in the half-circle facing away from the edge it sits at. It
@@ -46,7 +46,7 @@ interface FanAction {
 export function MobileDock() {
   const navigate = useNavigate();
   const site = useSiteQuery();
-  const { recent } = useTabs();
+  const { recent } = useRecentNotes();
   const { scope } = useVaultScope();
   // The phone's history popup follows the working vault like the rail's, never hiding history it
   // cannot attribute (bare ids stay visible under any scope).

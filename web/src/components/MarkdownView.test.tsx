@@ -90,13 +90,45 @@ describe("MarkdownView", () => {
     expect(screen.getByText("Empty note.")).toBeInTheDocument();
   });
 
-  it("renders the note title as chrome and keeps an identical leading body h1", () => {
+  it("uses a matching first h1 as the page title without changing anchors or source lines", async () => {
+    copyText.mockReset();
+    copyText.mockResolvedValue(true);
+    const markdown = "\n# Project\n\nbody\n\n## Project\n\n# Project";
+    const { container } = render(
+      <MarkdownView title="Project" noteId="1" copyPath="page/1.md" markdown={markdown} />,
+    );
+
+    const headings = [...container.querySelectorAll("h1, h2")];
+    expect(headings.map((heading) => heading.id)).toEqual(["h-project", "h-project-2", "h-project-3"]);
+    expect(headings[0]).toHaveClass("note-title");
+    expect(headings[0]).toHaveAttribute("data-copy-line-start", "2");
+    expect(headings[0]).toHaveAttribute("data-copy-line-end", "2");
+    expect(container.querySelector("p")).toHaveAttribute("data-copy-line-start", "4");
+    fireEvent.click(screen.getByRole("button", { name: "Copy title" }));
+    await waitFor(() => expect(copyText).toHaveBeenCalledWith("Project"));
+
+    const text = headings[0].firstChild!;
+    window.getSelection()!.setBaseAndExtent(text, 0, text, 7);
+    fireEvent(document, new Event("selectionchange"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy markdown" }));
+    await waitFor(() => expect(copyText).toHaveBeenCalledWith("# Project"));
+  });
+
+  it.each(["intro\n\n# Project", "> # Project", "# Project update\n\n# Project"])(
+    "leaves a later or nested matching heading in place in %s",
+    (markdown) => {
+      const { container } = render(<MarkdownView title="Project" markdown={markdown} />);
+      expect(container.querySelector(".note-title")).not.toHaveAttribute("id");
+      expect(container.querySelector("h1:not(.note-title):last-child")?.textContent).toBe("Project");
+    },
+  );
+
+  it("keeps formatting on a leading heading with the same visible text as the title", () => {
     const markdown = "\n# **Project**\n\n## Status\n\nbody";
     const { container } = render(<MarkdownView title="Project" markdown={markdown} />);
     expect([...container.querySelectorAll("h1")].map((h) => h.textContent)).toEqual(["Project", "Project"]);
     expect(container.querySelector("h1.note-title")).not.toBeNull();
-    // The body h1 is an ordinary heading again: it renders with the id the aside's Contents
-    // outline links to, and the h2 below it keeps its own.
+    expect(container.querySelector("h1 strong")).toHaveTextContent("Project");
     expect(container.querySelector("h1:not(.note-title)")?.id).toBe("h-project");
     expect(container.querySelector("h2")?.id).toBe("h-status");
   });

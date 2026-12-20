@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useFloating } from "./floatingStore";
 import { MediaWindow } from "./MediaWindow";
@@ -11,6 +12,9 @@ import { getPreviewStackOrder, usePreviewStackVersion } from "./stack";
 // activated last is in front, whoever opened it.
 export function FloatingLayer() {
   const { windows, setPinned, remove, replace, bringToFront, hold, scheduleClose, settle } = useFloating();
+  // Separate scrollable columns keep restore buttons reachable even with many windows.
+  const [left, setLeft] = useState<HTMLDivElement | null>(null);
+  const [right, setRight] = useState<HTMLDivElement | null>(null);
   usePreviewStackVersion();
   const navigate = useNavigate();
   // The note the page currently shows, when it shows one. The swap button trades a note window with
@@ -19,9 +23,7 @@ export function FloatingLayer() {
   const currentNoteID = /^\/notes\/([^/]+)$/.exec(pathname.replace(/\/$/, ""))?.[1] ?? null;
 
   // The popup↔page trade: the window's note becomes the page and the page's note takes the window's
-  // place. replace() keeps the window's id, bounds, and stack slot and pins it, so the navigation
-  // that follows keeps it; the unsaved-edits guard the editor already mounts intercepts the navigate
-  // when the page note is dirty.
+  // place. replace() keeps the window's id, bounds, and stack slot and pins it across navigation.
   function swapNote(winID: string, popupNoteID: string) {
     if (currentNoteID === null || currentNoteID === popupNoteID) return;
     replace(winID, { kind: "note", noteID: currentNoteID }, { pinned: true });
@@ -30,6 +32,8 @@ export function FloatingLayer() {
 
   return (
     <>
+      <div className="preview-edge preview-edge-left" ref={setLeft} />
+      <div className="preview-edge preview-edge-right" ref={setRight} />
       {windows.map((win) => {
         const controls = {
           initialBounds: win.initialBounds,
@@ -37,6 +41,7 @@ export function FloatingLayer() {
           reanchor: win.transient ? win.anchor : undefined,
           initialCollapsed: win.initialCollapsed,
           pinned: win.pinned,
+          parked: win.parked ? { left, right } : undefined,
           stackOrder: getPreviewStackOrder(win.id),
           onActivate: () => bringToFront(win.id),
           onHold: win.transient ? () => hold(win.id) : undefined,

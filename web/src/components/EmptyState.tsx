@@ -2,10 +2,7 @@ import { Mark } from "./Logo";
 import { IconArrowLeft, RailIcon } from "./icons";
 import { useSiteQuery } from "../queries";
 
-// EmptyState fills the static site's reader when every tab is closed: the mark, faint and centered
-// (VS Code's empty-editor watermark), plus arrows pointing back at the floating rail, so a
-// suddenly-blank area reads as "nothing open" — here is how to open something — rather than looking
-// broken.
+// When a site has no start note, point readers to the navigation controls.
 export function EmptyState() {
   const site = useSiteQuery();
   return (

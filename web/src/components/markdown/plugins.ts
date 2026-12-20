@@ -1,5 +1,5 @@
 import type { Element, Root as HastRoot, Text as HastText } from "hast";
-import type { Break, Paragraph, Root as MdastRoot } from "mdast";
+import type { Break, Heading, Paragraph, Root as MdastRoot } from "mdast";
 import { visit } from "unist-util-visit";
 import { headingElementID, headingSlug } from "./toc";
 import { wikiLinks } from "./wikiLinks";
@@ -105,6 +105,28 @@ export function remarkHeadingID(ids: string[]) {
       const props = ((data as any).hProperties ??= {});
       props.id = headingElementID(id);
     });
+  };
+}
+
+// Run after remarkHeadingID and wiki link expansion. Only a plain first heading can double
+// as the title. Reusing its node keeps its outline ID and source span. A standalone metadata
+// title has neither, so it cannot shift anchors or participate in a source selection.
+export function remarkNoteTitle(options: { title: string; copy: boolean }) {
+  return (tree: MdastRoot) => {
+    const first = tree.children[0];
+    let heading: Heading;
+    if (
+      first?.type === "heading" && first.depth === 1 && first.children.length === 1 &&
+      first.children[0].type === "text" && first.children[0].value === options.title
+    ) {
+      heading = first;
+    } else {
+      heading = { type: "heading", depth: 1, children: [] };
+      tree.children.unshift(heading);
+    }
+    const data = (heading.data ??= {});
+    data.hName = "tracktitle";
+    data.hProperties = { ...data.hProperties, ...options };
   };
 }
 

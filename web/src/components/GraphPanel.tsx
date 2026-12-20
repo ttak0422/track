@@ -45,7 +45,7 @@ export function GraphPanel() {
   const state = useGraphQuery(visible, scope);
   const navigate = useNavigate();
 
-  // Same whole-vault graph as the Graph tab, so it takes the same bound (see overviewGraph).
+  // Same whole-vault graph as the full graph view, so it takes the same bound (see overviewGraph).
   const overview = useMemo(
     () => (state.data?.graph ? overviewGraph(state.data.graph) : null),
     [state.data?.graph],

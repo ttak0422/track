@@ -62,8 +62,7 @@ const tagRoute = createRoute({
   component: TagRoute,
 });
 
-// The static site's empty state (reached by closing every tab) has its own route so it is a real
-// prerendered file, rather than sharing "/" — which is the start page.
+// Keep the prerendered empty state reachable at existing /empty URLs.
 const emptyRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/empty",
@@ -93,6 +92,9 @@ export function createAppRouter(history?: RouterHistory, opts?: { isServer?: boo
   return createRouter({
     routeTree,
     basepath,
+    // The page scrolls inside the shell. A cached note can mount without a loading state
+    // to clear the previous note's scroll offset. Hash navigation still targets its section.
+    scrollToTopSelectors: [".reader"],
     // The prerender forces isServer so the router renders in server mode despite jsdom providing a
     // document (which would otherwise make it think it is on the client).
     ...(opts?.isServer ? { isServer: true } : {}),

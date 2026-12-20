@@ -777,7 +777,7 @@ export function mermaidConfig(): MermaidConfig {
   const css = getComputedStyle(document.documentElement);
   const color = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   // The app's "this one" salient (design.md): the active zone in a diagram is the same signal as
-  // the active tab or the graph's centre node, so it takes the same token.
+  // the graph's centre node, so it takes the same token.
   const mark = color("--mark", "#c13a1e");
 
   return {

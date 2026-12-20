@@ -17,8 +17,7 @@ interface Point {
 }
 
 // GraphFullView draws the whole graph filling the reader. Hovering a node opens a transient preview;
-// only an explicit pin keeps it. Clicking the node navigates to it. It lives in an
-// ordinary "Graph" tab, so it carries only the canvas and a bottom-right reset control.
+// only an explicit pin keeps it. Clicking the node navigates to it.
 export function GraphFullView() {
   // The whole graph follows the working vault: with a scope selected the view draws that vault's
   // notes, with none (the launch vault) it draws the same graph it always has. VaultSwitcher already

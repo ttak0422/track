@@ -84,15 +84,59 @@ describe("NoteAside Contents outline", () => {
     expect(screen.queryByRole("region", { name: "Contents" })).toBeNull();
   });
 
-  it("indents a level by two characters, measured from the outline's own top level", () => {
+  it("tracks the article section while scrolling past an include and a short final section", () => {
+    function layout(reader: HTMLDivElement | null) {
+      if (!reader) return;
+      Object.defineProperties(reader, { clientHeight: { value: 400 }, scrollHeight: { value: 1200 } });
+      reader.getBoundingClientRect = () => new DOMRect(0, 60, 800, 400);
+      for (const heading of reader.querySelectorAll<HTMLElement>("[data-top]")) {
+        heading.getBoundingClientRect = () =>
+          new DOMRect(0, 60 + Number(heading.dataset.top) - reader.scrollTop, 500, 30);
+      }
+    }
+
+    const { container } = render(
+      <div className="reader" ref={layout}>
+        <div className="note-layout">
+          <div className="note-main">
+            <div className="markdown-view">
+              <h2 id="h-first" data-top="150">First</h2>
+              <div className="markdown-view">
+                <h2 id="h-last" data-top="320">Last in an included note</h2>
+              </div>
+              <h2 id="h-middle" data-top="580">Middle</h2>
+              <h2 id="h-last" data-top="1130">Last</h2>
+            </div>
+          </div>
+          <NoteAside backlinks={[]} noteID="1" journalDate="" markdown={"## First\n## Middle\n## Last"} />
+        </div>
+      </div>,
+    );
+    const reader = container.querySelector<HTMLElement>(".reader")!;
+    const contents = within(screen.getByRole("region", { name: "Contents" }));
+    const current = () => contents.getByRole("link", { current: "location" });
+
+    expect(current()).toHaveTextContent("First");
+    fireEvent.scroll(reader, { target: { scrollTop: 320 } });
+    expect(current()).toHaveTextContent("First");
+    fireEvent.scroll(reader, { target: { scrollTop: 500 } });
+    expect(current()).toHaveTextContent("Middle");
+    // The last heading cannot reach the top of this viewport before the end of the article.
+    fireEvent.scroll(reader, { target: { scrollTop: 800 } });
+    expect(current()).toHaveTextContent("Last");
+    fireEvent.scroll(reader, { target: { scrollTop: 0 } });
+    expect(current()).toHaveTextContent("First");
+  });
+
+  it("indents each heading level, measured from the outline's own top level", () => {
     localGraph.mockReturnValue({ data: undefined });
     // No h1: the leading "##" is this outline's top level, so it sits flush and "###" is one step in.
     render(
       <NoteAside backlinks={[]} noteID="1" journalDate="" markdown={"## Status\n### Detail"} />,
     );
     const links = within(screen.getByRole("region", { name: "Contents" })).getAllByRole("link");
-    expect(links[0].style.paddingLeft).toBe("");
-    expect(links[1].style.paddingLeft).toBe("2em");
+    expect(links[0].style.getPropertyValue("--depth")).toBe("0");
+    expect(links[1].style.getPropertyValue("--depth")).toBe("1");
   });
 });
 
@@ -102,16 +146,20 @@ describe("useScrollToHash", () => {
     return null;
   }
 
-  it("falls back from a plain section hash to track's heading id", async () => {
-    locationHash.mockReturnValue("#test");
-    const target = document.createElement("h2");
-    target.id = "h-test";
+  it.each([
+    { hash: "#test", id: "h-test", element: "h2", block: "start" },
+    { hash: "#h-test", id: "h-test", element: "h2", block: "start" },
+    { hash: "#block-para", id: "block-para", element: "p", block: "center" },
+  ])("scrolls $hash to the $block of the reader", async ({ hash, id, element, block }) => {
+    locationHash.mockReturnValue(hash);
+    const target = document.createElement(element);
+    target.id = id;
     target.scrollIntoView = vi.fn();
     document.body.appendChild(target);
 
     try {
       render(<HashTarget ready />);
-      await waitFor(() => expect(target.scrollIntoView).toHaveBeenCalledWith({ block: "center" }));
+      await waitFor(() => expect(target.scrollIntoView).toHaveBeenCalledWith({ block }));
       expect(target).toHaveClass("block-target");
     } finally {
       target.remove();

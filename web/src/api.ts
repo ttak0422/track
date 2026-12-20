@@ -35,7 +35,7 @@ async function staticData<T>(path: string): Promise<T> {
   const response = await fetch(dataURL(path.replace(/\.json$/, ".bin")));
   if (!response.ok) {
     if (response.status === 404) {
-      // History and tabs can outlive a note. Reloading its URL would lose the
+      // History can outlive a note. Reloading its URL would lose the
       // reader itself. Check the generation only on this exceptional path.
       if (path.startsWith("note/")) {
         const site = await fetch(dataURL("site.bin"), { method: "HEAD", cache: "no-store" });

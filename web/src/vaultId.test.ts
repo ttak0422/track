@@ -4,7 +4,7 @@ import { idParams, qualify, split, vaultOf } from "./vaultId";
 describe("vault-qualified note ids", () => {
   it("leaves ids from an unnamed vault bare", () => {
     // A workspace serving one unregistered vault keeps the ids it always had, so its URLs and
-    // stored tabs survive the move to qualified ids.
+    // recent notes survive the move to qualified ids.
     expect(qualify("", 123)).toBe("123");
     expect(qualify(undefined, "slug")).toBe("slug");
     expect(split("123")).toEqual({ vault: "", id: "123" });
@@ -26,7 +26,7 @@ describe("vault-qualified note ids", () => {
   });
 
   it("survives a URL round-trip identically through both decoders", () => {
-    // The tab strip reads location.pathname (decodeURI) while the reader reads a route param
+    // Search reads location.pathname (decodeURI) while the reader reads a route param
     // (decodeURIComponent). A URI-reserved separator makes those two disagree; this one must not.
     const id = qualify("work", 123);
     const encoded = encodeURIComponent(id);

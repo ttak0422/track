@@ -12,7 +12,7 @@ import { railAnchor } from "./railAnchor";
 
 // RailTip names the rail's icon-only controls that open no panel of their own — Start page,
 // Calendar and Full graph. It is variant 3's floating layer cut down to a
-// single-line label — the .tab-tools look. No rail control carries the browser's native title
+// single-line label. No rail control carries the browser's native title
 // tooltip: one that opens a panel is named by that panel's own heading, and naming it twice put a
 // delayed popup over the panel it had just opened; one that opens nothing is named here instead, at
 // once rather than after the browser's wait. It is a label, not a menu — pointer-events never reach

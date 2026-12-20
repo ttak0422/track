@@ -9,7 +9,7 @@ import { useVaultScope } from "../vaultScope";
 import type { SearchResult } from "../types";
 import { NoteFlagBadges } from "./noteShared";
 import { FloatNoteButton } from "./preview/FloatNoteButton";
-import { noteIDFromPath } from "./tabs/tabsStore";
+import { START_PAGE_ID } from "../runtime";
 
 interface SearchPanelProps {
   // Called when a result is chosen (click or Enter), so a host like the sidebar popup can close itself.
@@ -32,7 +32,8 @@ export function SearchPanel({ onNavigate, autoFocus }: SearchPanelProps = {}) {
   const navigate = useNavigate();
   // The note already open in the reader. It is on screen, so its row offers no way to open it again.
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const reading = noteIDFromPath(pathname);
+  // Prerendered sites also serve each route with a trailing slash.
+  const reading = pathname === "/" ? START_PAGE_ID : pathname.match(/^\/notes\/([^/]+)\/?$/)?.[1];
   const results = hasQuery ? (search.data?.results ?? []) : [];
   // The server tags each hit with the search that found it; a body hit can carry no snippet (its
   // terms straddled lines), so the tag is the discriminator, not the snippet.

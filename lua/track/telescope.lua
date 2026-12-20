@@ -29,9 +29,7 @@ local function load_telescope()
 end
 
 -- Display title for one result, falling back to the note id when untitled.
--- A hit from a named vault carries its registry name (cross-vault search
--- labels every hit), so it is suffixed the way the web tab strip badges a
--- tab from another vault; a hit from the launch vault stays bare.
+-- Identify results from named vaults while keeping local titles short.
 local function vault_suffix(result)
    local vault = result.vault
    if type(vault) == "string" and vault ~= "" then

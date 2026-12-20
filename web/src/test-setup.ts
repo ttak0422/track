@@ -18,7 +18,14 @@ if (typeof HTMLDialogElement !== "undefined") {
 
 // jsdom does no layout and so ships no scrollIntoView; components that keep an element in view call it
 // unconditionally. There is nothing to assert about scrolling here, so a no-op is enough.
-if (typeof Element !== "undefined") Element.prototype.scrollIntoView ??= () => {};
+if (typeof Element !== "undefined") {
+  Element.prototype.scrollIntoView ??= () => {};
+  // TanStack Router calls scrollTo on the persistent reader when the destination has no hash.
+  Element.prototype.scrollTo ??= function (this: Element, options?: ScrollToOptions | number, y?: number) {
+    this.scrollLeft = (typeof options === "number" ? options : options?.left) ?? this.scrollLeft;
+    this.scrollTop = (typeof options === "number" ? y : options?.top) ?? this.scrollTop;
+  };
+}
 
 afterEach(() => {
   cleanup();

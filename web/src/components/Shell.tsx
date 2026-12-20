@@ -1,5 +1,4 @@
 import { RailTip } from "./RailTip";
-import { useRef } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { GraphPanel } from "./GraphPanel";
 import { HierarchyMenu } from "./HierarchyMenu";
@@ -9,8 +8,7 @@ import { FloatingLayer } from "./preview/FloatingLayer";
 import { FloatingProvider } from "./preview/floatingStore";
 import { SidebarSearch } from "./SidebarSearch";
 import { SidebarHistory } from "./SidebarHistory";
-import { TabBar } from "./tabs/TabBar";
-import { TabsProvider } from "./tabs/tabsStore";
+import { RecentNotesProvider } from "../recentNotes";
 import { ThemeMenu } from "./ThemeMenu";
 import { useSiteQuery } from "../queries";
 import { START_PAGE_ID } from "../runtime";
@@ -22,11 +20,11 @@ export function Shell() {
   return (
     <SearchProvider>
       <FloatingProvider>
-        <TabsProvider>
+        <RecentNotesProvider>
           <CalendarPreferencesProvider>
             <ShellView />
           </CalendarPreferencesProvider>
-        </TabsProvider>
+        </RecentNotesProvider>
       </FloatingProvider>
     </SearchProvider>
   );
@@ -55,7 +53,7 @@ function ShellView() {
         <nav className="activity-rail" aria-label="Workspace views">
           <div className="rail-scroll">
             <RailTip label="Start page">
-              <Link className="rail-button rail-brand" to="/" aria-label={"Start page"}>
+              <Link className="rail-button rail-brand" to="/" activeOptions={{ exact: true }} aria-label="Start page">
                 <BrandMark icon={site.data?.icon} className="rail-mark" />
               </Link>
             </RailTip>
@@ -80,12 +78,9 @@ function ShellView() {
           <ThemeMenu />
         </nav>
       </aside>
-      <div className="reader-pane">
-        <TabBar />
-        <section className="reader">
-          <Outlet />
-        </section>
-      </div>
+      <section className="reader">
+        <Outlet />
+      </section>
       {/* The floating launcher serves the views without a graph of their own (day, tags, search);
             note pages show the local graph in their aside instead. */}
       {isGraph || isCalendar || isNote ? null : <GraphPanel />}
