@@ -44,12 +44,13 @@ func (s *Store) UpsertNote(n *note.Note) error {
 			kind = "note"
 		}
 		if _, err := tx.Exec(
-			`INSERT INTO notes (id, kind, title, created, mtime, meta_mtime, icon, flags)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO notes (id, kind, title, created, mtime, meta_mtime, body_version, meta_version, icon, flags)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
-		   kind=excluded.kind, title=excluded.title, created=excluded.created, mtime=excluded.mtime, meta_mtime=excluded.meta_mtime, icon=excluded.icon,
+		   kind=excluded.kind, title=excluded.title, created=excluded.created, mtime=excluded.mtime, meta_mtime=excluded.meta_mtime,
+		   body_version=excluded.body_version, meta_version=excluded.meta_version, icon=excluded.icon,
 		   flags=excluded.flags`,
-			n.ID, kind, n.Meta.Title, n.Meta.Created, n.Mtime, n.MetaMtime, n.Meta.Icon,
+			n.ID, kind, n.Meta.Title, n.Meta.Created, n.Mtime, n.MetaMtime, n.Versions.Body, n.Versions.Metadata, n.Meta.Icon,
 			// The index carries the normalized flags as one char(31)-joined column, the same separator
 			// searchColumns splits on, so search can demote DEPRECATED notes and listings can badge them.
 			strings.Join(n.Meta.Flags, "\x1f"),
@@ -376,7 +377,26 @@ func (s *Store) AllNotes() ([]NoteRef, error) {
 	return scanNoteRefs(rows)
 }
 
-// NoteMtimes maps note id to stored mtime, used by the indexer to detect changed and deleted files.
+// NoteVersions reads the body and metadata versions from the same snapshot.
+func (s *Store) NoteVersions() (map[int64]note.FileVersions, error) {
+	rows, err := s.runner().Query(`SELECT id, body_version, meta_version FROM notes`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	versions := map[int64]note.FileVersions{}
+	for rows.Next() {
+		var id int64
+		var v note.FileVersions
+		if err := rows.Scan(&id, &v.Body, &v.Metadata); err != nil {
+			return nil, err
+		}
+		versions[id] = v
+	}
+	return versions, rows.Err()
+}
+
+// NoteMtimes maps note ids to body timestamps in Unix seconds.
 func (s *Store) NoteMtimes() (map[int64]int64, error) {
 	return s.mtimeColumn("mtime")
 }

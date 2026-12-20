@@ -276,8 +276,8 @@ successful trash move.
 Malformed metadata and unreadable files are isolated during read refreshes. Known missing
 sidecars do not replace cached titles or tags with empty metadata. Cache rows, links, and read
 state publish in one transaction. Unchanged failures retry at most every 30 seconds during
-read refresh; healthy mtime changes trigger an immediate refresh, and explicit reindex
-retries immediately. Fatal configuration, database, and authoritative write errors remain
+read refresh. A change to a body or sidecar triggers an immediate retry, including
+a change to a previously unreadable note. Explicit reindex retries immediately. Fatal configuration, database, and authoritative write errors remain
 errors. Renames and moves require a complete index before changing files. The `id-v1` startup audit isolates individual unreadable/malformed sidecars. Explicit-ID target
 namespace checks remain strict, and a partial title dictionary cannot authorize creation or rename. These changes do not install an arbitrary filesystem-call
 cancellation guarantee or a mutation retry mechanism.

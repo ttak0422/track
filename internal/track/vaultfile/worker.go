@@ -51,6 +51,17 @@ func infoOf(i os.FileInfo) fileInfo {
 	return v
 }
 
+// Version describes the file seen during a read or a later stat. A sync
+// client may preserve the modification time when replacing a file. Keep
+// the identity of the file and its directory (e.g. page vs record) too.
+func Version(path string, info os.FileInfo) string {
+	v, ok := info.(fileInfo)
+	if !ok {
+		v = infoOf(info)
+	}
+	return fmt.Sprintf("%s:%x:%x:%x:%x", filepath.Base(filepath.Dir(path)), v.Modified, v.Bytes, v.Device, v.Inode)
+}
+
 type dirEntry struct{ fileInfo }
 
 func (d dirEntry) Type() os.FileMode          { return d.Mode().Type() }

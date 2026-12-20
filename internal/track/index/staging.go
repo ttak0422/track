@@ -325,7 +325,7 @@ func (ix *Indexer) finalize(ctx context.Context, snap *Snapshot, applyActivity b
 					continue
 				}
 				n.Meta = updated
-				n.MetaMtime = info.ModTime().Unix()
+				n.SetMetadataInfo(ix.cfg.MetadataPath(n.ID), info)
 			}
 		}
 		verified = append(verified, n)

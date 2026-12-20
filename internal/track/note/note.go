@@ -44,7 +44,12 @@ func (e *ParseError) Unwrap() error { return e.Err }
 // are rejected at write time — the set is closed, so the sidecar stays a parseable contract.
 type Metadata = notedata.Metadata
 
+// FileVersions are used only for cache invalidation. Mtime and MetaMtime
+// remain Unix seconds for ranking, activity dates and the public API.
+type FileVersions struct{ Body, Metadata string }
+
 type Note struct {
+	Versions FileVersions `json:"-"`
 	Snapshot *vaultfile.NoteRead
 
 	ID    int64
@@ -52,11 +57,16 @@ type Note struct {
 	Path  string
 	Body  string
 	Mtime int64
-	// MetaMtime is the sidecar file's mtime (0 when the note has no sidecar). The index stores it so
-	// a sidecar-only change — a tag or title edit synced from another machine — is detected as
-	// staleness even though the note body's mtime never moved.
+	// MetaMtime records the sidecar timestamp in seconds. A previously present
+	// sidecar must not silently disappear on the next refresh.
 	MetaMtime int64
 	Meta      Metadata
+}
+
+// SetMetadataInfo also covers activity updates written after the initial read.
+func (n *Note) SetMetadataInfo(path string, info os.FileInfo) {
+	n.MetaMtime = info.ModTime().Unix()
+	n.Versions.Metadata = vaultfile.Version(path, info)
 }
 
 // MetadataKeyOrder is the canonical top-level key order of a sidecar metadata document — the
@@ -112,11 +122,12 @@ func ReadFileContext(ctx context.Context, path string, c *config.Config) (*Note,
 	if !ok {
 		kind = config.KindNote
 	}
-	metaMtime := int64(0)
+	n := &Note{Snapshot: staged, ID: id, Kind: kind, Path: path, Body: staged.Body, Mtime: staged.BodyInfo.ModTime().Unix(), Meta: meta}
+	n.Versions.Body = vaultfile.Version(path, staged.BodyInfo)
 	if staged.Found {
-		metaMtime = staged.MetaInfo.ModTime().Unix()
+		n.SetMetadataInfo(c.MetadataPath(id), staged.MetaInfo)
 	}
-	return &Note{Snapshot: staged, ID: id, Kind: kind, Path: path, Body: staged.Body, Mtime: staged.BodyInfo.ModTime().Unix(), MetaMtime: metaMtime, Meta: meta}, nil
+	return n, nil
 }
 
 func parseFile(path string, c *config.Config, migrate bool) (*Note, error) {
@@ -167,13 +178,12 @@ func parseFileWithStat(path string, c *config.Config, migrate bool, stat func(st
 		}
 	}
 	// Stat after the possible legacy write so the recorded mtime matches the sidecar now on disk.
-	metaMtime := int64(0)
+	n := &Note{ID: id, Kind: kind, Path: path, Body: body, Mtime: info.ModTime().Unix(), Meta: meta}
+	n.Versions.Body = vaultfile.Version(path, info)
 	if fi, err := vaultfile.Stat(metaPath); err == nil {
-		metaMtime = fi.ModTime().Unix()
+		n.SetMetadataInfo(metaPath, fi)
 	}
-	return &Note{
-		ID: id, Kind: kind, Path: path, Body: body, Mtime: info.ModTime().Unix(), MetaMtime: metaMtime, Meta: meta,
-	}, nil
+	return n, nil
 }
 
 // IDFromPath extracts the numeric id encoded in a note's filename.

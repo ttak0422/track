@@ -98,7 +98,7 @@ The rebuildable SQLite index is a cache outside the vault. By default it lives u
 <user-cache>/track/<vault-key>/index-v<schema>.db
 ```
 
-`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: the Neovim plugin delegates the database location to the CLI, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v13.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a newer CLI's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
+`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: the Neovim plugin delegates the database location to the CLI, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v14.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a newer CLI's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
 
 Environment overrides use the `TRACK_` prefix. `TRACK_CACHE_DIR` sets `cache_dir`, `TRACK_CAPTURE_INBOX` sets `capture_inbox`, and `TRACK_VAULTS_<NAME>` sets one entry of the `vaults:` registry. Each variable sets exactly the thing it names — a `TRACK_VAULTS_` entry adds one vault, or replaces the same-named one, and never displaces the rest of the registry. The rule spans both config files, which works because their key namespaces are disjoint by construction: a key in the wrong file is a hard error (ADR 0050).
 
@@ -205,9 +205,11 @@ the lazy absence of a document directory or `journal/` is still allowed. The CLI
 through `Full` and `RefreshIfStale`; an explicit single-note read or update still returns parse errors.
 SQLite `PRAGMA user_version` stores the database schema version and is independent from sidecar metadata versions.
 
-Version 13 rebuilds the link graph to include relative Markdown destinations. It stores each document's ID, file kind, title, creation date, body `mtime`,
+Version 14 retains the relative Markdown link graph introduced in version 13. It stores each document's ID, file kind, title, creation date, body `mtime`,
 sidecar `meta_mtime`, icon and normalized `flags` in `notes`. Search uses the flags to demote
-`DEPRECATED` notes. The two mtimes let `RefreshIfStale` detect both body changes and sidecar-only changes. `tags` stores the note's tags, `links` stores computed directed links between notes, and `ext_links` stores outgoing cross-vault references with a vault namespace and separate title/typed-ID target fields. `index_state` records the source link format, so changing `link_format` invalidates computed edges even if body mtimes are unchanged. The `body_keywords` view adds typed keys only in `id-v1`; title uniqueness checks continue to use the unchanged title dictionary.
+`DEPRECATED` notes. Both mtimes stay in Unix seconds. `RefreshIfStale` compares separate `body_version` and `meta_version` values derived from each file's parent directory, nanosecond modification time, size, device and inode. This detects same-second changes and atomic replacements without reading every body on an unchanged vault. A same-size in-place edit that preserves the exact timestamp can still require `track reindex --full`.
+
+`tags` stores the note's tags, `links` stores computed directed links between notes, and `ext_links` stores outgoing cross-vault references with a vault namespace and separate title/typed-ID target fields. `index_state` records the source link format, so changing `link_format` invalidates computed edges even if body mtimes are unchanged. The `body_keywords` view adds typed keys only in `id-v1`; title uniqueness checks continue to use the unchanged title dictionary.
 
 `note_days` stores the local activity days for each non-journal note, mirrored from sidecar `days` and falling back to `created` for older sidecars. `props` stores flattened typed properties from sidecars and inline `key::` body fields; list values retain their order.
 

@@ -18,11 +18,13 @@ import "github.com/ttak0422/track/internal/track/config"
 // can demote DEPRECATED notes and every listing can badge them from vault metadata.
 // 11: index_state records link format; ext_links separates typed IDs from legacy titles.
 // 12: retire the task table and reading milestones.
+// 13: include relative Markdown references in the link graph.
+// 14: track body and sidecar file versions independently of ranking timestamps.
 const schemaVersion = config.IndexSchemaVersion
 
 // schemaSQL defines a rebuildable SQLite index, not the primary source of truth.
 // Notes and sidecar metadata on disk are authoritative; this database caches keyword rows and computed links for fast lookup.
-// notes.mtime stores the note file's last modification time as a Unix timestamp; RefreshIfStale compares it against disk to detect external changes.
+// notes.mtime stays in Unix seconds. Cache refreshes compare the file versions.
 const schemaSQL = `
 CREATE TABLE index_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
@@ -33,6 +35,8 @@ CREATE TABLE notes (
   created    TEXT,
   mtime      INTEGER NOT NULL DEFAULT 0,
   meta_mtime INTEGER NOT NULL DEFAULT 0,
+  body_version TEXT NOT NULL DEFAULT '',
+  meta_version TEXT NOT NULL DEFAULT '',
   icon       TEXT NOT NULL DEFAULT '',
   flags      TEXT NOT NULL DEFAULT ''
 );
