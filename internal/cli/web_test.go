@@ -114,6 +114,36 @@ func TestWebReadOnly(t *testing.T) {
 	}
 }
 
+func TestWebDirectoryRedirect(t *testing.T) {
+	w := &webReader{dir: t.TempDir()}
+	page := filepath.Join(w.dir, "site", "page")
+	if err := os.MkdirAll(page, 0700); err != nil {
+		t.Fatal(err)
+	}
+	check := func(status int, location string) {
+		t.Helper()
+		rw := httptest.NewRecorder()
+		w.ServeHTTP(rw, httptest.NewRequest("GET", "http://localhost:8765/page", nil))
+		if rw.Code != status || rw.Header().Get("Location") != location {
+			t.Fatalf("got %d %q, want %d %q", rw.Code, rw.Header().Get("Location"), status, location)
+		}
+	}
+	check(http.StatusNotFound, "")
+	index := filepath.Join(page, "index.html")
+	if err := os.WriteFile(index, []byte("page"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(http.StatusFound, "/page/")
+	outside := filepath.Join(w.dir, "outside.html")
+	if err := os.Rename(index, outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, index); err != nil {
+		t.Fatal(err)
+	}
+	check(http.StatusNotFound, "")
+}
+
 func TestWebLoopback(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:1234", "[::]:8080", ":8765", "example.com:8080", "192.168.0.1:8765"} {
 		if loopbackAddress(addr) {
