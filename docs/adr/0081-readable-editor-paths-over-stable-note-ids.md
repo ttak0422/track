@@ -2,8 +2,11 @@
 
 ## Status
 
-Proposed (2026-10-24). Design only; no implementation or supported alias mode yet.
-Acceptance requires the compatibility and data-safety spike below.
+The original proposal dates from 2026-10-24. Track v1 retains the opt-in editor view
+and prioritizes readable filenames in quickfix and other LSP reference lists.
+The [editor view guide](../help/note/1785024013000.md#readable-editor-filenames)
+describes the supported behavior. The design alternatives and experiments below
+record the original proposal.
 
 ## Context
 

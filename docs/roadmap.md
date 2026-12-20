@@ -15,6 +15,11 @@ Each item starts as undecided. Before implementation, decide whether track shoul
 
 [ADR 0089](adr/0089-focus-track-on-notes.md) retires code execution, the table query language, generation management, built-in task tracking and standalone calendar events. Agenda keeps its view of note activity. Metrics, chart rendering and static apps remain supported. Track Lab owns external data acquisition.
 
+Keep [readable editor filenames](help/note/1785024013000.md#readable-editor-filenames)
+and improve how readers identify source notes in quickfix and LSP reference pickers.
+The title should be visible even when a long path is clipped. Preserve stable note IDs
+and reuse open buffers when following a result. See [ADR 0081](adr/0081-readable-editor-paths-over-stable-note-ids.md).
+
 ## Rejected Scope (Decided)
 
 The following directions are intentionally out of scope. The matching table rows are
