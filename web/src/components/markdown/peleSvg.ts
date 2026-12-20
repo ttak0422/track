@@ -8,6 +8,7 @@ export function sanitizePeleSvg(svg: string): string {
     FORBID_ATTR: ["href", "xlink:href"],
     RETURN_DOM_FRAGMENT: true,
   });
+  if (!fragment) throw new Error("Pele did not return an SVG diagram.");
   for (const element of fragment.querySelectorAll("*")) {
     for (const attribute of [...element.attributes]) {
       if (/\\|\/\*|@/i.test(attribute.value) ||

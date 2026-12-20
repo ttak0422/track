@@ -9,6 +9,7 @@ export function sanitizeD2Svg(svg: string): string {
     FORBID_TAGS: ["a", "image", "foreignObject", "animate", "animateMotion", "animateTransform", "set"],
     RETURN_DOM_FRAGMENT: true,
   });
+  if (!fragment) throw new Error("D2 did not produce an SVG diagram");
   for (const element of fragment.querySelectorAll("*")) {
     for (const attribute of [...element.attributes]) {
       if ((attribute.localName === "href" && !attribute.value.startsWith("#")) ||
