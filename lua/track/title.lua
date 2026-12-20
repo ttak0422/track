@@ -1,6 +1,7 @@
 local api, uv = vim.api, vim.uv or vim.loop
 local client = require("track.client")
 local config = require("track.config")
+local util = require("track.util")
 local M = {}
 
 local ns = api.nvim_create_namespace("track_title")
@@ -35,7 +36,7 @@ local function reserve_rows(buf)
 end
 
 local function search(buf, note, query)
-   local vault = require("track.util").vault_of(buf)
+   local vault = util.vault_of(buf)
    if not vault then return end
    -- Telescope uses the editor's launch vault. Keep a foreign note's search local
    -- to this subprocess, without changing the vault for subsequent commands.
@@ -72,18 +73,10 @@ local function badges(buf, note, gui)
          end
          if current(buf, note) and api.nvim_get_current_buf() == buf then action() end
       end
-      if gui and type(gui.tag_chunk) == "function" then
-         local ok, chunk, clear = pcall(gui.tag_chunk, {
-            buf = buf, text = text, radius = 8, on_click = click,
-            foreground = filled and "bg" or nil, background = filled and "fg" or nil,
-         })
-         if ok then
-            table.insert(remove, clear)
-            table.insert(line, chunk)
-            return
-         end
-      end
-      table.insert(line, { text, filled and "Type" or "Comment" })
+      table.insert(line, util.tag_chunk(gui, remove, {
+         buf = buf, text = text, radius = 8, on_click = click,
+         foreground = filled and "bg" or nil, background = filled and "fg" or nil,
+      }, filled and "Type" or "Comment"))
    end
    local function edit() require("track.meta").edit() end
    add(note.kind, edit, true)

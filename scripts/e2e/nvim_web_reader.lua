@@ -31,7 +31,7 @@ local ok, err = pcall(function()
 
    local opened, reloaded, reader = {}, 0, nil
    vim.g.nagi = true
-   _G.nagi = { web = {
+   _G.nagi = { tag_chunk = function() error("unexpected tag") end, web = {
       open = function(url)
          table.insert(opened, url)
          reader = api.nvim_create_buf(true, true)

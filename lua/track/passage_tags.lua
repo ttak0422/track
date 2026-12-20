@@ -71,26 +71,17 @@ function M.attach(buf, bytes, show)
       for line, threads in pairs(by_line(buf, bytes(buf), snapshot.threads)) do
          local row = line - 1
          local label = #threads == 1 and "1 thread" or (#threads .. " threads")
-         local release
-         if gui and type(gui.tag) == "function" then
-            local text = api.nvim_buf_get_lines(buf, row, line, false)[1]
-            local ok, result = pcall(gui.tag, buf, row, #text, {
-               text = label, radius = 9, virt_text_pos = "eol",
-               on_click = function()
-                  if current == snapshot and source() == current.path and api.nvim_buf_get_changedtick(buf) == version then
-                     show(buf, current.revision, threads, "line")
-                  end
-               end,
-            })
-            if ok then release = result end
-         end
-         if release then
-            remove[#remove + 1] = release
-         else
-            api.nvim_buf_set_extmark(buf, ns, row, 0, {
-               virt_text = { { "  " .. label, "Comment" } }, virt_text_pos = "eol",
-            })
-         end
+         local chunk = util.tag_chunk(gui, remove, {
+            buf = buf, text = label, radius = 9,
+            on_click = function()
+               if current == snapshot and source() == current.path and api.nvim_buf_get_changedtick(buf) == version then
+                  show(buf, current.revision, threads, "line")
+               end
+            end,
+         }, "Comment")
+         api.nvim_buf_set_extmark(buf, ns, row, 0, {
+            virt_text = { chunk }, virt_text_pos = "eol", priority = util.comment_priority,
+         })
       end
    end
    local function update(state)

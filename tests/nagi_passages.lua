@@ -40,13 +40,15 @@ local ok, err = xpcall(function()
    end
    passages.attach(buf)
    assert(vim.wait(3000, function() return #counts() == 2 end))
-   assert(counts()[1][4].virt_text_pos == "eol" and counts()[2][4].virt_text[1][1] == "  2 threads")
+   assert(counts()[1][4].virt_text_pos == "eol" and counts()[2][4].virt_text[1][1] == "2 threads")
    vim.g.nagi = true
-   _G.nagi = { tag = function(b, row, col, opts)
-      assert(b == buf and col == #vim.fn.getline(row+1) and not tags[row])
-      assert(opts.virt_text_pos == "eol")
-      tags[row] = opts
-      return function() tags[row] = nil end
+   local serial = 0
+   _G.nagi = { tag_chunk = function(opts)
+      assert(opts.buf == buf)
+      serial = serial + 1
+      local group = "ThreadTag" .. serial
+      tags[group] = opts
+      return { opts.text, group }, function() tags[group] = nil end
    end }
    config.options.nagi = false
    passages.attach(buf)
@@ -57,11 +59,20 @@ local ok, err = xpcall(function()
    api.nvim_exec_autocmds("BufEnter", { buffer = buf })
    passages.attach(buf)
    passages.attach(buf)
+   local function tag(row)
+      for _, mark in ipairs(counts()) do
+         assert(mark[3] == 0 and mark[4].virt_text_pos == "eol")
+         if mark[2] == row then return tags[mark[4].virt_text[1][2]] end
+      end
+   end
    local function expect(row, text)
-      assert(vim.wait(3000, function() return tags[row] and tags[row].text == text end), vim.inspect(tags))
+      assert(vim.wait(3000, function()
+         local item = tag(row)
+         return item and item.text == text
+      end), vim.inspect(tags))
    end
    expect(1, "1 thread")
-   assert(#counts() == 0)
+   assert(#counts() == 2)
    expect(2, "2 threads")
    assert(reads == 1 and vim.tbl_count(tags) == 2 and not vim.bo.modified)
    local notices, prompts = {}, {}
@@ -73,13 +84,13 @@ local ok, err = xpcall(function()
          cb(items[2])
       else cb("resolve") end
    end
-   tags[2].on_click()
+   tag(2).on_click()
    assert(vim.deep_equal(prompts, { "Comments", "Thread" }) and notices[1]:find("Question 2"))
    expect(2, "1 thread")
    assert(not vim.bo.modified)
 
    -- Ambiguous passages disappear, unique context moves, and edits do not launch a CLI.
-   local old = tags[2]
+   local old = tag(2)
    api.nvim_buf_set_lines(buf, 0, 0, false, { "Intro" })
    old.on_click()
    api.nvim_exec_autocmds("TextChanged", { buffer = buf })
@@ -90,7 +101,7 @@ local ok, err = xpcall(function()
    vim.cmd.edit()
    expect(3, "1 thread")
    assert(vim.tbl_count(tags) == 1 and not vim.bo.modified)
-   tags[3].on_click()
+   tag(3).on_click()
    assert(#prompts == 3 and prompts[3] == "Thread" and not next(tags))
    local result = run({ "comment", "list", "--path", doc.path })
    assert(not result.threads[1].resolved and result.threads[2].resolved and result.threads[3].resolved)
