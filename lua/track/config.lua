@@ -79,6 +79,8 @@ M.defaults = {
    -- Vault directory; link highlighting only attaches to files here.
    vault_dir = default_vault(),
    web_addr = "127.0.0.1:8765",
+   -- Let Nagi manage Markdown and use its optional display APIs when present.
+   nagi = true,
    -- Note file extensions (without dot).
    extensions = { "md" },
    -- Autocommand group name.
@@ -87,7 +89,7 @@ M.defaults = {
    -- surfaced by the server's "unresolved-link" diagnostic instead.
    hl_group = "TrackLink",
    -- Conceal the [[ ]] brackets (and the "target|" of display aliases), showing just the link text.
-   -- Sets conceallevel locally in windows showing vault buffers; the cursor line stays raw for editing.
+   -- Nagi controls its own window settings. Elsewhere Track sets conceallevel locally.
    conceal = true,
    -- Raising conceallevel for links also lets Neovim's bundled treesitter markdown query conceal
    -- code-fence delimiters (```lua disappears). When true, track reveals those fences again.
@@ -127,6 +129,12 @@ M.defaults = {
 }
 
 M.options = vim.deepcopy(M.defaults)
+
+function M.nagi()
+   if M.options.nagi and vim.g.nagi and type(_G.nagi) == "table" then
+      return _G.nagi
+   end
+end
 
 function M.setup(opts)
    if opts and opts.cache_dir then
