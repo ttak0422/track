@@ -206,9 +206,8 @@ local task_tokens = {
 -- item whose marker character is in task_chars, the bracket tokens become concealed chips and a
 -- done-family line is struck through. A marker outside the set is not a task and the line is left
 -- alone. The cursor line stays raw (same anti-conceal rule as links); highlights always apply.
-local function highlight_tasks(buf, cursor, fences, lines)
+local function highlight_tasks(buf, cursor, fences, lines, native)
    local chars = config.options.task_chars
-   local native = config.nagi()
    if chars == "" then
       return
    end
@@ -360,9 +359,10 @@ local function render(buf)
    vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
    local fences, lines = fenced_rows(buf)
    local cursor = current_cursor(buf)
+   local native = config.nagi()
    highlight_links(buf, resolved_cache[buf] or {}, cursor, fences, lines)
-   highlight_tasks(buf, cursor, fences, lines)
-   if not config.nagi() then highlight_callouts(buf, fences, lines) end
+   highlight_tasks(buf, cursor, fences, lines, native)
+   if not native then highlight_callouts(buf, fences, lines) end
 end
 
 -- refresh re-fetches document links, caches which [[...]] resolve, then renders.
@@ -622,7 +622,7 @@ local function attach(buf)
     end, { expr = true, buffer = buf, desc = "track: reopen the [[ completion" })
 
    require("track.title").attach(buf)
-   if config.nagi() then require("track.passages").attach(buf) end
+   require("track.passages").attach(buf)
 
    if attached[buf] then
       return

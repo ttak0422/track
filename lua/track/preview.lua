@@ -76,13 +76,8 @@ end
 local function tasks(view, data)
    local p = data.progress
    local buf, row, gui = view.buf, view.row, view.gui
-   local col = #api.nvim_buf_get_lines(buf, row, row + 1, false)[1]
    local labels = {}
    local function tag(label, target)
-      if not gui or type(gui.tag) ~= "function" then
-         table.insert(labels, 1, { "  " .. label, target and "Special" or "Comment" })
-         return
-      end
       local function jump()
          if not view.current() then return end
          local win = vim.fn.bufwinid(buf)
@@ -91,18 +86,18 @@ local function tasks(view, data)
             api.nvim_win_set_cursor(win, { target.line, 0 })
          end
       end
-      table.insert(view.remove, gui.tag(buf, row, col, {
-         text = label, radius = 8, on_click = target and jump,
-      }))
+      if #labels > 0 then table.insert(labels, { " " }) end
+      table.insert(labels, util.tag_chunk(gui, view.remove, {
+         buf = buf, text = label, radius = 8, on_click = target and jump,
+      }, target and "Special" or "Comment"))
    end
-   -- Only numbers enter the SVG. The text summary also works if all image
-   -- slots are occupied, or the installed GUI lacks inline SVG support.
-   if gui and type(gui.svg) == "function" then
+   -- Only numbers enter the SVG. Keep the counts if all image slots are in use.
+   if gui then
       local source = ([[<svg xmlns="http://www.w3.org/2000/svg" width="112" height="24">
          <rect x="6" y="8" width="100" height="8" rx="4" fill="#8796a8" opacity=".35"/>
          <rect x="6" y="8" width="%d" height="8" rx="4" fill="#27b099"/>
       </svg>]]):format(math.floor(100 * p.done / p.total))
-      local ok, remove = pcall(gui.svg, buf, row, col, { source = source, width = 9 })
+      local ok, remove = pcall(gui.svg, buf, row, 0, { source = source, width = 9, virt_text_pos = "eol" })
       if ok then table.insert(view.remove, remove) end
    end
    local priority, due
@@ -112,15 +107,14 @@ local function tasks(view, data)
          if task.due and (not due or task.due < due.due) then due = task end
       end
    end
-   -- Inline extmarks at the same byte appear newest first. Keep the number
-   -- beside the progress bar, even when a long line clips the last label.
-   if due then tag("Due " .. due.due, due) end
-   if priority then tag("#" .. priority.priority, priority) end
-   if p.cancelled > 0 then tag(p.cancelled .. " cancelled") end
+   -- One mark keeps the labels in reading order across redraws and splits.
    tag(("%d/%d done"):format(p.done, p.total))
-   if #labels > 0 then
-      api.nvim_buf_set_extmark(buf, ns, row, 0, { virt_text = labels, virt_text_pos = "eol" })
-   end
+   if p.cancelled > 0 then tag(p.cancelled .. " cancelled") end
+   if priority then tag("#" .. priority.priority, priority) end
+   if due then tag("Due " .. due.due, due) end
+   api.nvim_buf_set_extmark(buf, ns, row, 0, {
+      virt_text = labels, virt_text_pos = "eol", priority = util.progress_priority,
+   })
 end
 
 local function clear(buf)

@@ -83,13 +83,12 @@ local ok, err = xpcall(function()
    buf = open(run("journal").path)
    assert(vim.wait(5000, function() return badge("Journal") end))
    vim.cmd.bwipeout(buf)
-   nagi.tag_chunk = nil
+   vim.g.nagi, _G.nagi = nil, nil
    buf = open(page.path)
    assert(vim.wait(5000, function() return vim.inspect(lines(buf)):find("1 backlink", 1, true) end))
-   assert(lines(buf)[2][1][1] == "Page" and not vim.bo.modified)
-   vim.g.nagi = nil
-   require("track.title").attach(buf)
    assert(#lines(buf) == 1 and lines(buf)[1][1][1] == "Decision")
+   assert(lines(buf)[1][3][1] == "Page" and vim.inspect(lines(buf)):find("#work", 1, true))
+   assert(vim.fn.winsaveview().topfill == 1 and not vim.bo.modified)
 end, debug.traceback)
 for _, server in ipairs(vim.lsp.get_clients({ name = "track-lsp" })) do server:stop(true) end
 vim.fn.delete(root, "rf")

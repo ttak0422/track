@@ -41,6 +41,7 @@ TABLE unknown
 ```
 ```track-query
 TABLE title]])
+   run("comment", "add", "--path", doc.path, "--start", "2", "--end", "6", "--body", "Check plan", "--expect", "0")
    local notices = {}
    vim.notify = function(msg) notices[#notices + 1] = msg end
    require("track.commands").setup()
@@ -85,12 +86,13 @@ TABLE title]])
    assert(#marks() == 0)
    local tags, svg = {}, nil
    vim.g.nagi, _G.nagi = true, {
-      tag = function(b, row, col, opts)
-         assert(b == buf and row == 0 and col == #original[1])
+      tag_chunk = function(opts)
+         assert(opts.buf == buf and not tags[opts.text])
          tags[opts.text] = opts
-         return function() tags[opts.text] = nil end
+         return { opts.text, "Special" }, function() tags[opts.text] = nil end
       end,
-      svg = function(_, _, _, opts)
+      svg = function(b, row, col, opts)
+         assert(b == buf and row == 0 and col == 0 and opts.virt_text_pos == "eol")
          svg = opts.source
          return function() svg = nil end
       end,
@@ -98,12 +100,32 @@ TABLE title]])
    command(1, "taskPreview")
    assert(vim.wait(5000, function() return tags["1/4 done"] end), vim.inspect(notices))
    assert(svg:find('width="25"', 1, true) and tags["1 cancelled"] and not tags["#A"])
+   local rendered = marks()
+   assert(#rendered == 1 and rendered[1][3] == 0 and rendered[1][4].virt_text_pos == "eol")
+   local parts = vim.tbl_map(function(chunk) return chunk[1] end, rendered[1][4].virt_text)
+   assert(table.concat(parts) == "1/4 done 1 cancelled #B Due 2027-05-18")
    tags["#B"].on_click()
    assert(vim.fn.line(".") == 4)
    tags["Due 2027-05-18"].on_click()
    assert(vim.fn.line(".") == 5)
+   local previous = tags["#B"]
+   command(1, "taskPreview")
+   assert(#marks() == 0 and not next(tags) and not svg)
+   previous.on_click()
+   assert(vim.fn.line(".") == 1)
+   nagi.svg = function() error("too many inline SVGs") end
+   command(1, "taskPreview")
+   expect(1, "1/4 done")
+   assert(not svg and tags["#B"])
+   -- A late comment refresh on the same heading must never split the task labels.
+   require("track.passages").attach(buf)
+   assert(vim.wait(5000, function() return tags["1 thread"] end), vim.inspect(notices))
+   local ns = api.nvim_get_namespaces().track_passage_counts
+   local threads = api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })
+   assert(#threads == 1 and threads[1][2] == 0 and #marks() == 1)
+   assert(marks()[1][4].priority > 4096 and marks()[1][4].priority < threads[1][4].priority)
    command(8)
-   assert(not next(tags) and not svg)
+   assert(tags["1 thread"] and vim.tbl_count(tags) == 1 and not svg)
    expect(9, "候補 2")
    assert(not vim.bo.modified and vim.deep_equal(original, api.nvim_buf_get_lines(buf, 0, -1, false)))
    api.nvim_buf_set_lines(buf, 0, 1, false, { "# Changed" })
@@ -118,7 +140,7 @@ TABLE title]])
    end
    command(8)
    vim.cmd("bwipeout!")
-   assert(cancelled)
+   assert(cancelled and not next(tags))
    finish({ count = 0, columns = { "title" }, rows = {} })
 end, debug.traceback)
 vim.fn.delete(root, "rf")
