@@ -246,6 +246,14 @@ function M.setup()
       require("track.tasks").cycle()
    end, { desc = "Cycle the task on the cursor line to the next state (wraps)" })
 
+   register("taskPreview", function()
+      require("track.preview").toggle("tasks")
+   end, { desc = "Toggle the note's saved task progress on this line" })
+
+   register("queryPreview", function()
+      require("track.preview").toggle("query")
+   end, { desc = "Toggle results below the current track-query block" })
+
    register("today", function()
       require("track.journal").open(0)
    end, { desc = "Open today's journal note" })
