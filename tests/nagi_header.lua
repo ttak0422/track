@@ -83,11 +83,6 @@ local ok, err = xpcall(function()
    buf = open(run("journal").path)
    assert(vim.wait(5000, function() return badge("Journal") end))
    vim.cmd.bwipeout(buf)
-   nagi.tag_chunk = nil
-   buf = open(page.path)
-   assert(vim.wait(5000, function() return vim.inspect(lines(buf)):find("1 backlink", 1, true) end))
-   assert(lines(buf)[2][1][1] == "Page" and not vim.bo.modified)
-   vim.cmd.bwipeout(buf)
    vim.g.nagi, _G.nagi = nil, nil
    buf = open(page.path)
    assert(vim.wait(5000, function() return vim.inspect(lines(buf)):find("1 backlink", 1, true) end))

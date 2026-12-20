@@ -57,6 +57,24 @@ function M.vault_of(buf)
    return nil
 end
 
+-- EOL text follows the heading spacer (0) and Nagi's SVG (4096), even if a
+-- comment refresh completes after a task preview on the same row.
+M.progress_priority = 4100
+M.comment_priority = 4200
+
+-- Callers own the extmark and release its chunks after removing it. Plain
+-- labels also keep the text visible if Nagi runs out of tag slots.
+function M.tag_chunk(gui, releases, opts, hl)
+   if gui then
+      local ok, chunk, release = pcall(gui.tag_chunk, opts)
+      if ok then
+         table.insert(releases, release)
+         return chunk
+      end
+   end
+   return { opts.text, hl }
+end
+
 -- open_scratch renders `text` in a throwaway scratch buffer named `name`.
 function M.open_scratch(name, filetype, text)
    local existing = vim.fn.bufnr(name)

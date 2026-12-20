@@ -18,6 +18,10 @@ local ok, err = pcall(function()
    local record = run({ "new", "--kind", "record", "--title", "Source", "--body", body })
    local highlights = vim.treesitter.query.get("markdown", "highlights")
    vim.g.nagi, _G.nagi = true, {}
+   assert(not config.nagi(), "a partial runtime must not take over Markdown")
+   function nagi.tag_chunk(opts)
+      return { opts.text, "Comment" }, function() end
+   end
    require("track").setup({ watch_interval_ms = 0 })
    assert(config.nagi() == _G.nagi)
    assert(vim.treesitter.query.get("markdown", "highlights") == highlights)
