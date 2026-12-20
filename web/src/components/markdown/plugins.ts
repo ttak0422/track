@@ -388,11 +388,9 @@ export function rehypeCopyLine() {
     for (const node of tree.children) {
       if (node.type === "element") markCopyLine(node);
     }
-    // A list renders as a single top-level block, so marking only that block resolves a selection of
-    // two items to the whole list. The item is the next unit the source itself has, and it is the one
-    // a reader points at, so items carry their own span too (nested items included).
+    // A search hit or selection can point at one item or row in a long list or table.
     visit(tree, "element", (node: Element) => {
-      if (node.tagName === "li") markCopyLine(node);
+      if (node.tagName === "li" || node.tagName === "tr") markCopyLine(node);
     });
   };
 }

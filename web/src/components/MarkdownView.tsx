@@ -252,7 +252,8 @@ function VaultMarkdownView({
   // workspace keeps it eager.
   const rehypePlugins = [
     ...(math ? [math.rehype] : []),
-    ...(copyPath ? [rehypeCopyLine] : []),
+    // Published pages omit the source path. Search still needs their Markdown line spans.
+    ...(copyPath || (noteId && !parentIdentity) ? [rehypeCopyLine] : []),
     ...(__TRACK_STATIC__ ? [] : [rehypeBudoux]),
   ];
 

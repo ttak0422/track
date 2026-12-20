@@ -109,6 +109,79 @@ it("keeps the reader and History in sync with Back and Forward", async () => {
   }
 });
 
+it("opens a body hit at its passage by mouse, keyboard, direct URL and Back", async () => {
+  window.__trackStartPage = "home";
+  vi.resetModules();
+  const { AppTree, createAppRouter } = await import("./App");
+  const { queryKeys } = await import("./queries");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(queryKeys.site(), { root: "home", title: "Help" });
+  for (const id of ["home", "other"]) {
+    client.setQueryData(queryKeys.localGraph(id), { graph: { nodes: [], edges: [] } });
+  }
+  client.setQueryData(queryKeys.note("home"), {
+    note: { note_id: "home", title: "Home", body: "\n# Home\n\n- first\n- needle\n\n![[Another]]", tags: [],
+      includes: [{ line: 6, caption: "Another", lines: ["one", "two", "three", "four", "five"] }] },
+    backlinks: [],
+  });
+  client.setQueryData(queryKeys.note("other"), {
+    note: { note_id: "other", title: "Other", body: "## Intro\n\nOther text\ncontinues\nneedle", tags: [] },
+    backlinks: [],
+  });
+  client.setQueryData(queryKeys.search("needle", 100), {
+    results: [
+      { note_id: "home", title: "Home", match: "body", line: 5 },
+      { note_id: "other", title: "Other", match: "body", line: 5 },
+    ],
+  });
+  const history = createMemoryHistory({ initialEntries: ["/notes/home#L2"] });
+  const router = createAppRouter(history);
+  await router.load();
+  const mounted = render(<AppTree queryClient={client}><RouterProvider router={router} /></AppTree>);
+  const target = () => mounted.container.querySelector(".block-target");
+  const search = async (mobile = false) => {
+    const trigger = mobile ? screen.getByRole("button", { name: "Open note menu" }) : null;
+    if (trigger) {
+      fireEvent.pointerDown(trigger);
+      fireEvent.pointerUp(trigger);
+    }
+    const controls = trigger?.parentElement ?? screen.getByRole("navigation", { name: "Workspace views" });
+    fireEvent.click(within(controls).getByRole("button", { name: "Search notes" }));
+    const panel = within(await screen.findByRole("dialog", { name: "Search notes" }));
+    const field = panel.getByRole("searchbox");
+    fireEvent.change(field, { target: { value: "needle" } });
+    const other = await panel.findByRole("link", { name: "Other" });
+    await waitFor(() => expect(field).toHaveAttribute("aria-activedescendant", "search-result-home"));
+    return { field, other, home: panel.getByRole("link", { name: "Home" }) };
+  };
+  try {
+    await waitFor(() => expect(target()).toHaveClass("note-title"));
+    fireEvent.keyDown((await search()).field, { key: "Enter" });
+    await waitFor(() => expect(history.location.href).toBe("/notes/home#L5"));
+    await waitFor(() => expect(target()?.tagName).toBe("LI"));
+    expect(target()).toHaveTextContent("needle");
+    const { other } = await search();
+    expect(other).toHaveAttribute("href", "/notes/other#L5");
+    fireEvent.click(other);
+    await waitFor(() => expect(target()).toHaveTextContent("Other text"));
+    expect(target()?.tagName).toBe("P");
+    act(() => history.back());
+    await waitFor(() => expect(target()?.tagName).toBe("LI"));
+    const scroll = vi.spyOn(target()!, "scrollIntoView");
+    const { home } = await search(true);
+    fireEvent.mouseDown(home);
+    expect(home).toBeInTheDocument();
+    fireEvent.click(home);
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: "center" }));
+    act(() => history.back());
+    await waitFor(() => expect(target()).toHaveClass("note-title"));
+  } finally {
+    mounted.unmount();
+    history.destroy();
+    client.clear();
+  }
+});
+
 it("moves a preview aside only for a plain click on the note and restores it in place", async () => {
   window.__trackStartPage = "home";
   vi.resetModules();

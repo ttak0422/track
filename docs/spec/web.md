@@ -43,6 +43,19 @@ On narrow screens and devices without hover, tap the draggable site mark for the
 When enabled, Calendar groups notes by creation and edit dates. It excludes independent
 events and task deadlines.
 
+### Search results
+
+Selecting a full-text result by click, tap or keyboard adds the one-based Markdown
+line number to the note URL, for example `/notes/guide#L24`. The reader waits for
+the body, then scrolls to and briefly highlights the innermost rendered block
+covering that line. Source spans belong to the main note. Includes and floating
+previews have their own line numbers. A generated title leaves line numbers intact.
+
+Opening the URL directly or revisiting it with Back or Forward resolves the line
+against the current snapshot. Edits can move a passage to a different line.
+Title and file-name matches, results without a line number and lines with no
+rendered block open at the top.
+
 ## Reading a note
 
 Breadcrumbs and properties appear above the title. If the first Markdown block is a
