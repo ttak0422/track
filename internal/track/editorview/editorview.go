@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -132,7 +133,9 @@ func SafeTitle(title string, maxBytes int) string {
 func privateDir(path string, create bool) error {
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) && create {
-		if err = os.Mkdir(path, 0700); err != nil {
+		// Another publisher can create the directory between Lstat and Mkdir.
+		// Validate its type and permissions below in either case.
+		if err = os.Mkdir(path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 			return err
 		}
 		info, err = os.Lstat(path)
@@ -298,6 +301,26 @@ func ensureAssets(dir, vault string) error {
 	return nil
 }
 
+// A CLI open can overlap the LSP publishing backlink aliases. Wait briefly
+// for a live publisher, but never remove or take over another process's lock.
+func acquirePublicationLock(dir string) (string, error) {
+	lock := filepath.Join(dir, ".publish-lock")
+	deadline := time.Now().Add(100 * time.Millisecond)
+	for {
+		err := os.Mkdir(lock, 0700)
+		if err == nil {
+			return lock, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return "", err
+		}
+		if !time.Now().Before(deadline) {
+			return "", fmt.Errorf("editor view publication is locked; if a process crashed, reconcile the lock manually: %w", err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
 // Ensure creates or reuses a pinned manifest-owned alias. Unknown occupants are never replaced.
 func Ensure(cfg *config.Config, kind string, id int64, title string) (Entry, error) {
 	e, err := canonicalEntry(cfg, kind, id, title)
@@ -311,9 +334,9 @@ func Ensure(cfg *config.Config, kind string, id int64, title string) (Entry, err
 	if err != nil {
 		return Entry{}, err
 	}
-	lock := filepath.Join(dir, ".publish-lock")
-	if err = os.Mkdir(lock, 0700); err != nil {
-		return Entry{}, fmt.Errorf("editor view publication is locked; if a process crashed, reconcile the lock manually: %w", err)
+	lock, err := acquirePublicationLock(dir)
+	if err != nil {
+		return Entry{}, err
 	}
 	defer os.Remove(lock)
 	m, err := readManifest(cfg, dir, true)
@@ -497,9 +520,9 @@ func Initialize(cfg *config.Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	lock := filepath.Join(dir, ".publish-lock")
-	if err = os.Mkdir(lock, 0700); err != nil {
-		return "", fmt.Errorf("editor view publication is locked: %w", err)
+	lock, err := acquirePublicationLock(dir)
+	if err != nil {
+		return "", err
 	}
 	defer os.Remove(lock)
 	m, err := readManifest(cfg, dir, true)
