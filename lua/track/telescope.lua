@@ -42,21 +42,6 @@ local function result_title(result)
    return (result.title or ("#" .. tostring(result.note_id or "?"))) .. vault_suffix(result)
 end
 
--- active_suffix names the vault the CLI considers selected, for the picker's
--- own title ("Track title search [main]"). It is resolved once per picker,
--- not per keystroke, and degrades to "" when the CLI cannot answer.
-local function active_suffix()
-   local ok, vault = pcall(require, "track.vault")
-   if not ok then
-      return ""
-   end
-   local name = vault.current_name()
-   if name ~= "" then
-      return " [" .. name .. "]"
-   end
-   return ""
-end
-
 -- Fields shared by every entry regardless of scope. lnum is the 1-based line the
 -- grep previewer scrolls to and highlights; nil means no known location, which
 -- leaves the preview at the top of the file. Opening jumps via value.line instead.
@@ -110,8 +95,8 @@ local function make_entry_maker(telescope, scope)
 end
 
 -- Open the note backing `selection`, jumping to its matched line when present.
-local function open_note(selection)
-   if not editor_view.open(selection.value.path) then
+local function open_note(selection, window)
+   if not editor_view.open(selection.value.path, { window = window }) then
       return
    end
    local line = selection.value.line
@@ -144,6 +129,55 @@ local function open_selection(telescope, prompt_bufnr)
    open_note(selection)
 end
 
+-- A cached hit can disappear after the picker opened. In particular,
+-- :edit on an absent path would create an empty buffer with that name.
+local function available(entry)
+   local path = entry.value.path
+   local info = vim.uv.fs_stat(path)
+   if info and info.type == "file" then return true end
+   vim.notify("track: note is unavailable: " .. path, vim.log.levels.WARN)
+   return false
+end
+
+-- Let Telescope keep its normal selection, history and QuickfixCmd hooks.
+-- Only explicit exports need aliases for every row, never typing or preview.
+local function search_quickfix(actions, picker, current)
+   local function prepare(entries)
+      if #entries == 0 then return false end
+      local results = {}
+      for i, entry in ipairs(entries) do
+         if not current(entry) or not available(entry) then return false end
+         results[i] = entry.value
+      end
+      local paths, err = editor_view.export_paths(results)
+      if not paths then
+         vim.notify("track: " .. tostring(err), vim.log.levels.ERROR)
+         return false
+      end
+      for i, entry in ipairs(entries) do
+         entry.path, entry.filename = paths[i], paths[i]
+      end
+      return true
+   end
+
+   -- Default Ctrl-Q and Alt-Q combine sending with opening. A rejected
+   -- export must leave the previous list and the current picker untouched.
+   local blocked
+   for _, name in ipairs({ "send_to_qflist", "send_selected_to_qflist" }) do
+      actions[name]:replace_if(function()
+         local entries = {}
+         if name == "send_selected_to_qflist" then
+            entries = picker:get_multi_selection()
+         elseif picker.manager then
+            for entry in picker.manager:iter() do entries[#entries + 1] = entry end
+         end
+         blocked = not prepare(entries)
+         return blocked
+      end, function() end)
+   end
+   actions.open_qflist:replace_if(function() return blocked end, function() blocked = false end)
+end
+
 -- Handle <CR> for the search pickers: open the highlighted note, or—when the
 -- search matched nothing—create a note titled with the current prompt. Note
 -- creation is gated behind <CR> alone so that moving through the results
@@ -152,12 +186,17 @@ local function select_or_create(telescope, prompt_bufnr, finder, prompt)
    local selection = telescope.action_state.get_selected_entry()
    local title = vim.trim(prompt)
    if selection and finder:owns(selection) and selection.value and selection.value.path then
+      if not available(selection) then return end
       telescope.actions.close(prompt_bufnr)
       open_note(selection)
       return
    end
    if finder.result_count > 0 then
       vim.notify("track: search results are still being selected", vim.log.levels.WARN)
+      return
+   end
+   if finder.summary then
+      vim.notify("track: incomplete search. Check the vault with track doctor before creating a note.", vim.log.levels.WARN)
       return
    end
    telescope.actions.close(prompt_bufnr)
@@ -249,21 +288,49 @@ local function pick(scope, opts)
    local picker_opts = vim.tbl_extend("force", opts, {
       default_text = opts.default_text or opts.query,
    })
-   local scope_suffix = active_suffix()
-   local finder = require("track.search_finder").new({
-      scope = scope,
-      limit = limit,
-      entry_maker = make_entry_maker(telescope, scope),
-   })
+   local title = opts.prompt_title or ("Track " .. scope .. " search")
    local function current_prompt(prompt_bufnr)
       local picker = telescope.action_state.get_current_picker(prompt_bufnr)
       local line = vim.api.nvim_buf_get_lines(prompt_bufnr, 0, 1, false)[1] or ""
       return line:sub(#picker.prompt_prefix + 1)
    end
+   local active_prompt
+   local function is_current(query)
+      return active_prompt and vim.api.nvim_buf_is_valid(active_prompt) and vim.trim(current_prompt(active_prompt)) == query
+   end
+   local finder = require("track.search_finder").new({
+      scope = scope,
+      limit = limit,
+      entry_maker = make_entry_maker(telescope, scope),
+      is_current = is_current,
+   })
+
+   -- Show incomplete results in the picker itself. Repeated edits to the
+   -- prompt should not raise a notification on each keystroke.
+   local status_text = picker_opts.get_status_text or telescope.conf.get_status_text
+   picker_opts.get_status_text = function(picker, status)
+      if finder.refreshing then return "Updating" end
+      if finder.refresh_error then return "Refresh failed" end
+      local info = finder.summary
+      if not info or not is_current(finder.prompt) then
+         return status_text(picker, status)
+      end
+      local labels = {}
+      if info.partial then table.insert(labels, "Partial") end
+      if info.truncated then table.insert(labels, "Top " .. info.count) end
+      local text = table.concat(labels, " · ")
+      local available = vim.api.nvim_win_get_width(picker.prompt_win)
+         - vim.fn.strdisplaywidth(picker.prompt_prefix .. current_prompt(picker.prompt_bufnr)) - 2
+      if info.truncated and vim.fn.strdisplaywidth(text .. " · raise limit") <= available then
+         return text .. " · raise limit"
+      end
+      if vim.fn.strdisplaywidth(text) <= available then return text end
+      return available >= 1 and "…" or ""
+   end
 
    telescope.pickers
       .new(picker_opts, {
-         prompt_title = "Track " .. scope .. " search" .. scope_suffix,
+         prompt_title = title,
          finder = finder,
          -- The CLI already ranks results (title exact > prefix > mtime DESC) and the
          -- finder re-runs the query on each keystroke, so the backend is the
@@ -277,13 +344,35 @@ local function pick(scope, opts)
          -- scope, the line-0 sentinel) preview from the top as before.
          previewer = telescope.conf.grep_previewer(picker_opts),
          attach_mappings = function(prompt_bufnr, map)
+            active_prompt = prompt_bufnr
             local picker = telescope.action_state.get_current_picker(prompt_bufnr)
-            if finder:reopen(current_prompt(prompt_bufnr)) and type(picker.cache_picker) == "table" then
-               picker.cache_picker.is_cached = false
-            end
-            copy_mapping(telescope, map, source_path, function(selection)
-               return finder:can_select(current_prompt(prompt_bufnr)) and finder:owns(selection)
+            if type(picker.cache_picker) == "table" then picker.cache_picker.is_cached = false end
+            finder:open(function(vault, repeat_query)
+               if not vim.api.nvim_buf_is_valid(prompt_bufnr) then return end
+               if repeat_query then picker:refresh() end
+               -- Get the active vault from the background check instead of
+               -- launching a synchronous CLI before the picker can open.
+               if not opts.prompt_title and picker.prompt_border then
+                  local suffix = type(vault) == "string" and vault ~= "" and (" [" .. vault .. "]") or ""
+                  picker.prompt_title = title .. suffix
+                  picker.prompt_border:change_title(picker.prompt_title)
+               end
             end)
+            local function current(selection)
+               return finder:can_select(current_prompt(prompt_bufnr)) and finder:owns(selection)
+            end
+            copy_mapping(telescope, map, source_path, current)
+            search_quickfix(telescope.actions, picker, current)
+            -- Split and tab actions must also resolve the canonical note
+            -- exactly once, including when its preview used an ID path.
+            for _, window in ipairs({ "horizontal", "vertical", "tab" }) do
+               telescope.actions["select_" .. window]:replace(function()
+                  local selection = telescope.action_state.get_selected_entry()
+                  if not current(selection) or not available(selection) then return end
+                  telescope.actions.close(prompt_bufnr)
+                  open_note(selection, window)
+               end)
+            end
             -- <CR> opens the highlighted note, or creates one titled with the prompt when the
             -- search finds nothing. Creation lives on <CR> alone so list navigation never
             -- creates a note by accident.
@@ -292,7 +381,8 @@ local function pick(scope, opts)
                -- Read the buffer itself so a just-typed prompt cannot open an old hit.
                local prompt = current_prompt(prompt_bufnr)
                if not finder:can_select(prompt) then
-                  vim.notify("track: search is still pending or failed", vim.log.levels.WARN)
+                  local err = finder.refresh_error
+                  vim.notify("track: " .. (err or "search is still pending or failed"), vim.log.levels.WARN)
                   return
                end
                select_or_create(telescope, prompt_bufnr, finder, prompt)

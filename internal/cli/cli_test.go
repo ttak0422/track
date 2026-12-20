@@ -802,7 +802,7 @@ func TestSearch(t *testing.T) {
 
 // TestSearchBodyFTSReindexAndFallback exercises the FTS body search end to end: text inside a code
 // fence is searchable, an edit picked up only by the self-heal reindex changes results, and CJK works
-// on both the trigram-indexed path (3+ chars) and the short-term scan fallback (2 chars).
+// with both indexes and the single-character scan of the cached text.
 func TestSearchBodyFTSReindexAndFallback(t *testing.T) {
 	vault := t.TempDir()
 
@@ -849,7 +849,7 @@ func TestSearchBodyFTSReindexAndFallback(t *testing.T) {
 		t.Fatalf("edited-in term should be searchable after self-heal reindex, got %v", got)
 	}
 
-	// CJK: 3-character テスト uses the trigram index; 2-character 世界 uses the scan fallback. Both find it.
+	// Exercise each search path against the same Japanese text.
 	runIn(t, vault, "new", "--title", "日本語メモ", "--id", "801")
 	cjkPath := filepath.Join(vault, "note", "801.md")
 	if err := os.WriteFile(cjkPath, []byte("# メモ\n\nこれは世界についてのテスト本文です\n"), 0o644); err != nil {
@@ -862,13 +862,18 @@ func TestSearchBodyFTSReindexAndFallback(t *testing.T) {
 		t.Fatalf("3-char CJK query (FTS path) should match, got %v", got)
 	}
 	if got := bodyHitIDs("世界"); !slices.Equal(got, []int64{801}) {
-		t.Fatalf("2-char CJK query (scan fallback) should match, got %v", got)
+		t.Fatalf("2-char CJK query (bigram index) should match, got %v", got)
 	}
 
-	// OR spans notes served by different paths: servicemesh (800) and the 2-char 世界 (801). A short
-	// term routes the whole query through the scan fallback, which honours the same OR grouping.
-	if got := bodyHitIDs("世界 OR servicemesh"); func() bool { slices.Sort(got); return !slices.Equal(got, []int64{800, 801}) }() {
-		t.Fatalf("OR across both notes should match both, got %v", got)
+	if got := bodyHitIDs("界"); !slices.Equal(got, []int64{801}) {
+		t.Fatalf("1-char CJK query (cache scan) should match, got %v", got)
+	}
+	for _, q := range []string{"世界 OR servicemesh", "界 OR servicemesh"} {
+		got := bodyHitIDs(q)
+		slices.Sort(got)
+		if !slices.Equal(got, []int64{800, 801}) {
+			t.Fatalf("OR across both notes should match both for %q, got %v", q, got)
+		}
 	}
 }
 

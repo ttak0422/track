@@ -233,12 +233,16 @@ func (ix *Indexer) Publish(snap *Snapshot) error {
 				return err
 			}
 		}
-		dict, err := New(ix.cfg, tx).keywordDict()
+		indexed := New(ix.cfg, tx)
+		dict, err := indexed.keywordDict()
 		if err != nil {
 			return err
 		}
 		for _, n := range snap.Notes {
-			targets, external := ix.resolveLinks(n.Body, dict)
+			targets, external, err := indexed.resolveLinks(n, dict)
+			if err != nil {
+				return err
+			}
 			if err := tx.ReplaceLinks(n.ID, targets); err != nil {
 				return err
 			}
@@ -321,7 +325,7 @@ func (ix *Indexer) finalize(ctx context.Context, snap *Snapshot, applyActivity b
 					continue
 				}
 				n.Meta = updated
-				n.MetaMtime = info.ModTime().Unix()
+				n.SetMetadataInfo(ix.cfg.MetadataPath(n.ID), info)
 			}
 		}
 		verified = append(verified, n)

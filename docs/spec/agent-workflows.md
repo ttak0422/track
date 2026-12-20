@@ -202,6 +202,12 @@ note id, with or without a directory and a `.md` suffix, so `1785024006000`, `17
 text search. `--scope path` asks for that lookup alone. It exists because an agent that has been
 reading the vault refers to notes the way the filesystem does.
 
+The default `--limit 50` applies after merging vaults and removing duplicate hits.
+A response includes `"truncated": true` only when another distinct match exists
+beyond that limit. Title hits can fill the entire page. To find more body hits,
+try `track search --scope body --query "storage" --limit 500`. Independently
+check `read_state`, `partial` and `unavailable` for incomplete reads.
+
 With a `vaults:` registry (and no `--vault` selection), `track search` crosses the active vault and
 every registered one: each vault's index self-heals, each runs the ordinary single-vault query, and
 the per-vault pages merge in Go on the rank their own SQL assigned (ADR 0062), so no attach limit
@@ -211,6 +217,22 @@ can name different notes in different vaults. Target a hit's vault in follow-up 
 `--vault <name>`. The response adds `"unavailable": [{"name","path","error"}]` for vaults that
 could not be searched (unmounted, permission denied) instead of failing the whole search.
 `--vault NAME` scopes search back to one vault with the single-vault output shape.
+
+Ordinary CLI searches check for changes. Body queries use BM25 with trigrams
+for terms of three or more Unicode code points and bigrams if any term has
+two. A one-character term anywhere in the query takes precedence and scans
+the cached text in recency order.
+
+Interactive clients can separate the check from keystrokes. Start
+`track search --refresh-only` once per session. The response includes
+`refreshed: true` when the check finishes, plus `active_vault` for a named
+vault. Inspect the usual partial and unavailable fields even on success.
+During and after the check, `track search --cached --scope body --query "検索"`
+queries one read-only SQLite snapshot per vault and returns `cached: true`.
+A missing, uninitialized or incompatible cache may yield `cache_pending: true`
+and results from other vaults. A newer unsupported schema is an error.
+Reissue the latest query after the refresh completes. Provisional results
+must not authorize writes or establish that a title is free.
 
 List notes without a query — `{"notes":[{"note_id":…,"title":…,"tags":…}, …]}`, newest first, journals
 excluded. `--untagged` is the pull side of a tag-curation pass: it returns exactly the notes that still
@@ -276,8 +298,8 @@ successful trash move.
 Malformed metadata and unreadable files are isolated during read refreshes. Known missing
 sidecars do not replace cached titles or tags with empty metadata. Cache rows, links, and read
 state publish in one transaction. Unchanged failures retry at most every 30 seconds during
-read refresh; healthy mtime changes trigger an immediate refresh, and explicit reindex
-retries immediately. Fatal configuration, database, and authoritative write errors remain
+read refresh. A change to a body or sidecar triggers an immediate retry, including
+a change to a previously unreadable note. Explicit reindex retries immediately. Fatal configuration, database, and authoritative write errors remain
 errors. Renames and moves require a complete index before changing files. The `id-v1` startup audit isolates individual unreadable/malformed sidecars. Explicit-ID target
 namespace checks remain strict, and a partial title dictionary cannot authorize creation or rename. These changes do not install an arbitrary filesystem-call
 cancellation guarantee or a mutation retry mechanism.

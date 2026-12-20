@@ -2,6 +2,7 @@
 -- Markdown action links are handled client-side; [[...]] links are resolved by the LSP.
 
 local M = {}
+local prose = require("track.prose")
 
 local function wiki_link_at_cursor(line, col)
    local search_from = 1
@@ -184,18 +185,40 @@ function M.follow(ctx)
    end, ctx.buf)
 end
 
+local function outline(ctx, fences, lines)
+   local rows = {}
+   for row, line in ipairs(lines) do
+      if not fences[row - 1] and prose.heading(line) then rows[#rows + 1] = row end
+   end
+   vim.ui.select(rows, {
+      prompt = "Note headings",
+      format_item = function(row) return ("%d  %s"):format(row, vim.trim(lines[row])) end,
+   }, function(row)
+      if not row or not vim.api.nvim_win_is_valid(ctx.win) or vim.api.nvim_win_get_buf(ctx.win) ~= ctx.buf
+         or vim.api.nvim_buf_get_changedtick(ctx.buf) ~= ctx.tick then return end
+      vim.api.nvim_win_call(ctx.win, function()
+         vim.api.nvim_win_set_cursor(ctx.win, { row, 0 })
+         vim.cmd("normal! zv")
+      end)
+   end)
+end
+
 function M.smart_action()
    local ctx = current_context()
-   if require("track.action").markdown_link_at_cursor(ctx.line, ctx.col) or wiki_link_at_cursor(ctx.line, ctx.col) then
-      -- <CR> is an <expr> mapping, so it runs under textlock. Defer follow so
-      -- notify, markdown actions, and window edits happen outside textlock and
-      -- do not raise E565 (e.g. via nvim-notify's buffer rendering).
-      vim.schedule(function()
-         M.follow(ctx)
-      end)
-      return ""
-   end
-   return "<CR>"
+   local link = require("track.action").markdown_link_at_cursor(ctx.line, ctx.col) or wiki_link_at_cursor(ctx.line, ctx.col)
+   local tag = not link and prose.tag_at(ctx.line, ctx.col)
+   if not link and not tag and not prose.heading(ctx.line) then return "<CR>" end
+   local fences, lines = prose.fenced_rows(ctx.buf)
+   if fences[ctx.row - 1] then return "<CR>" end
+   ctx.tick = vim.api.nvim_buf_get_changedtick(ctx.buf)
+   -- <expr> runs under textlock. Pickers, actions, and edits must wait.
+   vim.schedule(function()
+      if vim.api.nvim_get_current_buf() ~= ctx.buf or vim.api.nvim_buf_get_changedtick(ctx.buf) ~= ctx.tick then return end
+      if link then M.follow(ctx)
+      elseif tag then require("track.title").search_tag(ctx.buf, tag)
+      else outline(ctx, fences, lines) end
+   end)
+   return ""
 end
 
 return M

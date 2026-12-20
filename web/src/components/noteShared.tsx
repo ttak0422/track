@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgendaQuery, useLocalGraphQuery } from "../queries";
 import { dateKey } from "./activityDates";
@@ -91,22 +91,42 @@ export function NoteFlagBadges({ flags }: { flags?: string[] }) {
   );
 }
 
-// useScrollToHash scrolls the note view to the element the URL hash names — a block anchor,
-// id="block-<id>" (see remarkBlockID), or a heading id="h-<slug>" — once the rendered body is in the
-// DOM, and marks it with .block-target for the arrival highlight. The reader drives this itself because
-// SPA navigation does not retrigger native fragment scrolling, and on a direct page load the content
-// mounts after the fragment was already consumed. ready flips true when the markdown has rendered.
+// An include or a floating note can have a line with the same number. Only the main article's
+// source spans apply. In document order the innermost match (a row or list item) comes last.
+function sourceLineTarget(line: number) {
+  const root = document.querySelector(".note-main .note-surface > .markdown-view");
+  if (!root) return;
+  let target: HTMLElement | undefined;
+  for (const block of root.querySelectorAll<HTMLElement>("[data-copy-line-start]")) {
+    if (Number(block.dataset.copyLineStart) <= line && line <= Number(block.dataset.copyLineEnd)
+        && block.closest(".markdown-view") === root) {
+      target = block;
+    }
+  }
+  return target;
+}
+
+// SPA navigation and direct loads both need to wait for the rendered body. A completed
+// navigation can point to the same line again, including in another already cached note.
 export function useScrollToHash(ready: boolean) {
-  const hash = useLocation({ select: (location) => location.hash });
+  const { hash, loadedAt } = useRouterState({
+    select: (state) => ({ hash: state.location.hash, loadedAt: state.loadedAt }),
+  });
   useEffect(() => {
     if (!ready || !hash) return;
     const rawID = hash.replace(/^#/, "");
-    const el = document.getElementById(rawID) ?? document.getElementById(headingElementID(rawID));
-    if (!el) return;
-    el.classList.add("block-target");
+    const line = /^L([1-9]\d*)$/.exec(rawID);
+    const el = line ? sourceLineTarget(Number(line[1]))
+      : document.getElementById(rawID) ?? document.getElementById(headingElementID(rawID));
+    if (!el) {
+      // A stale line link or unrendered source must not inherit another note's scroll offset.
+      if (line) document.querySelector(".reader")?.scrollTo({ top: 0 });
+      return;
+    }
     el.scrollIntoView({ block: el.id.startsWith("h-") ? "start" : "center" });
+    el.classList.add("block-target");
     return () => el.classList.remove("block-target");
-  }, [ready, hash]);
+  }, [ready, hash, loadedAt]);
 }
 
 // useAsideSpace spends the room the docked rail has left over. Every capped list shows the same 320px

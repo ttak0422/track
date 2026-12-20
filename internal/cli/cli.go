@@ -50,6 +50,8 @@ func Run(args []string) int {
 		return cmdSkills(rest)
 	case "migrate-v1":
 		return cmdMigrateV1(rest)
+	case "migrate-links":
+		return cmdMigrateLinks(rest)
 	case "init":
 		return cmdInit(rest)
 	case "reindex":
@@ -148,12 +150,13 @@ and TRACK_VAULT does not scope them.
 
 Usage:
   track editor-path --path P [--check]  resolve a readable editor path; --check never creates aliases (JSON)
-  track editor-view                    build pinned aliases under TRACK_EDITOR_VIEW (JSON)
+  track editor-view [--path FILE ...]   build all or selected aliases under TRACK_EDITOR_VIEW (JSON)
   track vault list                      list registered vaults, marking the active one (JSON)
   track vault current                   print the active vault's name (empty when unregistered) and path (JSON)
   track vault which <name>              resolve a registered vault name to its path (JSON)
   track skills [--out NEW_DIRECTORY]   list bundled agent skills or export them without opening a vault (JSON)
   track migrate-v1 [--records ID,ID] [--out NEW_DIRECTORY]   verify a copy or preview migration without writing
+  track migrate-links [--apply TOKEN]   preview title links as id-v1 links or apply a reviewed preview
   track new --title <t> [--kind page|record] [--id <id>] [--template <s>] [--body <s>] [--tag <s>] [--parent-path P]
                                         create a note (fails if the title exists); --body is saved
                                         verbatim, and --parent-path fills a template's {{ parent }}
@@ -224,8 +227,10 @@ Usage:
                                          file would change. Never touches fenced code (JSON)
   track keywords                        dump the auto-link dictionary (JSON)
   track resolve (--term <s> | <s>)      resolve a keyword to a note (JSON)
-  track search --query <s> [--scope all|title|body] [--limit N]
-                                        search notes. Space-separated terms are ANDed and an uppercase
+  track search --refresh-only           refresh search indexes without running a query
+  track search --query <s> [--scope all|title|body|path] [--limit N] [--cached]
+                                        --cached reads the last published index without refreshing it.
+                                        Space-separated terms are ANDed and an uppercase
                                         OR splits alternatives; matching is case-insensitive substring.
                                         #tag filters tags on the title path only — under --scope body a
                                         #tag term is hunted as literal body text. With a vaults: registry

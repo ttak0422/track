@@ -25,7 +25,7 @@ import (
 // IndexSchemaVersion namespaces the disposable database filename as well as the
 // schema. Bump it when internal/track/store/schema.go changes incompatibly: an
 // older CLI must not replace the cache held open by a newer web/native server.
-const IndexSchemaVersion = 12
+const IndexSchemaVersion = 15
 
 func indexDBName() string { return fmt.Sprintf("index-v%d.db", IndexSchemaVersion) }
 
@@ -229,14 +229,30 @@ func LoadAt(vaultPath string) (*Config, error) {
 
 func load(fixedVault string) (*Config, error) { return loadPolicy(fixedVault, true) }
 
+// LoadForCachedSearch resolves the same registry and cache paths as Load.
+// The refresh process owns the vault-wide title audit. This provisional
+// configuration may only be used to read an already published index.
+func LoadForCachedSearch(fixedVault string) (*Config, error) {
+	return readConfig(fixedVault, configChecks{canonicalRegistry: true})
+}
+
+type configChecks struct {
+	canonicalRegistry bool
+	auditTitles       bool
+}
+
 func loadPolicy(fixedVault string, audit bool) (*Config, error) {
+	return readConfig(fixedVault, configChecks{canonicalRegistry: audit, auditTitles: audit})
+}
+
+func readConfig(fixedVault string, checks configChecks) (*Config, error) {
 	mc, err := loadMachineConfig()
 	if err != nil {
 		return nil, err
 	}
 	// Validate the registry on every load so a malformed entry fails loudly now, not on the first
 	// --vault.
-	registry, namesByPath, err := resolveVaultsPolicy(vaultEntries(mc), audit)
+	registry, namesByPath, err := resolveVaultsPolicy(vaultEntries(mc), checks.canonicalRegistry)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +273,7 @@ func loadPolicy(fixedVault string, audit bool) (*Config, error) {
 	if err := validateVaultConfig(vc); err != nil {
 		return nil, err
 	}
-	if audit {
+	if checks.auditTitles {
 		if err := auditLinkFormat(vault, vc.LinkFormat, registry); err != nil {
 			return nil, err
 		}
@@ -313,7 +329,7 @@ func loadPolicy(fixedVault string, audit bool) (*Config, error) {
 	}
 
 	activeName := namesByPath[vault]
-	if !audit && activeName == "" {
+	if !checks.canonicalRegistry && activeName == "" {
 		activeName = namesByPath[displayVault]
 	}
 	split := HasDocumentLayout(vault)
@@ -323,7 +339,7 @@ func loadPolicy(fixedVault string, audit bool) (*Config, error) {
 		}
 	}
 	return &Config{
-		Provisional:       !audit,
+		Provisional:       !checks.auditTitles,
 		LinkFormat:        vc.LinkFormat,
 		VaultDir:          vault,
 		SplitDocuments:    split,

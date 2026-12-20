@@ -19,8 +19,7 @@ const locationHash = vi.hoisted(() => vi.fn(() => ""));
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
-  useLocation: ({ select }: { select?: (location: { hash: string }) => unknown } = {}) =>
-    select ? select({ hash: locationHash() }) : "",
+  useRouterState: () => ({ hash: locationHash(), loadedAt: 1 }),
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
 }));
 
@@ -145,6 +144,38 @@ describe("useScrollToHash", () => {
     useScrollToHash(ready);
     return null;
   }
+
+  it("waits for the main article and ignores matching lines in previews and includes", () => {
+    locationHash.mockReturnValue("L4");
+    const page = (ready: boolean) => (
+      <div className="reader">
+        <div className="markdown-view"><p data-copy-line-start="4" data-copy-line-end="4">Preview</p></div>
+        <div className="note-main">
+          <div className="note-surface">
+            <div className="markdown-view">
+              {ready && <p data-copy-line-start="3" data-copy-line-end="5">Main</p>}
+              <div className="markdown-view"><p data-copy-line-start="4" data-copy-line-end="4">Include</p></div>
+            </div>
+          </div>
+        </div>
+        <HashTarget ready={ready} />
+      </div>
+    );
+    const { container, rerender } = render(page(false));
+    try {
+      const reader = container.querySelector<HTMLElement>(".reader")!;
+      reader.scrollTop = 200;
+      expect(container.querySelector(".block-target")).toBeNull();
+      rerender(page(true));
+      expect(container.querySelector(".block-target")).toHaveTextContent("Main");
+      locationHash.mockReturnValue("L900");
+      rerender(page(true));
+      expect(container.querySelector(".block-target")).toBeNull();
+      expect(reader.scrollTop).toBe(0);
+    } finally {
+      locationHash.mockReturnValue("");
+    }
+  });
 
   it.each([
     { hash: "#test", id: "h-test", element: "h2", block: "start" },

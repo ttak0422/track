@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ttak0422/track/internal/track/config"
+	"github.com/ttak0422/track/internal/track/editorview"
 	"github.com/ttak0422/track/internal/track/index"
 	"github.com/ttak0422/track/internal/track/link"
 	"github.com/ttak0422/track/internal/track/note"
@@ -141,6 +142,14 @@ func (s *Server) renameChecked(uri string, pos position, newName string, expecte
 		return result, err
 	}
 
+	if editorview.Enabled() {
+		e, aliasErr := trackrename.RefreshEditorPath(s.cfg, s.store, targetID, newName)
+		if aliasErr != nil {
+			s.pendingWarnings = append(s.pendingWarnings, s.identityWarning(fmt.Errorf("title saved, but editor alias refresh failed: %w", aliasErr))...)
+		} else if msg, err := newNotification("track/editorPathChanged", map[string]string{"previous": e.PreviousPath, "path": e.Path, "editorPath": e.EditorPath}); err == nil {
+			s.afterResponse = append(s.afterResponse, msg)
+		}
+	}
 	if len(changes) == 0 {
 		return result, nil
 	}
@@ -159,6 +168,12 @@ func (s *Server) renameTarget(uri string, pos position) (id int64, oldTitle stri
 	dict, err := s.keywordDict()
 	if err != nil {
 		return 0, "", false, err
+	}
+	for _, ref := range link.ParseMarkdown(text) {
+		if markdownContainsPosition(ref, pos) {
+			target, found := s.markdownTarget(uri, ref)
+			return target.NoteID, target.Title, found, nil
+		}
 	}
 	for _, ref := range link.Refs(text) {
 		if !refContainsPosition(ref, pos) {

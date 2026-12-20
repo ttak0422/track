@@ -27,20 +27,16 @@ local function backlink_title(backlink)
    return backlink.title or ("#" .. tostring(backlink.note_id or "?"))
 end
 
--- qf_item maps a backlink to a quickfix entry. The note title goes in `module`, which the quickfix
--- window shows in place of the filename, so the opaque epoch path (note/<epoch>.md) stays hidden while
--- `filename` still drives the jump.
+-- Use the actual filename in the view so Quickfix follows a renamed buffer.
+-- Only numeric mode needs a separate title in the module column.
 local function qf_item(backlink)
-   local path, err = require("track.editor_view").preferred(backlink.path)
-   if not path then
-      vim.notify("track: " .. tostring(err), vim.log.levels.ERROR)
-      return nil
-   end
+   -- The LSP resolves these together. Avoid spawning one CLI per result.
+   local path = backlink.path
    local range = backlink.range or {}
    local start = range.start or {}
    return {
       filename = path,
-      module = backlink_title(backlink),
+      module = not require("track.editor_view").enabled() and backlink_title(backlink) or nil,
       lnum = (start.line or 0) + 1,
       col = (start.character or 0) + 1,
       text = backlink.preview or "",

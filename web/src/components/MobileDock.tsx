@@ -53,6 +53,7 @@ export function MobileDock() {
   const history = recentsForScope(recent, scope);
   const [theme, setTheme] = useThemeMode();
   const fabRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   // The mark's position, as a fixed left/top pair. null means "the corner it starts in" — the mark is
   // left to the stylesheet's own right/bottom offsets there, so an untouched mark follows the window
   // without React hearing about the resize at all.
@@ -125,7 +126,9 @@ export function MobileDock() {
     if (!open && !popup) return;
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Element | null;
-      if (!target || !target.closest?.(".mobile-dock")) {
+      // Each popup is portaled to the body. Dismissing it on mousedown
+      // would remove a tapped result before its click could navigate.
+      if (!target?.closest?.(".mobile-dock") && !popupRef.current?.contains(target)) {
         setOpen(false);
         setPopup(null);
       }
@@ -229,7 +232,7 @@ export function MobileDock() {
         ? createPortal(
             // The palette is the same layer SidebarSearch draws: a body sibling over the page, so
             // the phone's search behaves exactly like the desk's.
-            <div className="mobile-dock-popup">
+            <div ref={popupRef} className="mobile-dock-popup">
               <div className="search-backdrop" onMouseDown={() => setPopup(null)} />
               <div className="search-popup" role="dialog" aria-label="Search notes">
                 <SearchPanel autoFocus onNavigate={() => setPopup(null)} />
@@ -240,7 +243,7 @@ export function MobileDock() {
         : null}
       {popup === "history" && typeof document !== "undefined"
         ? createPortal(
-            <div className="menu-panel note-menu-panel history-panel" style={railAnchor(fabRef.current)}>
+            <div ref={popupRef} className="menu-panel note-menu-panel history-panel" style={railAnchor(fabRef.current)}>
               <h2 className="rail-panel-title">History</h2>
               <div className="history-scroll" role="menu" aria-label="Recently opened notes">
                 {history.length === 0 ? (
@@ -270,7 +273,7 @@ export function MobileDock() {
         : null}
       {popup === "settings" && typeof document !== "undefined"
         ? createPortal(
-            <div className="menu-panel note-menu-panel mobile-settings" style={railAnchor(fabRef.current)}>
+            <div ref={popupRef} className="menu-panel note-menu-panel mobile-settings" style={railAnchor(fabRef.current)}>
               <h2 className="rail-panel-title">Settings</h2>
               <div className="theme-switch" role="group" aria-label="Theme">
                 {themeModes.map((mode) => (

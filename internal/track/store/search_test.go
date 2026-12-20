@@ -147,14 +147,16 @@ func TestBodyQueryUsesFTS(t *testing.T) {
 		"golang":     true,  // one long term
 		"foo bar":    true,  // two long terms
 		"テスト":        true,  // three CJK characters form a trigram
-		"世界":         false, // two CJK characters cannot: fall back to scan
+		"世界":         true,  // a CJK bigram
 		"a":          false, // one short term
-		"foo ab":     false, // any short term forces the fallback
+		"foo ab":     true,  // mixed lengths use bigrams for all terms
 		"":           false, // no terms
 		"AND":        false, // the join keyword is dropped, leaving no terms
-		"foo AND ba": false, // dropped AND leaves a short term
-		"foo OR bar": true,  // OR groups of long terms still index
-		"foo OR ab":  false, // a short term in any OR group forces the fallback
+		"foo AND ba": true,
+		"foo OR bar": true, // OR groups of long terms still index
+		"foo OR ab":  true,
+		"foo OR 𠮷":   false, // one codepoint in any group triggers a scan
+		"𠮷本":         true,
 		"OR":         false, // the separator alone leaves no terms
 	}
 	for query, want := range cases {
@@ -232,6 +234,106 @@ func TestSearchBodyFTS(t *testing.T) {
 	}
 }
 
+func TestSearchBodyBigrams(t *testing.T) {
+	s := newTestStore(t)
+	for _, n := range []*note.Note{
+		{ID: 1, Body: `日本語の設定と生成AI、𠮷本。ExAmPlE: "x" C++`},
+		{ID: 2, Body: "日本 本語 設定 ex xa am mp pl le"},
+		{ID: 3, Body: "検索の記録 Éẞ 😺! ＡＩ"},
+		{ID: 4, Body: "設定のみ"},
+	} {
+		if err := s.UpsertNote(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string][]int64{
+		"設定":               {1, 2, 4},
+		"ai":               {1},
+		"AI AND 日本語":       {1},
+		"設定 日本語":           {1}, // the two pairs in note 2 are not adjacent
+		"設定 example":       {1},
+		"日本語 OR 検索":        {1, 3},
+		"設定 example OR 検索": {1, 3},
+		"𠮷本":               {1},
+		`"x`:               {1},
+		"++":               {1},
+		"😺!":               {3},
+		"éß":               {3},
+		"ＡＩ":               {3},
+		"++ OR unknown":    {1},
+		"本本":               nil, // whitespace must not disappear between tokens
+	} {
+		hits, err := s.SearchBodyFTS(query, 10)
+		if err != nil {
+			t.Fatalf("%q: %v", query, err)
+		}
+		var got []int64
+		for _, hit := range hits {
+			got = append(got, hit.NoteID)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: got %v, want %v", query, got, want)
+		}
+	}
+}
+
+func TestRepeatedBigramIndexing(t *testing.T) {
+	s := newTestStore(t)
+	// Exercise replacement across FTS segment merges and the empty-body case.
+	for i := range 24 {
+		n := &note.Note{ID: 42, Body: fmt.Sprintf("version %02d", i)}
+		if err := s.UpsertNote(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var body string
+	var contentless bool
+	err := s.db.QueryRow(`SELECT t.body, b.pairs IS NULL
+		FROM notes_fts t JOIN notes_bigrams b ON b.rowid = t.rowid
+		WHERE t.rowid = 42`).Scan(&body, &contentless)
+	if err != nil || body != "version 23" || !contentless {
+		t.Fatalf("expected one cached body, got %q contentless=%v err=%v", body, contentless, err)
+	}
+	if hits, err := s.SearchBodyFTS("23", 1); err != nil || len(hits) != 1 {
+		t.Fatalf("missing final replacement: %+v %v", hits, err)
+	}
+	if err := s.UpsertNote(&note.Note{ID: 42}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"00", "09", "23", "version"} {
+		if hits, err := s.SearchBodyFTS(q, 1); err != nil || len(hits) != 0 {
+			t.Fatalf("stale match for %q: %+v %v", q, hits, err)
+		}
+	}
+}
+
+func TestSearchBodyBigramRanking(t *testing.T) {
+	s := newTestStore(t)
+	for _, n := range []*note.Note{
+		{ID: 1, Mtime: 1, Body: "検索検索検索"},
+		{ID: 2, Mtime: 2, Body: "検索検索検索"},
+		{ID: 3, Mtime: 2, Body: "検索検索検索"},
+		{ID: 4, Mtime: 3, Body: "検索 is mentioned only once here."},
+		{ID: 5, Mtime: 4, Body: "検索検索検索", Meta: note.Metadata{Flags: []string{"DEPRECATED"}}},
+	} {
+		if err := s.UpsertNote(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hits, err := s.SearchBodyFTS("検索", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	for _, hit := range hits {
+		got = append(got, hit.NoteID)
+	}
+	if !slices.Equal(got, []int64{3, 2, 1, 4, 5}) || hits[0].Rank >= hits[3].Rank {
+		t.Fatalf("expected relevance, mtime and ID ordering with flag penalty: %+v", hits)
+	}
+}
+
 func TestSearchBodyFTSRanksByRelevance(t *testing.T) {
 	s := newTestStore(t)
 	// Note 100 mentions the term repeatedly in a short body; note 200 mentions it once amid filler.
@@ -265,25 +367,32 @@ func TestSearchBodyFTSReflectsUpdatesAndDeletes(t *testing.T) {
 		}
 		return len(results)
 	}
-	if find("originalword") != 1 {
+	if find("originalword") != 1 || find("gi") != 1 {
 		t.Fatal("expected the original body to be indexed")
 	}
 	// Re-upserting replaces the FTS body, not appends to it.
 	if err := s.UpsertNote(&note.Note{ID: 100, Mtime: 101, Body: "replacedword content", Meta: note.Metadata{Title: "N"}}); err != nil {
 		t.Fatal(err)
 	}
-	if find("originalword") != 0 {
+	if find("originalword") != 0 || find("gi") != 0 {
 		t.Error("stale term should be gone after re-upsert")
 	}
-	if find("replacedword") != 1 {
+	if find("replacedword") != 1 || find("pl") != 1 {
 		t.Error("new term should be searchable after re-upsert")
 	}
 	// Deleting the note drops its FTS row too.
 	if err := s.DeleteNote(100); err != nil {
 		t.Fatal(err)
 	}
-	if find("replacedword") != 0 {
+	if find("replacedword") != 0 || find("pl") != 0 {
 		t.Error("deleted note should not surface in body search")
+	}
+	// Reusing the id detects orphaned postings that a JOIN with notes would hide.
+	if err := s.UpsertNote(&note.Note{ID: 100, Body: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if find("pl") != 0 {
+		t.Error("stale pair matched after id reuse")
 	}
 }
 

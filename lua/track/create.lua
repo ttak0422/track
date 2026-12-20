@@ -84,12 +84,74 @@ end
 
 -- from_visual creates a note titled with the last visual selection.
 function M.from_visual()
-   local s = vim.fn.getpos("'<")
-   local e = vim.fn.getpos("'>")
-   local last = vim.api.nvim_buf_get_lines(0, e[2] - 1, e[2], false)[1] or ""
-   local end_col = math.min(e[3], #last)
-   local lines = vim.api.nvim_buf_get_text(0, s[2] - 1, s[3] - 1, e[2] - 1, end_col, {})
+   local lines = vim.fn.getregion(vim.fn.getpos("'<"), vim.fn.getpos("'>"), { type = vim.fn.visualmode() })
    M.create(table.concat(lines, " "))
+end
+
+local function selection(opts)
+   if opts.range == 0 or opts.line1 < 1 then return nil, "select text or supply a line range" end
+   local first, last = opts.line1, opts.line2
+   local start_col, end_col = 0, -1
+   local a, b = vim.fn.getpos("'<"), vim.fn.getpos("'>")
+   if a[2] == first and b[2] == last then
+      local mode = vim.fn.visualmode()
+      if mode == "\022" then return nil, "use a characterwise or linewise selection" end
+      if mode == "v" then
+         -- getregionpos handles multibyte characters and 'selection' = exclusive.
+         local rows = vim.fn.getregionpos(a, b, { type = mode, eol = true })
+         if #rows == 0 then return nil, "empty selection" end
+         local left, right = rows[1][1], rows[#rows][2]
+         if left[4] ~= 0 or right[4] ~= 0 then return nil, "select complete characters" end
+         first, last = left[2], right[2]
+         start_col = left[3] - 1
+         end_col = math.min(right[3], #vim.api.nvim_buf_get_lines(0, last - 1, last, true)[1])
+      end
+   end
+   local lines = vim.api.nvim_buf_get_text(0, first - 1, start_col, last - 1, end_col, {})
+   local body = table.concat(lines, "\n") .. "\n"
+   if vim.trim(body) == "" then return nil, "empty selection" end
+   return { first = first - 1, left = start_col, last = last - 1, right = end_col, body = body }
+end
+
+local function verified(path, body)
+   local fd = vim.uv.fs_open(path, "r", 0)
+   if not fd then return false end
+   local saved = vim.uv.fs_read(fd, #body + 1, 0)
+   vim.uv.fs_close(fd)
+   return saved == body
+end
+
+-- Create first, then make a single undoable edit. Never save the source on
+-- the user's behalf. A failure after creation leaves two copies of the text.
+function M.extract(opts)
+   local edit = require("track.note_edit")
+   local source, err = edit.capture()
+   if not source then return vim.notify("track: " .. err, vim.log.levels.ERROR) end
+   local range, problem = selection(opts)
+   if not range then return vim.notify("track: " .. problem, vim.log.levels.WARN) end
+   local copy = opts.fargs[1] == "--copy"
+   local function create(input)
+      local title = vim.trim(input or "")
+      if title == "" then return end
+      local ok, reason = edit.check(source)
+      if not ok then return vim.notify("track: " .. reason, vim.log.levels.WARN) end
+      local data, failure = client.run_json({ "new", "--title", title }, range.body, { TRACK_VAULT = source.vault })
+      if not data then return vim.notify("track: " .. tostring(failure), vim.log.levels.ERROR) end
+      if copy then return vim.notify("track: copied selection to " .. title) end
+      local function keep(message)
+         vim.notify("track: created " .. data.path .. ", source unchanged: " .. message, vim.log.levels.WARN)
+      end
+      if not verified(data.path, range.body) then return keep("could not verify text") end
+      local info, link_err = require("track.editor_view").info(data.path, false, source.path)
+      if not info or type(info.wikilink) ~= "string" or info.wikilink == "" then
+         return keep(link_err or "no wikilink returned")
+      end
+      ok, reason = edit.check(source)
+      if not ok then return keep(reason) end
+      vim.api.nvim_buf_set_text(source.buf, range.first, range.left, range.last, range.right, { info.wikilink })
+   end
+   local title = table.concat(opts.fargs, " ", copy and 2 or 1)
+   if title == "" then vim.ui.input({ prompt = "Extract to new page: " }, create) else create(title) end
 end
 
 return M

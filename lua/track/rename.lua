@@ -49,6 +49,8 @@ local function prompt(client, buf, target, previous)
          end
          local renamed = versions[result.targetUri]
          if still_open(renamed, result.targetUri) then
+            local ok, problem = require("track.editor_view").refresh(renamed.buf)
+            if not ok then vim.notify(problem, vim.log.levels.ERROR) end
             require("track.title").attach(renamed.buf)
          end
          if #skipped > 0 then

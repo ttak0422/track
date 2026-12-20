@@ -97,8 +97,16 @@ func TestEditorViewRenameEditsOpenAliasWithoutDiskWrite(t *testing.T) {
 	if string(raw) != "see [[Go]] here" {
 		t.Fatalf("open canonical file overwritten %q", raw)
 	}
-	if path := srv.notePath("note", 100); uriFromPath(path) != a {
-		t.Fatal("title rename changed pinned alias")
+	newPath := srv.notePath("note", 100)
+	if filepath.Base(newPath) != "Renamed--100.md" || len(srv.afterResponse) != 1 || srv.afterResponse[0].Method != "track/editorPathChanged" {
+		t.Fatalf("rename did not publish new alias %s %+v", newPath, srv.afterResponse)
+	}
+	oldPath, _ := pathFromURI(a)
+	if _, err := os.Lstat(oldPath); !os.IsNotExist(err) {
+		t.Fatal("retired alias was not removed")
+	}
+	if _, err := editorview.Resolve(srv.cfg, newPath); err != nil {
+		t.Fatal(err)
 	}
 }
 func TestEditorViewFindsNewUnsavedBacklink(t *testing.T) {
@@ -265,5 +273,27 @@ func TestEditorViewPreservesRawClientURIEscapes(t *testing.T) {
 	loc, err := srv.definition(b, position{Line: 0, Character: 3})
 	if err != nil || loc == nil || string(loc.URI) != lower {
 		t.Fatalf("client URI lost: got %+v err %v want %s", loc, err, lower)
+	}
+}
+
+func TestMarkdownLinksFromOpenAlias(t *testing.T) {
+	s, _, _, a, b := aliasFixture(t)
+	s.docs[a] = "text\n## Part"
+	s.docs[b] = "updated\n本文 [link](100.md#Part)\n[missing](../assets/100.md)"
+	pos := position{Line: 1, Character: 9}
+	if got, err := s.definition(b, pos); err != nil || got == nil || string(got.URI) != a || got.Range.Start.Line != 1 {
+		t.Fatalf("definition %+v %v", got, err)
+	}
+	if refs, err := s.references(b, pos); err != nil || len(refs) != 1 || string(refs[0].URI) != b || refs[0].Range.Start.Line != 1 {
+		t.Fatalf("references %+v %v", refs, err)
+	}
+	if links, err := s.documentLinks(b); err != nil || len(links) != 1 || string(*links[0].Target) != a {
+		t.Fatalf("links %+v %v", links, err)
+	}
+	if out, err := s.outgoingLinks(b); err != nil || len(out) != 1 || out[0].URI != a {
+		t.Fatalf("outgoing %+v %v", out, err)
+	}
+	if id, _, ok, err := s.renameTarget(b, pos); err != nil || !ok || id != 100 {
+		t.Fatalf("rename %d %v", id, err)
 	}
 }

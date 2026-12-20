@@ -103,6 +103,10 @@ jobs:
         timeout-minutes: 2
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -l scripts/e2e/nvim_editor_view_guard.lua
 
+      - name: Neovim note commands E2E
+        timeout-minutes: 2
+        run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_note_commands.lua
+
       - name: Neovim goda title and rename E2E
         timeout-minutes: 3
         run: nix run .#test-nvim -- --headless -u NONE -i NONE -n -l scripts/e2e/nvim_goda_rename.lua
@@ -146,6 +150,13 @@ jobs:
           export TRACK_VAULT="$(mktemp -d)"
           export TRACK_CACHE_DIR="$(mktemp -d)"
           nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_telescope_templates.lua'
+
+      - name: Neovim search debounce and refresh
+        run: |
+          export TRACK_VAULT="$(mktemp -d)"
+          export TRACK_CACHE_DIR="$(mktemp -d)"
+          nix run .#test-nvim -- --headless -u NONE -i NONE -n -l tests/search_finder.lua
+          nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_telescope_async.lua'
 
       - name: Neovim search order E2E
         run: |

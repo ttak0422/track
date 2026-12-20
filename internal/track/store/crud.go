@@ -44,12 +44,13 @@ func (s *Store) UpsertNote(n *note.Note) error {
 			kind = "note"
 		}
 		if _, err := tx.Exec(
-			`INSERT INTO notes (id, kind, title, created, mtime, meta_mtime, icon, flags)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO notes (id, kind, title, created, mtime, meta_mtime, body_version, meta_version, icon, flags)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
-		   kind=excluded.kind, title=excluded.title, created=excluded.created, mtime=excluded.mtime, meta_mtime=excluded.meta_mtime, icon=excluded.icon,
+		   kind=excluded.kind, title=excluded.title, created=excluded.created, mtime=excluded.mtime, meta_mtime=excluded.meta_mtime,
+		   body_version=excluded.body_version, meta_version=excluded.meta_version, icon=excluded.icon,
 		   flags=excluded.flags`,
-			n.ID, kind, n.Meta.Title, n.Meta.Created, n.Mtime, n.MetaMtime, n.Meta.Icon,
+			n.ID, kind, n.Meta.Title, n.Meta.Created, n.Mtime, n.MetaMtime, n.Versions.Body, n.Versions.Metadata, n.Meta.Icon,
 			// The index carries the normalized flags as one char(31)-joined column, the same separator
 			// searchColumns splits on, so search can demote DEPRECATED notes and listings can badge them.
 			strings.Join(n.Meta.Flags, "\x1f"),
@@ -57,12 +58,14 @@ func (s *Store) UpsertNote(n *note.Note) error {
 			return err
 		}
 
-		// Keep the FTS body index in step with the note row so --scope body search stays consistent
-		// with the vault after every reindex. Delete-then-insert covers both new and updated notes.
+		// Publish both search indexes and the source text in this same transaction.
 		if _, err := tx.Exec(`DELETE FROM notes_fts WHERE rowid = ?`, n.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO notes_fts (rowid, body) VALUES (?, ?)`, n.ID, n.Body); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO notes_bigrams (rowid, pairs) VALUES (?, ?)`, n.ID, bigramTokens(n.Body)); err != nil {
 			return err
 		}
 
@@ -130,11 +133,13 @@ func (s *Store) NoteProps(id int64) ([]note.Prop, error) {
 	return out, rows.Err()
 }
 
-// DeleteNote removes a note; tags and links cascade. The FTS body row is not a foreign-key child of
-// notes (virtual tables can't cascade), so it is deleted explicitly.
+// DeleteNote explicitly removes both FTS rows. Virtual tables cannot cascade.
 func (s *Store) DeleteNote(id int64) error {
 	return s.atomic(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`DELETE FROM notes_fts WHERE rowid=?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM notes_bigrams WHERE rowid=?`, id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`DELETE FROM notes WHERE id=?`, id)
@@ -296,6 +301,11 @@ func (s *Store) ResolveLink(key, format string) (NoteRef, bool, error) {
 	if id == 0 {
 		return NoteRef{}, false, nil
 	}
+	return s.NoteByID(id)
+}
+
+// NoteByID looks up an identity independently of the wiki target namespace.
+func (s *Store) NoteByID(id int64) (NoteRef, bool, error) {
 	var ref NoteRef
 	err := s.runner().QueryRow(`SELECT id, kind, title FROM notes WHERE id = ? AND kind IN ('note', 'journal')`, id).Scan(&ref.NoteID, &ref.FileKind, &ref.Title)
 	if isNoRows(err) {
@@ -371,7 +381,26 @@ func (s *Store) AllNotes() ([]NoteRef, error) {
 	return scanNoteRefs(rows)
 }
 
-// NoteMtimes maps note id to stored mtime, used by the indexer to detect changed and deleted files.
+// NoteVersions reads the body and metadata versions from the same snapshot.
+func (s *Store) NoteVersions() (map[int64]note.FileVersions, error) {
+	rows, err := s.runner().Query(`SELECT id, body_version, meta_version FROM notes`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	versions := map[int64]note.FileVersions{}
+	for rows.Next() {
+		var id int64
+		var v note.FileVersions
+		if err := rows.Scan(&id, &v.Body, &v.Metadata); err != nil {
+			return nil, err
+		}
+		versions[id] = v
+	}
+	return versions, rows.Err()
+}
+
+// NoteMtimes maps note ids to body timestamps in Unix seconds.
 func (s *Store) NoteMtimes() (map[int64]int64, error) {
 	return s.mtimeColumn("mtime")
 }

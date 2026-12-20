@@ -1,11 +1,20 @@
 # Link Specification
 
-Links are explicit references from note text to other notes, written with `[[...]]`.
+Links are explicit references written as wiki links or relative Markdown note paths.
 Earlier versions linked implicitly by matching every registered title anywhere in the text; that is superseded by this spec (see ADR 0008).
 
-## Syntax
+## Relative note paths
 
-A link is `[[text]]` on a single line.
+A single-line inline destination such as `[label](../record/501.md#Results)`
+resolves relative to the canonical source directory. The decoded target must
+match a tracked path in the same vault. Images, external URLs, absolute paths,
+code and non-note files do not add edges. Multiple links to a single target
+produce one indexed edge. LSP references still return individual occurrences.
+See [LSP navigation](lsp-navigation.md) for the file move protocol.
+
+## Wiki syntax
+
+A wiki link is `[[text]]` on a single line.
 The inner `text` is the resolution key; surrounding ASCII whitespace is trimmed, so `[[ リンク ]]` is equivalent to `[[リンク]]`.
 
 - The inner text may not contain `[` or `]`, so `[[a]b]]` is not a link.

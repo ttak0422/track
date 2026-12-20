@@ -133,6 +133,14 @@ function M.setup()
       end
    end, { nargs = "*", range = true, desc = "Open or create a track note by title (selection, args, or prompt); existing titles are reused" })
 
+   register("extract", function(opts)
+      require("track.create").extract(opts)
+   end, { nargs = "*", range = true, desc = "Create a page from the selection and replace it with a link (--copy keeps the selection)" })
+
+   register("paste_image", function()
+      require("track.image").paste()
+   end, { desc = "Import a clipboard image into this vault and insert a Markdown image" })
+
    register("rename", function()
       require("track.rename").at_cursor()
    end, { desc = "Rename this note or the local note linked under the cursor" })
@@ -245,6 +253,10 @@ function M.setup()
    register("journal", function(opts)
       require("track.journal").open(tonumber(opts.args) or 0)
    end, { nargs = "?", desc = "Open the journal note at a day offset (default 0)" })
+
+   register("journals", function(opts)
+      require("track.journal").pick(opts.fargs)
+   end, { nargs = "*", desc = "Pick an existing daily journal, optionally within an inclusive date range" })
 
    -- No command creates a vault root implicitly any more, so the editor needs a way to say "yes, here".
    -- It reports the path it initialized: if the configured vault_dir holds a typo, seeing the wrong

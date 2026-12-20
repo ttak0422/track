@@ -35,9 +35,14 @@ local function reserve_rows(buf)
    end
 end
 
-local function search(buf, note, query)
+function M.search_tag(buf, query)
    local vault = util.vault_of(buf)
    if not vault then return end
+   local path = api.nvim_buf_get_name(buf)
+   local function active()
+      return api.nvim_get_current_buf() == buf and api.nvim_buf_get_name(buf) == path
+         and not vim.b[buf].track_editor_conflict
+   end
    -- Telescope uses the editor's launch vault. Keep a foreign note's search local
    -- to this subprocess, without changing the vault for subsequent commands.
    if uv.fs_realpath(vault) == uv.fs_realpath(vim.env.TRACK_VAULT or "")
@@ -45,14 +50,14 @@ local function search(buf, note, query)
       return require("track.telescope").search_title({ query = query })
    end
    client.run_json_async({ "search", "--scope", "title", "--query", query }, function(data, err)
-      if not current(buf, note) or api.nvim_get_current_buf() ~= buf then return end
+      if not active() then return end
       if not data then return vim.notify(err, vim.log.levels.ERROR) end
       vim.ui.select(data.results, {
          prompt = query, format_item = function(hit)
             return (hit.title or hit.path) .. (hit.vault and " [" .. hit.vault .. "]" or "")
          end,
       }, function(hit)
-         if hit and current(buf, note) and api.nvim_get_current_buf() == buf then
+         if hit and active() then
             require("track.editor_view").open(hit.path)
          end
       end)
@@ -91,7 +96,7 @@ local function badges(buf, note, gui)
          break
       end
       local label = "#" .. tag:gsub("%c", " ")
-      add(label, label:find("%s") and edit or function() search(buf, note, label) end)
+      add(label, label:find("%s") and edit or function() M.search_tag(buf, label) end)
    end
    return line
 end
@@ -159,8 +164,10 @@ function M.attach(buf, saved)
       if not current(buf, note) or not meta or not meta.title then return end
       if meta.title == "" then return detach(buf) end
       note.title = meta.title
+      note.id = meta.id
       note.kind = kinds[vim.fn.fnamemodify(meta.path or path, ":h:t")]
       note.tags = type(meta.tags) == "table" and meta.tags or {}
+      note.properties = type(meta.props) == "table" and vim.tbl_count(meta.props) or 0
       M.render(buf)
       backlinks(buf)
    end
@@ -177,6 +184,16 @@ function M.attach(buf, saved)
          note.cancel = client.run_json_async(args, apply)
       end)
    end
+end
+
+-- Return values only. Statusline consumers cannot mutate the header cache.
+function M.metadata(buf)
+   local note = notes[buf]
+   if not note or not note.title or not current(buf, note) then return end
+   return {
+      id = note.id, title = note.title, kind = note.kind and note.kind:lower(),
+      tags = #note.tags, properties = note.properties, backlinks = note.count,
+   }
 end
 
 function M.copy_title()

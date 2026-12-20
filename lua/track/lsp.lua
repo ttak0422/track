@@ -113,21 +113,7 @@ function M.bin()
    return find_binary()
 end
 
--- fenced_rows returns a set (0-based row -> true) of lines that are fence delimiters or inside a fenced code block, plus the buffer lines.
-local function fenced_rows(buf)
-   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-   local rows = {}
-   local in_fence = false
-   for i, line in ipairs(lines) do
-      if vim.trim(line):sub(1, 3) == "```" then
-         in_fence = not in_fence
-         rows[i - 1] = true
-      elseif in_fence then
-         rows[i - 1] = true
-      end
-   end
-   return rows, lines
-end
+local fenced_rows = require("track.prose").fenced_rows
 
 -- highlight_links underlines every [[...]] and, when conceal is on, hides the brackets (and the
 -- "target|" of a display alias) so only the link text shows. The server reports document-link ranges
@@ -489,6 +475,7 @@ local function ensure_client(buf)
    end
    local ok, id = pcall(vim.lsp.start, {
       name = "track-lsp",
+      handlers = { ["track/editorPathChanged"] = require("track.editor_view").path_changed },
       cmd = { find_binary() },
       root_dir = vault,
       cmd_env = {
@@ -536,7 +523,7 @@ local function attach(buf)
          return ""
       end
       return "<CR>"
-   end, { expr = true, buffer = buf, desc = "track: follow link under cursor" })
+   end, { expr = true, buffer = buf, desc = "track: follow link, search tag or navigate headings" })
    vim.keymap.set("n", "K", function()
       if track_client(buf, "textDocument/hover") then
          vim.lsp.buf.hover()
