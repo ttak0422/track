@@ -79,7 +79,7 @@ M.defaults = {
    -- Vault directory; link highlighting only attaches to files here.
    vault_dir = default_vault(),
    web_addr = "127.0.0.1:8765",
-   -- Let Nagi manage Markdown and use its optional display APIs when present.
+   -- Let Nagi manage Markdown and draw native annotations.
    nagi = true,
    -- Note file extensions (without dot).
    extensions = { "md" },
@@ -131,9 +131,11 @@ M.defaults = {
 M.options = vim.deepcopy(M.defaults)
 
 function M.nagi()
-   if M.options.nagi and vim.g.nagi and type(_G.nagi) == "table" then
-      return _G.nagi
-   end
+   if not M.options.nagi or not vim.g.nagi then return end
+   -- tag_chunk and end-of-line placement shipped together. Use one display
+   -- mode for the whole note, including its window and Markdown settings.
+   local gui = _G.nagi
+   if type(gui) == "table" and type(gui.tag_chunk) == "function" then return gui end
 end
 
 function M.setup(opts)

@@ -1,4 +1,4 @@
--- A single Nagi tag at the end of each line where an open discussion starts.
+-- Show a count at the end of each line where an open discussion starts.
 -- Comments and revision checks remain owned by the CLI.
 local api = vim.api
 local client = require("track.client")
@@ -6,6 +6,7 @@ local config = require("track.config")
 local util = require("track.util")
 local M = {}
 local views = {}
+local ns = api.nvim_create_namespace("track_passage_counts")
 
 -- The saved byte range disambiguates repeated text only in the original
 -- version. After edits, require exactly one match with the saved context.
@@ -44,10 +45,9 @@ function M.update(buf, state)
 end
 
 function M.attach(buf, bytes, show)
-   local gui = config.nagi()
-   if not gui or type(gui.tag) ~= "function" or views[buf] then return end
+   if views[buf] then return end
    local function source()
-      if config.nagi() ~= gui or not api.nvim_buf_is_loaded(buf)
+      if not api.nvim_buf_is_loaded(buf)
          or vim.bo[buf].buftype ~= "" or vim.b[buf].track_editor_conflict then return end
       local root = util.vault_of(buf)
       local path = util.canonical_path(buf)
@@ -58,6 +58,7 @@ function M.attach(buf, bytes, show)
    local snapshot, cancel, tick, queued
    local remove = {}
    local function clear()
+      if api.nvim_buf_is_loaded(buf) then api.nvim_buf_clear_namespace(buf, ns, 0, -1) end
       for _, release in ipairs(remove) do release() end
       remove = {}
    end
@@ -66,23 +67,21 @@ function M.attach(buf, bytes, show)
       if not snapshot or source() ~= snapshot.path then return end
       tick = api.nvim_buf_get_changedtick(buf)
       local current, version = snapshot, tick
+      local gui = config.nagi()
       for line, threads in pairs(by_line(buf, bytes(buf), snapshot.threads)) do
          local row = line - 1
-         local text = api.nvim_buf_get_lines(buf, row, line, false)[1]
-         local ok, release = pcall(gui.tag, buf, row, #text, {
-            text = #threads == 1 and "1 thread" or (#threads .. " threads"),
-            radius = 9,
+         local label = #threads == 1 and "1 thread" or (#threads .. " threads")
+         local chunk = util.tag_chunk(gui, remove, {
+            buf = buf, text = label, radius = 9,
             on_click = function()
                if current == snapshot and source() == current.path and api.nvim_buf_get_changedtick(buf) == version then
                   show(buf, current.revision, threads, "line")
                end
             end,
+         }, "Comment")
+         api.nvim_buf_set_extmark(buf, ns, row, 0, {
+            virt_text = { chunk }, virt_text_pos = "eol", priority = util.comment_priority,
          })
-         if not ok then
-            clear()
-            return vim.notify_once("Track comment tags: " .. tostring(release), vim.log.levels.WARN)
-         end
-         remove[#remove + 1] = release
       end
    end
    local function update(state)
