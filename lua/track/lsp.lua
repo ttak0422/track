@@ -208,6 +208,7 @@ local task_tokens = {
 -- alone. The cursor line stays raw (same anti-conceal rule as links); highlights always apply.
 local function highlight_tasks(buf, cursor, fences, lines)
    local chars = config.options.task_chars
+   local native = config.nagi()
    if chars == "" then
       return
    end
@@ -220,7 +221,8 @@ local function highlight_tasks(buf, cursor, fences, lines)
          if char and (following == "" or following == " " or following == "\t") and chars:find(char, 1, true) then
             local revealed = cursor ~= nil and cursor.row == row
             local glyph = config.options.task_glyphs[char]
-            if conceal and not revealed and glyph then
+            local standard = char == " " or char == "x"
+            if conceal and not revealed and glyph and not (native and standard) then
                vim.api.nvim_buf_set_extmark(buf, ns, row, marker_start - 1, {
                   end_col = marker_end - 1,
                   conceal = glyph,
@@ -323,7 +325,7 @@ end
 
 -- apply_conceal_options enables concealment in every window currently showing buf.
 local function apply_conceal_options(buf)
-   if not config.options.conceal then
+   if config.nagi() or not config.options.conceal then
       return
    end
    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
@@ -360,7 +362,7 @@ local function render(buf)
    local cursor = current_cursor(buf)
    highlight_links(buf, resolved_cache[buf] or {}, cursor, fences, lines)
    highlight_tasks(buf, cursor, fences, lines)
-   highlight_callouts(buf, fences, lines)
+   if not config.nagi() then highlight_callouts(buf, fences, lines) end
 end
 
 -- refresh re-fetches document links, caches which [[...]] resolve, then renders.
@@ -744,7 +746,7 @@ function M.setup()
    vim.api.nvim_set_hl(0, "TrackCalloutCaution", { default = true, link = "DiagnosticError" })
    register_create_note_command()
    vim.lsp.commands["track.renameNote"] = require("track.rename").action
-   if config.options.conceal and config.options.reveal_code_fences then
+   if not config.nagi() and config.options.conceal and config.options.reveal_code_fences then
       reveal_code_fences()
    end
    local group = vim.api.nvim_create_augroup(config.options.augroup .. "_lsp", { clear = true })
