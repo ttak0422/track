@@ -92,7 +92,7 @@ local function tasks(view, data)
          end
       end
       table.insert(view.remove, gui.tag(buf, row, col, {
-         text = label, radius = 8, on_click = target and jump,
+         text = label, radius = 8, virt_text_pos = "eol", on_click = target and jump,
       }))
    end
    -- Only numbers enter the SVG. The text summary also works if all image
@@ -102,7 +102,7 @@ local function tasks(view, data)
          <rect x="6" y="8" width="100" height="8" rx="4" fill="#8796a8" opacity=".35"/>
          <rect x="6" y="8" width="%d" height="8" rx="4" fill="#27b099"/>
       </svg>]]):format(math.floor(100 * p.done / p.total))
-      local ok, remove = pcall(gui.svg, buf, row, col, { source = source, width = 9 })
+      local ok, remove = pcall(gui.svg, buf, row, col, { source = source, width = 9, virt_text_pos = "eol" })
       if ok then table.insert(view.remove, remove) end
    end
    local priority, due
@@ -112,7 +112,7 @@ local function tasks(view, data)
          if task.due and (not due or task.due < due.due) then due = task end
       end
    end
-   -- Inline extmarks at the same byte appear newest first. Keep the number
+   -- Extmarks at the same byte appear newest first. Keep the number
    -- beside the progress bar, even when a long line clips the last label.
    if due then tag("Due " .. due.due, due) end
    if priority then tag("#" .. priority.priority, priority) end

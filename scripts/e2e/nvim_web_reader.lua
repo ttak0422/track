@@ -10,9 +10,12 @@ local function run(args)
    assert(result, err)
    return result
 end
-local urls, messages = {}, {}
+local urls, messages, levels = {}, {}, {}
 vim.ui.open = function(url) table.insert(urls, url) end
-vim.notify = function(message) table.insert(messages, message) end
+vim.notify = function(message, level)
+   table.insert(messages, message)
+   levels[#messages] = level
+end
 local function request(path, method, base)
    return vim.system({ "curl", "--noproxy", "*", "--max-time", "3", "-sf", "-X", method or "GET", (base or urls[1]) .. path }):wait()
 end
@@ -24,6 +27,7 @@ local ok, err = pcall(function()
    require("track.commands").setup()
    vim.cmd("Track webSplit")
    assert(#messages == 1 and messages[1]:find(":Track web") and #urls == 0)
+   assert(levels[1] == vim.log.levels.ERROR)
 
    local opened, reloaded, reader = {}, 0, nil
    vim.g.nagi = true
@@ -43,6 +47,7 @@ local ok, err = pcall(function()
    config.options.nagi = false
    vim.cmd("Track webSplit")
    assert(#messages == 2 and #opened == 0)
+   assert(levels[2] == vim.log.levels.ERROR)
    config.options.nagi = true
 
    -- Request both views before the listener has announced its port.
