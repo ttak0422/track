@@ -2,10 +2,13 @@ package editorview
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ttak0422/track/internal/track/config"
@@ -39,6 +42,32 @@ func TestSafeTitle(t *testing.T) {
 		t.Fatalf("bad byte boundary %q", got)
 	}
 }
+func TestPublicationLock(t *testing.T) {
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		lock, err := acquirePublicationLock(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Simulate the LSP finishing a backlink lookup while the CLI opens a note.
+		time.AfterFunc(time.Millisecond, func() {
+			if err := os.Remove(lock); err != nil {
+				t.Error(err)
+			}
+		})
+		next, err := acquirePublicationLock(dir)
+		if err != nil || next != lock {
+			t.Fatalf("acquire after transient contention: %q, %v", next, err)
+		}
+		if _, err := acquirePublicationLock(dir); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("expected a persistent lock error, got %v", err)
+		}
+		if err := os.Remove(next); err != nil {
+			t.Fatalf("contending publisher removed our lock: %v", err)
+		}
+	})
+}
+
 func TestEnsurePinsAndResolves(t *testing.T) {
 	cfg := fixture(t)
 	e, err := Ensure(cfg, "note", 123, "日本語 100% # heading")

@@ -2,6 +2,105 @@
 
 This document is a tool-neutral guide for agents that use track through the CLI.
 
+## Installing skills
+
+The official plugin lives in [plugins/track](../../plugins/track/skills/). The CLI embeds
+the contents of its `skills/` directory at build time. Choose one owner for each installed
+name. [Track Lab](https://github.com/ttak0422/track-lab) provides optional Markdown
+authoring, research, writing and task workflows. Each repository builds its own package.
+
+### Without Nix
+
+A Track v1 binary is enough to export the official skills. From a source checkout, build it
+with `go build -o ./track ./cmd/track` and substitute `./track` below. Use a fresh destination.
+
+```sh
+track skills
+track skills --out ./track-skills
+```
+
+The first result has a sorted `skills` array. The second adds `out` and creates a directory
+of complete skill folders, with no wrapper, configuration changes or vault access. Existing
+destinations, including symlinks, are refused. The parent must exist. Discard an incomplete
+export if copying fails. Keep each folder intact when installing it.
+
+For a checkout-based installation, use the Codex or Claude Code marketplace at the root of
+each reviewed checkout, or link the individual directories from these paths into your agent's
+skills directory. For example, with sibling checkouts and a POSIX shell, start in Track.
+
+```sh
+skills="$HOME/.agents/skills"
+mkdir -p "$skills"
+for src in "$PWD"/plugins/track/skills/* "$PWD"/../track-lab/plugins/note/skills/* "$PWD"/../track-lab/plugins/task/skills/*; do
+  [ -f "$src/SKILL.md" ] || continue
+  dst="$skills/${src##*/}"
+  if [ -e "$dst" ] || [ -L "$dst" ]; then
+    printf 'Already present: %s\n' "$dst" >&2
+    continue
+  fi
+  ln -s "$src" "$dst"
+done
+```
+
+Use `"$PWD"/track-skills/*` for the exported copy. Leave out the Lab paths for core only.
+Use [Codex's personal directory](https://developers.openai.com/codex/skills/) shown above or
+[Claude Code's](https://code.claude.com/docs/en/skills) `$HOME/.claude/skills`. Pin checkouts
+to reviewed revisions and keep them in place while linked. To update, review changes to both
+the CLI and its skills together. Replace only links you own, including any retired names.
+A copied installation needs a fresh export or copy to pick up changes.
+
+### With Nix and Home Manager
+
+Use flake inputs named `track` and, optionally, `track-lab` pointing at revisions that provide
+the packages. For local development, set their URLs to `path:/absolute/path/to/track` and
+`path:/absolute/path/to/track-lab`. Pass `inputs` through `extraSpecialArgs` to the following
+Home Manager module. Remove the Lab entry for core only.
+
+```nix
+{ inputs, pkgs, ... }:
+let
+  system = pkgs.stdenv.hostPlatform.system;
+  core = inputs.track.packages.${system};
+  skills = pkgs.buildEnv {
+    name = "track-agent-skills";
+    paths = [
+      core.track-skills
+      inputs.track-lab.packages.${system}.track-lab-skills
+    ];
+    pathsToLink = [ "/share/agent-skills" ];
+  };
+in
+{
+  home.packages = [ core.track-cli ];
+  home.file.".agents/skills" = {
+    source = "${skills}/share/agent-skills";
+    recursive = true;
+  };
+}
+```
+
+The packages expose the same files under `share/agent-skills`. Home Manager links individual
+entries alongside unrelated skills. Review any existing names before switching. Keep the lock
+file with the configuration, run `nix flake update track track-lab` to update both inputs and
+apply the new Home Manager generation through your usual switch command. Review the locked
+Git revisions to use the same versions on a machine without Nix.
+
+## Choosing where to write
+
+Honor an explicit kind and reuse the intended document when it already exists. Decide by what
+the reader will look up, regardless of whether the author is a human or an agent.
+
+| Intent | Destination | Command in a v1 vault |
+| --- | --- | --- |
+| A note, plan, explanation or decision to revisit | Page | `track new --title X` |
+| A measurement, source snapshot or work log to preserve | Record | `track new --kind record --title X` |
+| A diary entry organized by day | Journal | `track journal` |
+
+For example, link a decision page to the record of a benchmark. Pages and records share the
+same title namespace. Select an existing target with `track resolve --term X` before writing.
+Use its returned path. Tags and properties do not move documents. For an imported asset,
+use `ref` for Markdown and `vault_ref` for the cover image.
+
 ## CLI Contract
 
 Normal command results are one compact JSON object on stdout, and failures print `{"error":"..."}` and exit 1. This covers every dispatched subcommand, including `dump`, whose placeholder result is JSON even though it is emitted directly by the router. The output exceptions are deliberate: `version` prints `track <version>`; `export` prints rendered Markdown to stdout unless `--out` is supplied, in which case it prints a JSON path result; and `gen peek` prints the selected Markdown snapshot to stdout. A `--help` request prints prose usage to stdout and exits 0, while a missing or unknown command prints usage to stderr; a real argument-parse failure still has the JSON error result. Agents should parse JSON on the paths that promise it instead of scraping human text.
@@ -39,7 +138,7 @@ Do not infer a note title from the body. Do not edit a body H1 to rename a note.
 Use titles for user-facing workflows and ids/paths for exact targets:
 
 - `track new --title X`: strict create; fails if `X` already exists.
-- `track open --title X`: create-or-open; safe to repeat.
+- `track open --title X --body ""` opens an existing page or record, or creates a page. Inspect `created`. Supplying nonempty body or tags for an existing document is an error.
 - `track append (--id N | --title X | --path P)`: add body text and/or tags to an existing note.
 - `track update (--id N | --title X | --path P)`: replace body text and/or update tags on an existing note. Use `--clear-tags` before `--tag` when the existing tag set should be replaced.
 - `track task cycle (--id N | --title X | --path P) --line N [--expect NAME]`: advance the task checkbox on one line to the next state in the state-set order, wrapping at the end — the single-key loop frontends bind. Same write path as `task set`. It asserts the state it read before advancing, so a concurrent edit fails the command instead of advancing from a state it never saw; `--expect` overrides that assertion.
@@ -99,14 +198,14 @@ literal term. `#tag` filters by tag and combines with the text (AND):
 track search --query "distributed systems"     # titles containing both words
 track search --query "graph OR chart"          # either word
 track search --query "#zettel graph"           # tagged #zettel and titled …graph…
-track search --query "note/1785024006000.md"   # the note that file holds
+track search --query "page/1785024006000.md"   # the note that file holds
 ```
 
 A query that names a note's **file** finds that note. `--scope all` composes three groups in order —
 title hits, then body hits, then the named file — and each hit says which one found it in `"match"`
 (`title`, `body`, `path`); a note appears in only one group. The file-name rule is exact: a whole
 note id, with or without a directory and a `.md` suffix, so `1785024006000`, `1785024006000.md` and
-`note/1785024006000.md` are one lookup, while a query that merely contains digits stays an ordinary
+`page/1785024006000.md` are one lookup, while a query that merely contains digits stays an ordinary
 text search. `--scope path` asks for that lookup alone. It exists because an agent that has been
 reading the vault refers to notes the way the filesystem does.
 
@@ -175,8 +274,8 @@ working tree.
   only for generations that carried one.
 - `track gen status`: the file-level detail behind `dirty` — which snapshot files the working vault
   added, changed, or deleted relative to the cursor generation, git-status style:
-  `{"cursor":1,"dirty":true,"added":["note/..."],"changed":["note/..."],"deleted":[]}`. Paths are
-  vault-relative (a body edit shows `note/<id>.md`, a metadata-only change its `.track/notes/<id>.yaml`
+  `{"cursor":1,"dirty":true,"added":["page/..."],"changed":["page/..."],"deleted":[]}`. Paths are
+  vault-relative (a page edit shows `page/<id>.md`, a metadata-only change its `.track/notes/<id>.yaml`
   sidecar). This is the machine-readable basis for a dream report, so the changed set no longer
   depends on the agent's self-report.
 - `track gen peek [--gen N] (--id N | --title X | --path P)`: print a note's Markdown as of a

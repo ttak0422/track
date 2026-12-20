@@ -36,6 +36,8 @@
             # Builtin templates are embedded (builtin/*.template.md via go:embed), so the non-.go assets
             # must be part of the build source too.
             ./builtin
+            # The CLI embeds the very same skills that Home Manager can install.
+            ./plugins/track/skills
             # The calendar's stable IANA identifier allowlist is embedded alongside its Go code.
             ./internal/track/calendarevent/zones.txt
             ./internal/track/search/testdata/body.json
@@ -179,6 +181,11 @@
         in
         {
           checks = {
+            skills = pkgs.runCommand "track-skills-check" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+              python3 ${./scripts/check-skills.py} ${track-cli}/bin/track --root ${inputs.self} \
+                --package ${self'.packages.track-skills}/share/agent-skills
+              touch "$out"
+            '';
             pre-commit-check = inputs.git-hooks.lib.${system}.run {
               src = ./.;
               hooks = {
@@ -196,6 +203,10 @@
 
           packages = {
             default = track;
+            track-skills = pkgs.runCommand "track-skills" { } ''
+              mkdir -p "$out/share"
+              cp -R ${./plugins/track/skills} "$out/share/agent-skills"
+            '';
             inherit
               track
               track-cli

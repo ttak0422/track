@@ -1,0 +1,23 @@
+{
+  "name": "track",
+  "version": "1.0.1",
+  "description": "Use Track v1 to create and find notes, manage a vault, review passages, cite saved sources and migrate from v0.",
+  "author": {
+    "name": "ttak0422"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Track",
+    "shortDescription": "Work with local Track pages, records and journals.",
+    "developerName": "ttak0422",
+    "category": "Productivity",
+    "capabilities": [
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Use $track-create-note to save a decision page linked to the observations behind it.",
+      "Use $track-search-notes to find notes about the current project.",
+      "Use $track-comment to review comments on this page."
+    ]
+  }
+}

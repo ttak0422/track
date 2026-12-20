@@ -64,6 +64,9 @@ default vault — a read comes back empty, and a **write lands in another vault 
 
 ## Agent skills
 
+Write the official skills in `plugins/track/skills/`, their references and agent metadata
+in English. Follow the user's preferred language when writing vault content.
+
 ### Issue tracker
 
 Issues are tracked in this repo's GitHub Issues via the `gh` CLI; external PRs are not a triage surface. See `docs/agents/issue-tracker.md`.
