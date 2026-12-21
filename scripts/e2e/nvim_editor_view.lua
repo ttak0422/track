@@ -131,9 +131,8 @@ local function test()
    check(vim.api.nvim_buf_get_name(target_buf) == renamed.editor_path, "live buffer did not follow rename")
    check(editor.open(renamed.editor_path) == target_buf, "renamed alias duplicated buffer")
    check(editor.validate(target_buf), "current alias failed validation")
-   require("track.title").attach(target_buf)
-   local marks = vim.api.nvim_buf_get_extmarks(target_buf, vim.api.nvim_create_namespace("track_title"), 0, -1, { details = true })
-   check(#marks > 0 and vim.inspect(marks):find("Readable renamed", 1, true), "metadata title did not refresh via alias")
+   local metadata = check(require("track.title").metadata(target_buf), "missing metadata after rename")
+   check(metadata.title == "Readable renamed 75% 日本語", "metadata title did not refresh via alias")
 
    -- Reuse a live alias for previews. All openings revalidate the canonical value.
    require("track.telescope").search_title({ query = "Readable renamed" })

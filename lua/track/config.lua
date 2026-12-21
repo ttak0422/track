@@ -106,9 +106,7 @@ M.defaults = {
    -- caps how many show before an "… (+N lines)" tail (0 = no cap); :TrackIncludeToggle expands.
    include_max_lines = 15,
    include_prefix = "│ ",
-    include_hl = "TrackInclude",
-    -- Highlight group for the note title rendered as virtual text on the first line.
-    title_hl = "TrackTitle",
+   include_hl = "TrackInclude",
    -- Optional hook run once per track note buffer right after it attaches, as on_attach(buf). The place
    -- for buffer-local keymaps (e.g. mapping a references key to require("track.backlinks").show). Left
    -- unset by default; a nil table value is omitted, so it is documented here rather than assigned.

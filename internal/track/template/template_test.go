@@ -42,8 +42,7 @@ func TestRenderBuiltinJournal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
-	// The builtin journal template no longer carries a heading line — the title lives in the
-	// sidecar metadata and is only displayed by the frontend (virtual text in nvim, h1 in web).
+	// The builtin journal template leaves the body empty. The title lives in sidecar metadata.
 	if body != "" {
 		t.Fatalf("unexpected rendered journal body: %q", body)
 	}
