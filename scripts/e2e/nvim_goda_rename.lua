@@ -54,12 +54,11 @@ end
 local pending_buf = open_note(pending.path)
 local changed_buf = open_note(other.path)
 vim.api.nvim_set_current_buf(buf)
-local function displayed_title(note_buf)
-   local ns = vim.api.nvim_get_namespaces().track_title
-   local marks = vim.api.nvim_buf_get_extmarks(note_buf, ns, 0, -1, { details = true })
-   return marks[1][4].virt_lines[1][1][1]
+local function cached_title(note_buf)
+   local metadata = require("track.title").metadata(note_buf)
+   return metadata and metadata.title
 end
-assert(displayed_title(target_buf) == "設計")
+assert(cached_title(target_buf) == "設計")
 
 local function resolved(title)
    return cli("resolve", "--term", title).note_id
@@ -94,7 +93,7 @@ assert(vim.wait(10000, function()
 end), "open reference did not change")
 vim.notify = notify
 assert(warning, "missing warning for changed buffer")
-assert(displayed_title(target_buf) == "保存設計")
+assert(cached_title(target_buf) == "保存設計")
 check_renamed(target_buf, target, target_uri)
 assert(vim.fn.getqflist()[1].bufnr == target_buf)
 assert(#vim.api.nvim_list_tabpages() == tab_count and vim.api.nvim_get_current_buf() == buf)
@@ -128,7 +127,7 @@ local source_uri = vim.uri_from_bufnr(buf)
 vim.api.nvim_buf_set_lines(buf, -1, -1, false, { "unsaved when renamed" })
 answers({ "Renamed source" })
 vim.cmd("Track rename")
-assert(vim.wait(10000, function() return displayed_title(buf) == "Renamed source" end))
+assert(vim.wait(10000, function() return cached_title(buf) == "Renamed source" end))
 assert(resolved("Renamed source") == source.id)
 check_renamed(buf, source, source_uri)
 assert(vim.bo[buf].modified)

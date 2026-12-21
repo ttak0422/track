@@ -35,11 +35,18 @@ local ok, err = xpcall(function()
       vim.bo.filetype = "markdown"
       return api.nvim_get_current_buf()
    end
-   local function lines(buf)
+   local function header(buf)
       local marks = api.nvim_buf_get_extmarks(buf, api.nvim_get_namespaces().track_title, 0, -1, { details = true })
-      if #marks == 0 then return {} end
+      if #marks == 0 then return "" end
       assert(#marks == 1 and marks[1][2] == 0 and marks[1][4].virt_lines_above and not marks[1][4].virt_text)
-      return marks[1][4].virt_lines
+      local lines = marks[1][4].virt_lines
+      assert(#lines == 1, vim.inspect(lines))
+      local labels = {}
+      for _, chunk in ipairs(lines[1]) do
+         local text = vim.trim(chunk[1])
+         if text ~= "" then table.insert(labels, text) end
+      end
+      return table.concat(labels, " ")
    end
    local buf = open(page.path)
    local function badge(name) return actions[buf .. ":" .. name] end
@@ -48,7 +55,7 @@ local ok, err = xpcall(function()
    local statusline = require("track.statusline")
    local data = statusline.get()
    assert(data.title == "Decision" and data.backlinks == 1 and data.words == 2 and data.tags == 1)
-   assert(lines(buf)[1][1][1] == "Decision" and vim.fn.winsaveview().topfill == 2)
+   assert(header(buf) == "Page 1 backlink #work" and vim.fn.winsaveview().topfill == 1)
    assert(vim.fn.getline(1) == "First line" and not vim.bo.modified)
    api.nvim_win_set_cursor(0, { 1, 4 })
    vim.cmd.split()
@@ -95,9 +102,8 @@ local ok, err = xpcall(function()
    vim.cmd.bwipeout(buf)
    vim.g.nagi, _G.nagi = nil, nil
    buf = open(page.path)
-   assert(vim.wait(5000, function() return vim.inspect(lines(buf)):find("1 backlink", 1, true) end))
-   assert(#lines(buf) == 1 and lines(buf)[1][1][1] == "Decision")
-   assert(lines(buf)[1][3][1] == "Page" and vim.inspect(lines(buf)):find("#work", 1, true))
+   assert(vim.wait(5000, function() return header(buf):find("1 backlink", 1, true) end))
+   assert(header(buf) == "Page 1 backlink #work #result #group +1", header(buf))
    assert(vim.fn.winsaveview().topfill == 1 and not vim.bo.modified)
 end, debug.traceback)
 for _, server in ipairs(vim.lsp.get_clients({ name = "track-lsp" })) do server:stop(true) end

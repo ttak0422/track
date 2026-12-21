@@ -78,9 +78,8 @@ assert_true(
       .. ")"
 )
 
--- A "!" that only precedes an inline [[...]] (not a block include) must NOT navigate. It sits on
--- line 2 (not the title row, whose <CR> opens the metadata editor), so a non-follow <CR> stays on
--- the same note instead of jumping to the include target.
+-- A "!" before an inline [[...]] must not navigate. Use line 2 to avoid the
+-- first-line shortcut that opens the metadata editor.
 local src3 = client.run_json({ "open", "--title", "Src3", "--body", "# Src3\nsee ![[Target]]" })
 assert_true(src3 ~= nil, "create Src3 failed")
 vim.cmd.edit(vim.fn.fnameescape(src3.path))

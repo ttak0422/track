@@ -20,15 +20,15 @@ local function release(buf, note)
    note.remove = {}
 end
 
--- A split starts with topfill=0. Reserve the virtual rows only at the top of the note.
-local function reserve_rows(buf)
+-- A split starts with topfill=0. Reserve the badge row only at the top of the note.
+local function reserve_row(buf)
    local note = notes[buf]
-   if not note or not note.rows then return end
+   if not note or not note.mark then return end
    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
       api.nvim_win_call(win, function()
          local view = vim.fn.winsaveview()
-         if view.topline == 1 and view.topfill < note.rows then
-            view.topfill = note.rows
+         if view.topline == 1 and view.topfill == 0 then
+            view.topfill = 1
             vim.fn.winrestview(view)
          end
       end)
@@ -103,27 +103,15 @@ end
 
 function M.render(buf)
    local note = notes[buf]
-   if not note or not note.title or not current(buf, note) then return end
+   if not note or not current(buf, note) then return end
    release(buf, note)
-   local lines = { { { note.title, config.options.title_hl } } }
-   local gui = config.nagi()
-   if note.kind then
-      local labels = badges(buf, note, gui)
-      if gui then
-         lines[2] = labels
-      else
-         -- Keep the single title row and its scroll position in ordinary Neovim.
-         table.insert(lines[1], { "  " })
-         vim.list_extend(lines[1], labels)
-      end
-   end
-   note.rows = #lines
+   if not note.kind then return end
    note.mark = api.nvim_buf_set_extmark(buf, ns, 0, 0, {
-      virt_lines = lines, virt_lines_above = true,
+      virt_lines = { badges(buf, note, config.nagi()) }, virt_lines_above = true,
       -- Keep the header above edits at the start of line 1.
       right_gravity = false, priority = 90,
    })
-   reserve_rows(buf)
+   reserve_row(buf)
 end
 
 -- The metadata read and LSP startup may finish in either order. Only display
@@ -207,8 +195,6 @@ function M.copy_title()
 end
 
 function M.setup()
-   api.nvim_set_hl(0, "TrackTitle", { default = true, bold = true })
-   api.nvim_set_hl(0, "TrackTitleBg", { default = true, link = "Normal" })
    local group = api.nvim_create_augroup(config.options.augroup .. "_title", { clear = true })
    api.nvim_create_autocmd("BufWritePost", {
       group = group, pattern = "*.md",
@@ -231,7 +217,7 @@ function M.setup()
       end,
    })
    api.nvim_create_autocmd({ "BufWinEnter", "WinScrolled" }, {
-      group = group, callback = function(ev) reserve_rows(ev.buf) end,
+      group = group, callback = function(ev) reserve_row(ev.buf) end,
    })
    api.nvim_create_autocmd({ "BufUnload", "BufFilePost" }, {
       group = group, callback = function(ev) detach(ev.buf) end,

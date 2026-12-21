@@ -503,10 +503,7 @@ local function attach(buf)
    -- number when the note is reopened, so re-set the maps on every attach — otherwise the reopened
    -- buffer keeps the stale guard and loses <CR>/K, and Enter silently stops following links. Autocmds
    -- survive the unload, so they stay behind the one-time guard below.
-   -- <CR> follows whatever the cursor is on. The first line doubles as the note's title row — the
-   -- title is drawn as a virtual line above it — so Enter there also stands in for "edit this note's
-   -- metadata", but only once the line has nothing to follow: a link written on line 1 is still a
-   -- link, and it used to be unreachable because this branch ran first.
+   -- On the first line, <CR> opens the metadata editor only when there is nothing to follow.
    --
    -- The callback runs under textlock (it is an <expr> map), where opening the popup's buffer and
    -- window raises E565. smart_action already defers its own work for that reason; the metadata

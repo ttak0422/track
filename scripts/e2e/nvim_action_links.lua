@@ -95,8 +95,7 @@ require("track.action").run("note?title={{date}} E2E")
 local today = os.date("%Y%m%d")
 assert_true(vim.fn.isdirectory(action_vault .. "/note") == 1, "note action should create note dir")
 assert_true(require("track.util").canonical_path(0):match("/note/%d+%.md$") ~= nil, "note action did not open a note file")
--- With no explicit template, creation applies the builtin "default" template. The title lives in the
--- sidecar metadata and is displayed as virtual text, so the body is empty.
+-- The builtin "default" template leaves the body empty. The title lives in sidecar metadata.
 local note_lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
 assert_true(
    #note_lines == 0 or (#note_lines == 1 and note_lines[1] == ""),
