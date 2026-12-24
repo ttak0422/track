@@ -13,18 +13,69 @@ local function current(buf, note)
       and api.nvim_buf_get_name(buf) == note.path and not vim.b[buf].track_editor_conflict
 end
 
+local function replace_marks(buf, note, marks)
+   if api.nvim_buf_is_loaded(buf) then
+      for scope, mark in pairs(note.marks) do
+         if not marks[scope] then api.nvim_buf_del_extmark(buf, scope, mark.id) end
+      end
+   end
+   note.marks = marks
+end
+
 local function release(buf, note)
-   if note.mark and api.nvim_buf_is_loaded(buf) then api.nvim_buf_del_extmark(buf, ns, note.mark) end
-   note.mark = nil
+   replace_marks(buf, note, {})
+   note.badges = nil
    for _, remove in ipairs(note.remove) do remove() end
    note.remove = {}
 end
 
--- A split starts with topfill=0. Reserve the badge row only at the top of the note.
-local function reserve_row(buf)
+local function header(note, info)
+   -- Anchor the whole row to the window. An automatic sign column can appear
+   -- during redraw, after layout, and would otherwise clip the last digits.
+   local line = {}
+   if info.textoff > 0 then table.insert(line, { string.rep(" ", info.textoff) }) end
+   vim.list_extend(line, note.badges)
+   local available = info.width - info.textoff - note.badge_width
+   for _, dates in ipairs(note.dates) do
+      local gap = available - api.nvim_strwidth(dates)
+      if gap >= 2 then
+         table.insert(line, { string.rep(" ", gap) })
+         table.insert(line, { dates, "TrackNoteDates" })
+         break
+      end
+   end
+   return line
+end
+
+-- Virtual lines have no right-align option. Share the clickable chunks, but
+-- scope the padding to each window when the same note is open in splits.
+local function layout(buf)
    local note = notes[buf]
-   if not note or not note.mark then return end
-   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+   if not note or not note.badges then return end
+   local wins, marks = vim.fn.win_findbuf(buf), {}
+   for _, win in ipairs(wins) do
+      local scope = ns
+      if #wins > 1 then
+         scope = api.nvim_create_namespace("track_title." .. win)
+         if not note.marks[scope] then api.nvim__ns_set(scope, { wins = { win } }) end
+      end
+      local info = vim.fn.getwininfo(win)[1]
+      local mark = note.marks[scope]
+      if not mark or mark.width ~= info.width or mark.textoff ~= info.textoff then
+         local id = api.nvim_buf_set_extmark(buf, scope, 0, 0, {
+            id = mark and mark.id, virt_lines = { header(note, info) },
+            virt_lines_above = true, virt_lines_leftcol = true,
+            -- Keep the header above edits at the start of line 1.
+            right_gravity = false, priority = 90,
+         })
+         mark = { id = id, width = info.width, textoff = info.textoff }
+      end
+      marks[scope] = mark
+   end
+   replace_marks(buf, note, marks)
+
+   -- A split starts with topfill=0. Reserve the row only at the top of the note.
+   for _, win in ipairs(wins) do
       api.nvim_win_call(win, function()
          local view = vim.fn.winsaveview()
          if view.topline == 1 and view.topfill == 0 then
@@ -106,12 +157,12 @@ function M.render(buf)
    if not note or not current(buf, note) then return end
    release(buf, note)
    if not note.kind then return end
-   note.mark = api.nvim_buf_set_extmark(buf, ns, 0, 0, {
-      virt_lines = { badges(buf, note, config.nagi()) }, virt_lines_above = true,
-      -- Keep the header above edits at the start of line 1.
-      right_gravity = false, priority = 90,
-   })
-   reserve_row(buf)
+   note.badges = badges(buf, note, config.nagi())
+   note.badge_width = 0
+   for _, chunk in ipairs(note.badges) do
+      note.badge_width = note.badge_width + api.nvim_strwidth(chunk[1])
+   end
+   layout(buf)
 end
 
 -- The metadata read and LSP startup may finish in either order. Only display
@@ -131,6 +182,17 @@ local function backlinks(buf)
    end)
 end
 
+-- Try both dates first, then just the last update in a narrower split.
+-- The CLI's 'updated' flag reports a metadata edit. Use the Markdown mtime.
+local function date_labels(created, path)
+   local stat = uv.fs_stat(path)
+   local updated = stat and os.date("Updated %Y-%m-%d %H:%M", stat.mtime.sec)
+   if type(created) ~= "string" or not created:find("%S") then return { updated } end
+   created = "Created " .. created:gsub("%c", " ")
+   if not updated then return { created } end
+   return { created .. " · " .. updated, updated }
+end
+
 local function detach(buf)
    local note = notes[buf]
    if not note then return end
@@ -144,7 +206,7 @@ function M.attach(buf, saved)
    local path = api.nvim_buf_get_name(buf)
    if path == "" then return end
    if notes[buf] and notes[buf].path ~= path then detach(buf) end
-   local note = notes[buf] or { path = path, remove = {} }
+   local note = notes[buf] or { path = path, remove = {}, marks = {} }
    notes[buf] = note
    if note.cancel then note.cancel(); note.cancel = nil end
    local function apply(meta)
@@ -153,9 +215,11 @@ function M.attach(buf, saved)
       if meta.title == "" then return detach(buf) end
       note.title = meta.title
       note.id = meta.id
-      note.kind = kinds[vim.fn.fnamemodify(meta.path or path, ":h:t")]
+      local body = meta.path or path
+      note.kind = kinds[vim.fn.fnamemodify(body, ":h:t")]
       note.tags = type(meta.tags) == "table" and meta.tags or {}
       note.properties = type(meta.props) == "table" and vim.tbl_count(meta.props) or 0
+      note.dates = date_labels(meta.created, body)
       M.render(buf)
       backlinks(buf)
    end
@@ -195,6 +259,7 @@ function M.copy_title()
 end
 
 function M.setup()
+   api.nvim_set_hl(0, "TrackNoteDates", { default = true, link = "Comment" })
    local group = api.nvim_create_augroup(config.options.augroup .. "_title", { clear = true })
    api.nvim_create_autocmd("BufWritePost", {
       group = group, pattern = "*.md",
@@ -216,8 +281,23 @@ function M.setup()
          M.render(ev.buf)
       end,
    })
-   api.nvim_create_autocmd({ "BufWinEnter", "WinScrolled" }, {
-      group = group, callback = function(ev) reserve_row(ev.buf) end,
+   api.nvim_create_autocmd({ "BufWinEnter", "WinEnter", "WinScrolled" }, {
+      group = group, callback = function(ev)
+         if not notes[ev.buf] then return end
+         if ev.event == "WinScrolled" and vim.fn.line("w0", tonumber(ev.match)) ~= 1 then return end
+         layout(ev.buf)
+      end,
+   })
+   api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
+      group = group, callback = function()
+         local visible = {}
+         for _, buf in ipairs(vim.fn.tabpagebuflist()) do visible[buf] = true end
+         for buf in pairs(visible) do layout(buf) end
+      end,
+   })
+   api.nvim_create_autocmd("OptionSet", {
+      group = group, pattern = { "number", "relativenumber", "numberwidth", "signcolumn", "foldcolumn", "statuscolumn" },
+      callback = function() layout(api.nvim_get_current_buf()) end,
    })
    api.nvim_create_autocmd({ "BufUnload", "BufFilePost" }, {
       group = group, callback = function(ev) detach(ev.buf) end,

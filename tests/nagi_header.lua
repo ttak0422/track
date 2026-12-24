@@ -41,12 +41,17 @@ local ok, err = xpcall(function()
       assert(#marks == 1 and marks[1][2] == 0 and marks[1][4].virt_lines_above and not marks[1][4].virt_text)
       local lines = marks[1][4].virt_lines
       assert(#lines == 1, vim.inspect(lines))
-      local labels = {}
+      local labels, dates = {}, nil
       for _, chunk in ipairs(lines[1]) do
          local text = vim.trim(chunk[1])
-         if text ~= "" then table.insert(labels, text) end
+         if chunk[2] == "TrackNoteDates" then
+            assert(chunk == lines[1][#lines[1]] and not actions[buf .. ":" .. text])
+            dates = text
+         elseif text ~= "" then
+            table.insert(labels, text)
+         end
       end
-      return table.concat(labels, " ")
+      return table.concat(labels, " "), dates
    end
    local buf = open(page.path)
    local function badge(name) return actions[buf .. ":" .. name] end
@@ -55,7 +60,15 @@ local ok, err = xpcall(function()
    local statusline = require("track.statusline")
    local data = statusline.get()
    assert(data.title == "Decision" and data.backlinks == 1 and data.words == 2 and data.tags == 1)
-   assert(header(buf) == "Page 1 backlink #work" and vim.fn.winsaveview().topfill == 1)
+   local labels, dates = header(buf)
+   assert(labels == "Page 1 backlink #work" and vim.fn.winsaveview().topfill == 1, labels)
+   local meta = run("meta", "--path", page.path)
+   local updated = os.date("Updated %Y-%m-%d %H:%M", vim.fn.getftime(page.path))
+   assert(dates == "Created " .. meta.created .. " · " .. updated, vim.inspect(dates))
+   meta.created = ""
+   require("track.title").attach(buf, meta)
+   labels, dates = header(buf)
+   assert(dates == updated and badge("#work"), vim.inspect(dates))
    assert(vim.fn.getline(1) == "First line" and not vim.bo.modified)
    api.nvim_win_set_cursor(0, { 1, 4 })
    vim.cmd.split()
@@ -103,7 +116,9 @@ local ok, err = xpcall(function()
    vim.g.nagi, _G.nagi = nil, nil
    buf = open(page.path)
    assert(vim.wait(5000, function() return header(buf):find("1 backlink", 1, true) end))
-   assert(header(buf) == "Page 1 backlink #work #result #group +1", header(buf))
+   labels, dates = header(buf)
+   assert(labels == "Page 1 backlink #work #result #group +1", labels)
+   assert(dates and vim.endswith(dates, updated), vim.inspect(dates))
    assert(vim.fn.winsaveview().topfill == 1 and not vim.bo.modified)
 end, debug.traceback)
 for _, server in ipairs(vim.lsp.get_clients({ name = "track-lsp" })) do server:stop(true) end
