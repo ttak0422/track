@@ -74,6 +74,10 @@ func EChartsOptionJSON(res viewspec.Resolved) (string, error) {
 
 // echartsOption maps a resolved drawing form onto the ECharts option shape.
 func echartsOption(res viewspec.Resolved) (map[string]any, error) {
+	res, err := res.WithEmphasis()
+	if err != nil {
+		return nil, err
+	}
 	if err := validateAxisDomains(res); err != nil {
 		return nil, err
 	}
@@ -104,6 +108,7 @@ func echartsOption(res viewspec.Resolved) (map[string]any, error) {
 		buildSeriesChart(opt, res)
 	}
 
+	applyEmphasis(opt, res)
 	applyAxisPointer(opt, res.Chart)
 	applyGrid(opt, res.Chart)
 	applyDataZoom(opt, res)
