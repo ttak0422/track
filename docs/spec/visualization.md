@@ -320,6 +320,25 @@ renderers apply the same values, so a styled spec reads alike in HTML and SVG:
 series on one axis can name that axis `"score"` while the legend keeps the series names); two
 channels naming the same axis differently are a validation error.
 
+### Emphasis
+
+The optional top-level `emphasis` list accepts `{"series":"Actual"}` for
+a whole series or `{"series":"Actual","x":"W2"}` for one point. Both may
+occur in the same chart or on the same series. Both names match the final
+display labels exactly, including case. `x` denotes the category even for
+horizontal bars. Selections are evaluated after split, filter, sort and
+limit. A missing or ambiguous series, missing or ambiguous category or
+nonfinite selected value fails rendering. A numeric zero is selectable.
+
+Category-axis lines, areas, bars (including stacked bars) and scatter
+charts support this setting. A nonempty list controls opacity, preserving
+category colors and dash styles. Whole series draw at full opacity, with
+a heavier line, larger scatter point or outlined bar. Other series use
+35% opacity and a 12% area fill. A selected point gets a diamond on
+lines, areas or scatter plots and an outline on bars. Within a highlighted
+bar series an extra marker or value distinguishes the selected bar.
+Without `emphasis` the channel styles apply on their own.
+
 ### Sort, top-N, and stacking
 
 `sort` orders the category axis. It sits on the channel that supplies the category labels — `x` for

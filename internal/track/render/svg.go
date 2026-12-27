@@ -74,6 +74,10 @@ func (s seriesStyle) dashArray() string {
 
 // Render produces a complete SVG document for the resolved spec.
 func (SVG) Render(res viewspec.Resolved) (string, error) {
+	res, err := res.WithEmphasis()
+	if err != nil {
+		return "", err
+	}
 	if err := validateAxisDomains(res); err != nil {
 		return "", err
 	}
@@ -322,20 +326,30 @@ func writeSeries(b *strings.Builder, g svgGeom, res viewspec.Resolved, lo, hi fl
 		st := svgSeriesStyle(res, si)
 		switch res.SeriesForm(si) {
 		case viewspec.ChartArea:
-			writeAreaFill(b, g, centers, s.Values, lo, hi, st)
+			fill := st
+			if s.Focus != nil && !s.Focus.Whole {
+				alpha := contextFill
+				fill.opacity = &alpha
+			}
+			writeAreaFill(b, g, centers, s.Values, lo, hi, fill)
 			writePolyline(b, g, centers, s.Values, lo, hi, st)
 		case viewspec.ChartScatter:
+			radius := "3.5"
+			if s.Focus != nil && s.Focus.Whole {
+				radius = "5"
+			}
 			for i, v := range s.Values {
 				if math.IsNaN(v) || i >= len(centers) {
 					continue
 				}
-				fmt.Fprintf(b, `<circle cx="%s" cy="%s" r="3.5" fill="%s"%s/>`+"\n",
-					num(centers[i]), num(yPixel(g, lo, hi, v)), st.color, opacityAttr(st.opacity))
+				fmt.Fprintf(b, `<circle cx="%s" cy="%s" r="%s" fill="%s"%s/>`+"\n",
+					num(centers[i]), num(yPixel(g, lo, hi, v)), radius, st.color, opacityAttr(st.opacity))
 			}
 		case viewspec.ChartLine:
 			writePolyline(b, g, centers, s.Values, lo, hi, st)
 		}
 	}
+	writeFocusedPoints(b, g, res, centers, lo, hi)
 }
 
 // opacityAttr renders an SVG opacity attribute ("" when the series draws fully opaque).
@@ -352,8 +366,8 @@ func writePolyline(b *strings.Builder, g svgGeom, centers, vals []float64, lo, h
 	var run []string
 	flush := func() {
 		if len(run) >= 2 {
-			fmt.Fprintf(b, `<polyline points="%s" fill="none" stroke="%s" stroke-width="%s"%s%s%s/>`+"\n",
-				strings.Join(run, " "), st.color, strokeWidth(st.width), dashAttr(st.dashArray()), opacityAttr(st.opacity), strokeOpacityAttr(st.opacity))
+			fmt.Fprintf(b, `<polyline points="%s" fill="none" stroke="%s" stroke-width="%s"%s%s/>`+"\n",
+				strings.Join(run, " "), st.color, strokeWidth(st.width), dashAttr(st.dashArray()), opacityAttr(st.opacity))
 		}
 		run = run[:0]
 	}
@@ -381,15 +395,6 @@ func dashAttr(d string) string {
 		return ""
 	}
 	return fmt.Sprintf(` stroke-dasharray="%s"`, d)
-}
-
-// strokeOpacityAttr applies the series opacity to a stroke (fill opacity is handled by the fill
-// element itself); a line drawn over a faded area should fade with it.
-func strokeOpacityAttr(op *float64) string {
-	if op == nil {
-		return ""
-	}
-	return fmt.Sprintf(` stroke-opacity="%g"`, *op)
 }
 
 // writeAreaFill shades the region between a series and the zero baseline (valueRange pins zero into
@@ -554,8 +559,7 @@ func writeBars(b *strings.Builder, g svgGeom, res viewspec.Resolved, centers []f
 				}
 				y0, y1 := yPixel(g, lo, hi, *base), yPixel(g, lo, hi, *base+v)
 				*base += v
-				fmt.Fprintf(b, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>`+"\n",
-					num(centers[i]-bw/2), num(math.Min(y0, y1)), num(bw), num(math.Abs(y0-y1)), st.color, opacityAttr(st.opacity))
+				writeBarRect(b, st, res.Series[si].Focus, i, centers[i]-bw/2, math.Min(y0, y1), bw, math.Abs(y0-y1))
 			}
 		}
 		return
@@ -571,8 +575,7 @@ func writeBars(b *strings.Builder, g svgGeom, res viewspec.Resolved, centers []f
 			x := centers[i] - band*0.4 + bw*float64(slot)
 			y := yPixel(g, lo, hi, v)
 			top, h := math.Min(y, baseY), math.Abs(baseY-y)
-			fmt.Fprintf(b, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>`+"\n",
-				num(x), num(top), num(bw), num(h), st.color, opacityAttr(st.opacity))
+			writeBarRect(b, st, res.Series[si].Focus, i, x, top, bw, h)
 		}
 	}
 }
@@ -617,8 +620,7 @@ func writeHBars(b *strings.Builder, g svgGeom, res viewspec.Resolved, lo, hi flo
 				}
 				x0, x1 := xPixel(g, lo, hi, *base), xPixel(g, lo, hi, *base+v)
 				*base += v
-				fmt.Fprintf(b, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>`+"\n",
-					num(math.Min(x0, x1)), num(centers[i]-bh/2), num(math.Abs(x0-x1)), num(bh), st.color, opacityAttr(st.opacity))
+				writeBarRect(b, st, res.Series[si].Focus, i, math.Min(x0, x1), centers[i]-bh/2, math.Abs(x0-x1), bh)
 			}
 		}
 		return
@@ -634,8 +636,7 @@ func writeHBars(b *strings.Builder, g svgGeom, res viewspec.Resolved, lo, hi flo
 			y := centers[i] - band*0.4 + bh*float64(si)
 			x := xPixel(g, lo, hi, v)
 			left, w := math.Min(x, baseX), math.Abs(x-baseX)
-			fmt.Fprintf(b, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>`+"\n",
-				num(left), num(y), num(w), num(bh), st.color, opacityAttr(st.opacity))
+			writeBarRect(b, st, res.Series[si].Focus, i, left, y, w, bh)
 		}
 	}
 }

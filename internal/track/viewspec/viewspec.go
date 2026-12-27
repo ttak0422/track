@@ -102,6 +102,8 @@ type Spec struct {
 	Encoding Encoding  `json:"encoding"`
 	Filter   *Filter   `json:"filter,omitempty"`
 	Overlays []Overlay `json:"overlays,omitempty"`
+
+	Emphasis []EmphasisTarget `json:"emphasis,omitempty"`
 }
 
 // Encoding maps record fields onto the visual channels of a mark. X is the horizontal channel; Y is one
@@ -506,6 +508,9 @@ func (s Spec) Validate() error {
 	}
 	if s.Mark == MarkRect && (s.Encoding.Color == nil || s.Encoding.Color.Field == "") {
 		return fmt.Errorf("view spec: mark rect requires encoding.color.field (the cell value)")
+	}
+	if err := s.validateEmphasis(s.chart()); err != nil {
+		return err
 	}
 	// A treemap is the first axis-less form: x is the leaf label, an optional single nominal y[0] is
 	// the group, size gives each rectangle's area and color its (quantitative) cell value.
@@ -1145,6 +1150,7 @@ func compareValues(a, b string) int {
 // Series holds one resolved y series: a label and the value/label pairs already aligned to the shared
 // x axis. Missing numeric values are NaN so a renderer can render a gap rather than a false zero.
 type Series struct {
+	Focus  *SeriesFocus
 	Label  string
 	Values []float64
 	Axis   string       // "y" (primary) or "y2" (secondary)
@@ -1309,6 +1315,13 @@ func (r Resolved) SeriesColor(label string) (string, bool) {
 // SeriesOpacity returns the draw opacity a series should use: encoding.color.opacity (a scalar fade
 // shared by every split series) or the y channel's own. nil means full opacity.
 func (r Resolved) SeriesOpacity(i int) *float64 {
+	if i >= 0 && i < len(r.Series) && r.Series[i].Focus != nil {
+		if r.Series[i].Focus.Whole {
+			return nil
+		}
+		opacity := 0.35
+		return &opacity
+	}
 	if c := r.seriesChannel(i); c != nil {
 		return c.Opacity
 	}
@@ -1317,6 +1330,12 @@ func (r Resolved) SeriesOpacity(i int) *float64 {
 
 // SeriesWidth returns a line/area series' stroke width override, if its channel declares one.
 func (r Resolved) SeriesWidth(i int) (float64, bool) {
+	if i >= 0 && i < len(r.Series) && r.Series[i].Focus != nil && r.Series[i].Focus.Whole {
+		if c := r.seriesChannel(i); c != nil && c.Width != nil {
+			return *c.Width + 2, true
+		}
+		return 4, true
+	}
 	if c := r.seriesChannel(i); c != nil && c.Width != nil {
 		return *c.Width, true
 	}

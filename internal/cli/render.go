@@ -314,6 +314,7 @@ func viewSpecReference() string {
 	b.WriteString("                   navigates to it on click (href wins when both are set)\n")
 	b.WriteString("  filter:          {field, equals}  keep records where field == equals (shorthand)\n")
 	fmt.Fprintf(&b, "                   {all:[{field, op, value}]}  AND conditions; op: %s (range/period)\n", strings.Join(viewspec.FilterOps, " | "))
+	b.WriteString("  emphasis[]:      {series, x?}  whole displayed series or one category label after sorting\n")
 	b.WriteString("  overlays[]:      one shape per entry:\n")
 	b.WriteString("                   {source|records, kind, at=time, label=text}  vertical event/annotation markers;\n")
 	b.WriteString("                   an event's url/note fields ride along (click-through provenance)\n")
