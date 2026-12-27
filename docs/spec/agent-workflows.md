@@ -126,7 +126,25 @@ Configuration is split by ownership (ADR 0050). The machine config — the platf
 
 ## Vault Selection
 
-The machine config may register named vaults as a `vaults:` map (name → absolute path; names are lowercase letters, digits, and dashes). A vault gets exactly one name — a second name for the same directory is refused — and with a registry the active vault is chosen by name with `default_vault`, not by path. Every command accepts a global `--vault NAME` flag that selects a registered vault for that one invocation; without it, commands use the default vault (`TRACK_VAULT`, else `default_vault`, else `$HOME/track`). An unknown name is a hard error listing the registered names, and no command but `track init` creates a vault (ADR 0063) — however the vault was reached. A directory passes only if it already carries part of the vault layout (a `.track/` or one of the kind directories) or is empty; anything else, including a missing path, is refused naming `track init` (`track init --vault NAME` for a registered one). A typo therefore cannot create a vault, and an unmounted drive cannot be silently re-created under the mount point. No key names the index database: each vault's index is derived from its path under `cache_dir`, so two vaults can never share one. A vault can also be registered for one process with `TRACK_VAULTS_<NAME>=<path>` (suffix lowercased, `_` → `-`), which is how a checkout carries its own vault: it adds a name without changing the active vault.
+The machine config may register a `vaults:` map from name to absolute path.
+Names use lowercase letters, digits and dashes. Each directory has one name.
+With a registry, `default_vault` selects that name. A vault command can override
+the selection with `--vault NAME` for one invocation. Otherwise the default
+comes from `TRACK_VAULT`, then `default_vault`, then `$HOME/track`. An unknown
+name is a hard error listing the registered names.
+
+Only `track init` creates the selected vault (ADR 0063). An existing vault must
+carry a layout marker (`.track/` or a kind directory) or be empty. A missing
+path or an unrelated directory is refused with guidance to run `track init`
+(`track init --vault NAME` for a registered vault). This prevents a typo or
+an unmounted drive from silently receiving new data. The explicit copy
+commands `migrate-v1` and `import-dir` generate separate directories under
+`--out` without registering them.
+
+The index database for each vault is derived from its path under `cache_dir`.
+A checkout can register its own vault for one process with
+`TRACK_VAULTS_<NAME>=<path>` without changing the active vault. The suffix
+is lowercased and underscores become dashes.
 
 Addressing a vault that is not registered — a checkout's own, most often — takes no setup:
 
@@ -299,6 +317,27 @@ document links kept and `flattened` counts those reduced to text. No attachments
 are copied. Treat a partial index, missing ID, empty result or output conflict as
 a failure. The [batch export contract](export.md#batch-export) covers retry and
 platform limits.
+
+Preview a plain Markdown tree as a separate v1 copy. Specify both directories
+and omit `--vault`. The source and destination are independent of the active
+vault. Keep the preview outside both trees.
+
+```sh
+track import-dir --src ./articles --out ./library > ./preview.json
+```
+
+Review `files`, `diff` and `skipped`. On approval, reuse exactly the returned
+`token`, including its timestamp, with the same arguments.
+
+```sh
+track import-dir --src ./articles --out ./library --apply "$(jq -er .token ./preview.json)"
+TRACK_VAULT=./library track notes
+```
+
+Require exit status zero and `applied: true` before addressing the copy. A
+changed source, destination, assignment or output requires another preview.
+After an interruption, inspect the destination and its `.track/import-dir.json`
+mapping before deciding whether to retry. See [directory import](export.md#directory-import).
 
 Typical creation loop:
 
