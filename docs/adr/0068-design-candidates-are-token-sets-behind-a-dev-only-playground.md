@@ -21,9 +21,9 @@ candidate design is therefore not a branch or a stylesheet fork; it is a token s
 The obvious tooling was considered and rejected. Storybook (or Ladle) is a dependency and an
 upgrade treadmill for what is here a single page of canonical markup; visual-regression services
 (Chromatic, Argos) are cloud products solving the *drift* problem, not the *choosing* problem; a
-token pipeline (Style Dictionary) buys nothing when the only output is one CSS file. ADR 0029 (app
-surfaces bundle everything) and the npm/nix coupling (ADR 0017: every devDependency moves
-`npmDepsHash`) both push the same way: no new dependencies for an experimentation surface.
+token pipeline (Style Dictionary) buys nothing when the only output is one CSS file. At the time,
+every new dev dependency also required updating a separate Nix hash (ADR 0017). That cost and
+the bundling rule in ADR 0029 led us to keep the playground free of new dependencies.
 
 ## Decision
 
