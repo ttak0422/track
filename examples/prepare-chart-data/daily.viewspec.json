@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "title": "Bulletin publications (synthetic)",
+  "mark": "line",
+  "data": { "kind": "metric", "source": "daily.jsonl" },
+  "encoding": {
+    "x": { "field": "time" },
+    "y": [
+      { "field": "value", "title": "Daily count", "axisName": "Items per UTC day" },
+      { "field": "value", "title": "Two-row mean", "window": 2, "mark": "bar" }
+    ]
+  }
+}
