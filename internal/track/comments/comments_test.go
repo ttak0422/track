@@ -4,8 +4,73 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestRepeatedContextSurvivesRepliesAndReattachment(t *testing.T) {
+	vault := t.TempDir()
+	path := filepath.Join(vault, "sample.md")
+	raw := "採用する。\n採用する。\n決定は採用する。\n"
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	start := len("採用する。\n")
+	p, err := Select([]byte(raw), start, start+len("採用する"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply := func(change Change) Thread {
+		t.Helper()
+		file, err := Access(vault, path, 7, &change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return file.Threads[0]
+	}
+	create := Change{Operation: "a", Body: "Why?", Passage: &p}
+	thread := apply(create)
+	if !thread.Passage.RepeatedContext || *thread.Passage.Start != start {
+		t.Fatal(thread)
+	}
+	if apply(create).ID != thread.ID || p.RepeatedContext {
+		t.Fatal("storing the evidence changed the request or its replay")
+	}
+	apply(Change{ID: thread.ID, Revision: 1, Body: "Reply"})
+	later := strings.LastIndex(raw, "採用する")
+	next, err := Select([]byte(raw), later, later+len("採用する"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := apply(Change{ID: thread.ID, Revision: 2, Passage: &next})
+	if moved.Passage.RepeatedContext || len(moved.History) != 1 || !moved.History[0].RepeatedContext ||
+		len(moved.Messages) != 2 || moved.Messages[1].Body != "Reply" {
+		t.Fatal(moved)
+	}
+}
+
+func TestOverlappingContextAndQuoteCheck(t *testing.T) {
+	vault := t.TempDir()
+	path := filepath.Join(vault, "sample.md")
+	raw := []byte(strings.Repeat("a", 194))
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Select(raw, 96, 97)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := Change{Body: "Question", Passage: &p}
+	p.Quote = "b"
+	if _, err := Access(vault, path, 8, &change); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("mismatched quote accepted: %v", err)
+	}
+	p.Quote = "a"
+	file, err := Access(vault, path, 8, &change)
+	if err != nil || !file.Threads[0].Passage.RepeatedContext {
+		t.Fatal(file, err)
+	}
+}
 
 func TestRevisionAndReplay(t *testing.T) {
 	vault := t.TempDir()

@@ -95,9 +95,13 @@ local function show(buf, revision, threads, mode)
       end)
    end
    if mode == "line" and #threads == 1 then return open(threads[1]) end
+   local raw = bytes(buf)
+   local etag = vim.fn.sha256(raw):sub(1, 32)
    vim.ui.select(threads, {
       prompt = "Comments", format_item = function(t)
-         return (t.resolved and "✓ " or "") .. t.passage.quote .. " — " .. t.messages[1].body
+         local _, reason = tags.locate(raw, etag, t.passage)
+         local label = reason and ("[reattach: " .. reason .. "] ") or ""
+         return (t.resolved and "✓ " or "") .. label .. t.passage.quote .. " — " .. t.messages[1].body
       end,
    }, open)
 end
