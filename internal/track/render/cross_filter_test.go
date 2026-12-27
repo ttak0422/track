@@ -2,8 +2,40 @@ package render
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestArticleCrossFilterControls(t *testing.T) {
+	const src = `{
+		"version":2,"title":"Totals","mark":"bar",
+		"figure":{"crossFilter":{"group":"<week>","role":"source"}},
+		"data":{"kind":"metric","records":[{"name":"All","time":"A","value":0}]},
+		"encoding":{"x":{"field":"time","type":"nominal"},"y":[{"field":"value"}]}
+	}`
+	source, err := resolveSpecDir([]byte(src), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := resolveSpecDir([]byte(strings.Replace(src, `"source"`, `"target"`, 1)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, err := RenderDocument(Document{Items: []Item{{Chart: &source}, {Chart: &target}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(html, articleFilterScript) != 1 || strings.Contains(html, "<week>") ||
+		strings.Count(html, `"group":"\u003cweek\u003e"`) != 2 {
+		t.Fatal("expected one filter controller and two escaped group names")
+	}
+	source.Spec.Figure.CrossFilter = nil
+	target.Spec.Figure.CrossFilter = nil
+	html, err = RenderDocument(Document{Items: []Item{{Chart: &source}, {Chart: &target}}})
+	if err != nil || strings.Contains(html, articleFilterScript) {
+		t.Fatalf("ordinary articles must not load filter controls: %v", err)
+	}
+}
 
 func TestCrossFilterOptionsCarryFullIndependentAxes(t *testing.T) {
 	for _, tc := range []struct {

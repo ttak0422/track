@@ -45,6 +45,9 @@ const figureCSS = `<style>
 .track-figure header,.track-figure figcaption{display:grid;gap:.25rem}
 .track-figure figcaption{font-size:.9em}
 .track-figure .chart-wrap{position:relative;margin:1rem 0}
+.track-figure .chart-filter{margin-top:.75rem;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.track-figure .chart-filter label{min-width:0}
+.track-figure .chart-filter select,.track-figure .chart-filter button{max-width:100%;font:inherit;padding:.15em .4em}
 .track-figure[data-interaction="static"] .chart-wrap{pointer-events:none}
 </style>
 `

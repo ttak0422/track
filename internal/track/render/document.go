@@ -151,6 +151,9 @@ func renderDocumentPage(escapedTitle, body string, charts []string, mdJSON strin
 		}
 		b.WriteString("  return c;\n});\n")
 		b.WriteString(`addEventListener("resize", () => instances.forEach(c => c.resize()));` + "\n")
+		if len(charts) > 1 && strings.Contains(options, `"crossFilter":`) {
+			b.WriteString(articleFilterScript)
+		}
 	}
 	if hasProse {
 		b.WriteString("const prose = " + mdJSON + ";\n")

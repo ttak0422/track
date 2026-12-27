@@ -364,6 +364,12 @@ reading cannot start a selection. Selecting the same point again, choosing
 all categories or clearing the filter restores the original options.
 Multiple sources in one group disable filtering and display a diagnostic.
 
+An HTML article rendered by `track render` has the same selection behavior
+within its own page. Controls appear for groups with a source and at least
+one target. The selection lives only in the open page, and the original
+options are retained for reset. An individual figure or SVG remains complete.
+Source-note previews and navigation between notes belong to the Web reader.
+
 A target looks up matching labels on its own category axis (y for horizontal
 bars, x otherwise), after its own filters, ordering and limits. It keeps
 all matching positions in order across every series, including gaps and
