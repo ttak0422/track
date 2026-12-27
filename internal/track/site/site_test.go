@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ttak0422/track/internal/track/config"
+	"github.com/ttak0422/track/internal/track/dataset"
 	"github.com/ttak0422/track/internal/track/index"
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/store"
@@ -1330,11 +1331,11 @@ func TestMetricsDashboardSnapshot(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "m.jsonl"), []byte("{\"name\":\"m\",\"time\":\"2026-10-01\",\"value\":1}\n"), 0600)
 	body := "```metrics-dashboard\n" + `{"title":"Saved","panels":[{"type":"timeseries","title":"Level","datasource":{"type":"track","uid":"m.jsonl"},"targets":[{"expr":"m"}]}]}` + "\n```\n"
-	got := resolveMetricsDashboardBlocks(body, dir, func(s string) (string, bool) { return "", false })
+	got := resolveMetricsDashboardBlocks(body, dir, func(s string) (string, bool) { return "", false }, new(dataset.Snapshot))
 	if !strings.Contains(got, "```metrics-snapshot") || !strings.Contains(got, `"points":1`) || strings.Contains(got, "```metrics-dashboard") {
 		t.Fatalf("snapshot: %s", got)
 	}
-	bad := resolveMetricsDashboardBlocks("```metrics-dashboard\n{}\n```", dir, func(s string) (string, bool) { return "", false })
+	bad := resolveMetricsDashboardBlocks("```metrics-dashboard\n{}\n```", dir, func(s string) (string, bool) { return "", false }, new(dataset.Snapshot))
 	if !strings.Contains(bad, "Metrics dashboard error:") {
 		t.Fatalf("bad snapshot: %s", bad)
 	}

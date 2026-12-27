@@ -587,6 +587,22 @@ the source as a JSON code block. The rest of the page remains readable.
 
 ### Resolution semantics
 
+Each `track render` invocation reads and decodes a JSONL path on first use. A
+chart, its source overlays and every chart and table in the same article share
+the decoded rows. Each use still validates the rows against its own declared
+kind. Inline records remain local to their spec.
+
+An interactive site build shares these reads across all notes, including
+[metrics dashboards](metrics-dashboards.md). Standalone file paths and
+vault-relative paths use separate scopes. Embedded sources stay under their
+data directory, including when following symlinks. Dashboard targets still
+require bare filenames. Equivalent spellings such as `values.jsonl` and
+`./values.jsonl` share a normalized path where both are allowed.
+
+The first open or decode error for a path is retained for that operation.
+Rerendering or rebuilding starts with no stored reads. Different files are
+loaded independently, so there is no common timestamp across paths.
+
 Applying a spec to records (`Spec.Resolve`) first derives the drawing form from the mark and channel
 types, then produces the aligned data that form needs (category-axis series, horizontal bars, linear
 bubble points, or a grid), recorded on `Resolved.Chart` so a renderer switches over one concrete shape:

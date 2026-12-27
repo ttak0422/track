@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ttak0422/track/internal/track/dataset"
 	"github.com/ttak0422/track/internal/track/fence"
 	"github.com/ttak0422/track/internal/track/metrics"
 	"github.com/ttak0422/track/internal/track/render"
@@ -29,9 +30,9 @@ const echartsLang = "echarts"
 // A spec that fails to load or resolve is replaced by an inline error plus the original JSON as a code
 // block — the page still publishes, matching how the live workspace shows a bad spec at the block
 // position.
-func resolveViewSpecBlocks(body, dataDir string, noteSlug func(string) (string, bool)) string {
+func resolveViewSpecBlocks(body, dataDir string, noteSlug func(string) (string, bool), files *dataset.Snapshot) string {
 	return fence.Replace(body, viewSpecLang, func(src string) string {
-		opt, err := render.EChartsOptionFromSpecDir([]byte(src), dataDir)
+		opt, err := render.EChartsOptionFromSnapshot([]byte(src), dataDir, files)
 		if err != nil {
 			return "> View Spec error: " + err.Error() + "\n\n```json\n" + src + "\n```"
 		}
@@ -78,9 +79,9 @@ func rewriteNoteValues(v any, noteSlug func(string) (string, bool)) {
 	}
 }
 
-func resolveMetricsDashboardBlocks(body, dataDir string, noteSlug func(string) (string, bool)) string {
+func resolveMetricsDashboardBlocks(body, dataDir string, noteSlug func(string) (string, bool), files *dataset.Snapshot) string {
 	return fence.Replace(body, "metrics-dashboard", func(src string) string {
-		view, err := metrics.RenderDashboard([]byte(src), dataDir, time.Time{})
+		view, err := metrics.RenderDashboardFromSnapshot([]byte(src), dataDir, time.Time{}, files)
 		if err != nil {
 			return "> Metrics dashboard error: " + err.Error() + "\n\n```json\n" + src + "\n```"
 		}

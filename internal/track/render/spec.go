@@ -3,11 +3,10 @@ package render
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
-	datamodel "github.com/ttak0422/track/internal/track/dataset"
+	"github.com/ttak0422/track/internal/track/dataset"
 	"github.com/ttak0422/track/internal/track/viewspec"
 )
 
@@ -19,7 +18,12 @@ import (
 // inline data only (the isolated-asset path); source marker overlays are likewise ignored there,
 // while line/band overlays and inline marker records travel with the spec and always render.
 func EChartsOptionFromSpecDir(specJSON []byte, dataDir string) (string, error) {
-	res, err := resolveSpecDir(specJSON, dataDir)
+	return EChartsOptionFromSnapshot(specJSON, dataDir, new(dataset.Snapshot))
+}
+
+// EChartsOptionFromSnapshot resolves one chart using the caller's build-wide data.
+func EChartsOptionFromSnapshot(specJSON []byte, dataDir string, files *dataset.Snapshot) (string, error) {
+	res, err := ResolveSpecFromSnapshot(specJSON, dataDir, files)
 	if err != nil {
 		return "", err
 	}
@@ -35,9 +39,14 @@ func SVGFromSpec(specJSON []byte) (string, error) {
 	return (SVG{}).Render(res)
 }
 
-// resolveSpecDir loads and resolves an embedded View Spec against dataDir, the shared core of the
-// embedded rendering paths (static SVG and the ECharts option endpoint).
+// resolveSpecDir starts a separate operation for an isolated chart.
 func resolveSpecDir(specJSON []byte, dataDir string) (viewspec.Resolved, error) {
+	return ResolveSpecFromSnapshot(specJSON, dataDir, new(dataset.Snapshot))
+}
+
+// ResolveSpecFromSnapshot resolves a chart and its overlays using the first read
+// of each file in this operation. An empty dataDir still permits only inline data.
+func ResolveSpecFromSnapshot(specJSON []byte, dataDir string, files *dataset.Snapshot) (viewspec.Resolved, error) {
 	vs, err := viewspec.Load(bytes.NewReader(specJSON))
 	if err != nil {
 		return viewspec.Resolved{}, err
@@ -47,11 +56,11 @@ func resolveSpecDir(specJSON []byte, dataDir string) (viewspec.Resolved, error) 
 		if dataDir == "" {
 			return viewspec.Resolved{}, fmt.Errorf("embedded chart requires inline data (data.records); data.source is not supported here")
 		}
-		if records, err = readJSONLIn(dataDir, vs.Data.Source); err != nil {
+		if records, err = readJSONLIn(files, dataDir, vs.Data.Source); err != nil {
 			return viewspec.Resolved{}, err
 		}
 	}
-	if err := datamodel.ValidateRecords(vs.Data.Kind, records); err != nil {
+	if err := dataset.ValidateRecords(vs.Data.Kind, records); err != nil {
 		return viewspec.Resolved{}, fmt.Errorf("data: %w", err)
 	}
 	res := vs.Resolve(records)
@@ -62,11 +71,11 @@ func resolveSpecDir(specJSON []byte, dataDir string) (viewspec.Resolved, error) 
 		if ov.Source == "" || dataDir == "" {
 			continue
 		}
-		ovRecords, err := readJSONLIn(dataDir, ov.Source)
+		ovRecords, err := readJSONLIn(files, dataDir, ov.Source)
 		if err != nil {
 			return viewspec.Resolved{}, fmt.Errorf("overlay[%d]: %w", i, err)
 		}
-		if err := datamodel.ValidateRecords(ov.Kind, ovRecords); err != nil {
+		if err := dataset.ValidateRecords(ov.Kind, ovRecords); err != nil {
 			return viewspec.Resolved{}, fmt.Errorf("overlay[%d]: %w", i, err)
 		}
 		res.Markers = append(res.Markers, ov.Markers(ovRecords)...)
@@ -76,20 +85,11 @@ func resolveSpecDir(specJSON []byte, dataDir string) (viewspec.Resolved, error) 
 
 // readJSONLIn reads a JSONL data source confined to dir, so a spec written in a note cannot escape the
 // vault's data directory via ".." or an absolute path (the same rule the site's asset collection uses).
-func readJSONLIn(dir, source string) ([]datamodel.Record, error) {
+func readJSONLIn(files *dataset.Snapshot, dir, source string) ([]dataset.Record, error) {
 	source = strings.TrimSpace(source)
 	if filepath.IsAbs(source) || strings.Contains(source, "..") {
 		return nil, fmt.Errorf("data source %q must be a relative path inside the vault data directory", source)
 	}
-	full := filepath.Join(dir, filepath.FromSlash(source))
-	f, err := os.Open(full)
-	if err != nil {
-		return nil, fmt.Errorf("open data %s: %w", source, err)
-	}
-	defer f.Close()
-	records, err := datamodel.ReadJSONL(f)
-	if err != nil {
-		return nil, fmt.Errorf("read data %s: %w", source, err)
-	}
-	return records, nil
+	records, _, err := files.ReadIn(dir, filepath.FromSlash(source))
+	return records, err
 }

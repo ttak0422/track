@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ttak0422/track/internal/track/dashboard"
+	"github.com/ttak0422/track/internal/track/dataset"
 	"github.com/ttak0422/track/internal/track/link"
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/store"
@@ -325,6 +326,9 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 		return Result{}, err
 	}
 
+	// A site is one render operation, even when a dashboard and a chart
+	// referring to the same file occur in different notes.
+	var files dataset.Snapshot
 	for _, d := range docs {
 		srcs := linkers[d.id]
 		byRecency(srcs)
@@ -345,8 +349,8 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 		dashData.LinkFormat = d.linkFormat
 		body = dashboard.Resolve(body, dashData)
 		if !names.standalone {
-			body = resolveMetricsDashboardBlocks(body, d.dataDir, noteSlug)
-			body = resolveViewSpecBlocks(body, d.dataDir, noteSlug)
+			body = resolveMetricsDashboardBlocks(body, d.dataDir, noteSlug, &files)
+			body = resolveViewSpecBlocks(body, d.dataDir, noteSlug, &files)
 		}
 		body = publishBodyLinks(body, d.linkFormat, d.vaultName)
 		searchBodies[d.id] = body

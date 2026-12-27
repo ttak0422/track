@@ -9,8 +9,13 @@ snapshot. The importer validates the supported subset and requires 1–48 panels
 Each panel includes its ECharts option, unit, grid column and width, source filename,
 latest observation, data modification time, point and missing counts, and per-series
 provenance. Panels with no declared unit use the single record unit without conversion.
-The renderer reads data files through `os.Root` to prevent symlink escapes. It does
+The renderer reads data files through `os.OpenInRoot` to prevent symlink escapes. It does
 not execute SQL or query functions.
+
+Series discovery, observation selection and the displayed file modification
+time use the same open file. Panels reuse the [first read of each JSONL path](visualization.md#resolution-semantics)
+for one dashboard import or render. During an interactive site build they share
+it with other dashboards and charts across notes. A new operation reads again.
 
 The canonical metric contract remains version/name/entity/time/value; null requires missing_reason.
 All optional producer metadata, including nested provenance and source versions, is retained in expandable per-series metadata. Point links accept url or href. The producer may add unit, frequency, publication_frequency, scope, source, url, asof, available_at,
