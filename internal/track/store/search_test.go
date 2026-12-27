@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ttak0422/track/internal/track/note"
@@ -781,6 +782,43 @@ func TestTitleAndTagSearchTreatLikeCharactersLiterally(t *testing.T) {
 		}
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%q: got %v, want %v", tc.query, got, tc.want)
+		}
+	}
+}
+
+func TestSearchTaggedBeyondRankBudget(t *testing.T) {
+	tags := make([]string, 55)
+	for i := range tags {
+		tags[i] = fmt.Sprintf("topic%d", i)
+	}
+	s := seedStore(t,
+		&note.Note{ID: 1, Meta: note.Metadata{Title: "a_b reference", Tags: tags}},
+		&note.Note{ID: 2, Meta: note.Metadata{Title: "a_b missing tag", Tags: tags[:53]}},
+		&note.Note{ID: 3, Meta: note.Metadata{Title: "aXb other", Tags: tags}},
+	)
+	for _, tc := range []struct {
+		n    int
+		text string
+		want []int64
+	}{
+		{51, " a_b", []int64{2, 1}},
+		{52, " a_b", []int64{2, 1}},
+		{53, " a_b", []int64{2, 1}},
+		{54, "", []int64{3, 1}},
+		{55, " a_b", []int64{1}},
+	} {
+		query := "#" + strings.Join(tags[:tc.n], " #") + tc.text
+		hits, err := s.SearchScoped(SearchQuery{Text: query}, 10, SearchTitle)
+		if err != nil {
+			t.Errorf("%d tags with %q: %v", tc.n, tc.text, err)
+			continue
+		}
+		var got []int64
+		for _, hit := range hits {
+			got = append(got, hit.NoteID)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%d tags with %q: got %v, want %v", tc.n, tc.text, got, tc.want)
 		}
 	}
 }

@@ -154,12 +154,6 @@ func rankExpr(cases []string) string {
 	if len(cases) == 0 {
 		return "0"
 	}
-	// One bit per term, so the key stays exact in the float64 it is scanned into up to 53 terms. Past
-	// that the surplus terms only break ties far down the ranking, so drop them rather than lose the
-	// key to rounding — it takes 52 #tags in one query to get there.
-	if len(cases) > 53 {
-		cases = cases[:53]
-	}
 	parts := make([]string, len(cases))
 	for i, expr := range cases {
 		parts[i] = fmt.Sprintf("(%s) * %d", expr, int64(1)<<(len(cases)-1-i))
@@ -379,6 +373,14 @@ func searchTagged(parsed parsedTaggedQuery, limit int, filter string) (string, [
 			titlePrefixRank,
 		)
 		rankArgs = append(rankArgs, parsed.Text, likeLiteral.Replace(parsed.Text)+"%")
+	}
+
+	// The packed integer has 53 exact bits in a float64. Each ranking
+	// expression binds one argument. Drop both together so the remaining
+	// filters and LIMIT keep their bindings, even with 52 tags plus text.
+	const rankBits = 53
+	if len(rankCases) > rankBits {
+		rankCases, rankArgs = rankCases[:rankBits], rankArgs[:rankBits]
 	}
 
 	sql := `SELECT ` + searchColumns + `,
