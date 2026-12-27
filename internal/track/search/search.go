@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ttak0422/track/internal/track/config"
@@ -199,6 +200,21 @@ func mark(results []store.SearchResult, match string) {
 	}
 }
 
+// An uncased character can be matched literally in SQLite without copying
+// every body into Go. Keep the existing lowercase semantics for letters with
+// case variants, including U+0130, and for malformed UTF-8 and compound queries.
+func literalBodyRune(groups [][]string) string {
+	if len(groups) != 1 || len(groups[0]) != 1 {
+		return ""
+	}
+	term := groups[0][0]
+	r, width := utf8.DecodeRuneInString(term)
+	if width != len(term) || r == utf8.RuneError || unicode.ToLower(r) != r || unicode.SimpleFold(r) != r {
+		return ""
+	}
+	return term
+}
+
 func bodySearchResults(cfg *config.Config, s *store.Store, query string, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
 	if limit <= 0 {
 		return []store.SearchResult{}, nil
@@ -214,6 +230,8 @@ func bodySearchResults(cfg *config.Config, s *store.Store, query string, limit i
 	indexed := store.BodyQueryUsesFTS(query)
 	if indexed {
 		hits, err = s.SearchBodyFTS(query, fetch)
+	} else if literal := literalBodyRune(groups); literal != "" {
+		hits, err = s.ScanCachedLiteral(literal, fetch)
 	} else {
 		hits, err = s.ScanCachedBodies(fetch, func(body string) bool { return bodyMatchesAnyGroup(body, groups) })
 	}
@@ -277,36 +295,37 @@ func cmpDesc[T ~int64](a, b T) int {
 	}
 }
 
-// bodyContainsAll reports whether body contains every term as a case-insensitive substring (implicit
-// AND), matching the substring semantics of the indexed path.
-func bodyContainsAll(body string, terms []string) bool {
-	lowerBody := strings.ToLower(body)
-	for _, term := range terms {
-		if !strings.Contains(lowerBody, strings.ToLower(term)) {
-			return false
-		}
-	}
-	return true
-}
-
 // bodyMatchesAnyGroup reports whether body satisfies any one OR group (all of that group's terms
 // present), mirroring the FTS "(a AND b) OR (c)" semantics for the scan fallback.
 func bodyMatchesAnyGroup(body string, groups [][]string) bool {
+	lowerBody := strings.ToLower(body)
+nextGroup:
 	for _, terms := range groups {
-		if bodyContainsAll(body, terms) {
-			return true
+		for _, term := range terms {
+			if !strings.Contains(lowerBody, strings.ToLower(term)) {
+				continue nextGroup
+			}
 		}
+		return true
 	}
 	return false
 }
 
 // bodyLineMatchGroups returns the 1-based line and snippet best representing the match: the first line
 // that contains every term of some satisfied OR group (the tightest match), else the first line
-// containing any query term. It returns (0, "") when no line holds a term — the title-only sentinel,
-// reached only when a group's terms straddle line breaks.
+// containing any query term. It returns (0, "") when no line holds a term.
 func bodyLineMatchGroups(body string, groups [][]string) (int, string) {
-	anyLine, anyText := 0, ""
-	for i, line := range strings.Split(body, "\n") {
+	if term := literalBodyRune(groups); term != "" {
+		before, _, found := strings.Cut(body, term)
+		if !found {
+			return 0, ""
+		}
+		line, _, _ := strings.Cut(body[strings.LastIndexByte(before, '\n')+1:], "\n")
+		return strings.Count(before, "\n") + 1, truncateSearchSnippet(strings.TrimSpace(line), 120)
+	}
+	lineNo, anyLine, anyText := 0, 0, ""
+	for line := range strings.SplitSeq(body, "\n") {
+		lineNo++
 		lowerLine := strings.ToLower(line)
 		for _, terms := range groups {
 			all, any := len(terms) > 0, false
@@ -318,10 +337,10 @@ func bodyLineMatchGroups(body string, groups [][]string) (int, string) {
 				}
 			}
 			if all {
-				return i + 1, truncateSearchSnippet(strings.TrimSpace(line), 120)
+				return lineNo, truncateSearchSnippet(strings.TrimSpace(line), 120)
 			}
 			if any && anyLine == 0 {
-				anyLine, anyText = i+1, truncateSearchSnippet(strings.TrimSpace(line), 120)
+				anyLine, anyText = lineNo, truncateSearchSnippet(strings.TrimSpace(line), 120)
 			}
 		}
 	}

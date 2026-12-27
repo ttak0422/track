@@ -52,6 +52,9 @@ func TestSearchSnapshotPinsBodiesRanksAndReadState(t *testing.T) {
 			t.Fatalf("mixed FTS generations: %+v %v", hits, err)
 		}
 	}
+	if hits, err := old.ScanCachedLiteral("検", 1); err != nil || len(hits) != 1 || hits[0].Title != "検索ノート" {
+		t.Fatalf("mixed literal search generations: %+v %v", hits, err)
+	}
 	if hits, err := old.SearchScoped("検索", 1, SearchTitle); err != nil || len(hits) != 1 {
 		t.Fatalf("mixed titles: %+v %v", hits, err)
 	}
@@ -70,6 +73,9 @@ func TestSearchSnapshotPinsBodiesRanksAndReadState(t *testing.T) {
 	}
 	if body, err := next.CachedBody(123); err != nil || body != "設定ガイド" {
 		t.Fatalf("old snippet: %q %v", body, err)
+	}
+	if hits, err := next.ScanCachedLiteral("検", 1); err != nil || len(hits) != 0 {
+		t.Fatalf("old literal search results: %+v %v", hits, err)
 	}
 	if state, err := next.ReadState(); err != nil || !state.Partial {
 		t.Fatalf("old verification state: %+v %v", state, err)

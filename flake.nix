@@ -38,7 +38,8 @@
             ./builtin
             # The CLI embeds the very same skills that Home Manager can install.
             ./plugins/track/skills
-            ./internal/track/search/testdata/body.json
+            # The Go and browser search tests must read the same fixture.
+            ./web/src/staticSearch.cases.json
           ];
 
           # The React frontend source, excluding generated/installed directories.
