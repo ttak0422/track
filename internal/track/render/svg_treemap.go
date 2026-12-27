@@ -42,7 +42,7 @@ func renderTreemap(res viewspec.Resolved) string {
 	if res.DivergingColor() {
 		lo, hi = divergingRange(lo, hi)
 	} else if lo == hi {
-		hi = lo + 1
+		lo, hi = lo-1, hi+1
 	}
 	ramp := rampFor(res)
 	color := func(v float64) string { return ramp((v - lo) / (hi - lo)) }
@@ -255,7 +255,7 @@ func divergingRange(lo, hi float64) (float64, float64) {
 }
 
 // rampFor picks the normalized color ramp for a quantitative cell value: the sequential light→dark
-// blues by default, or the market red→neutral→green when the color channel asks for the diverging
+// teals by default, or the market red→neutral→green when the color channel asks for the diverging
 // scale.
 func rampFor(res viewspec.Resolved) func(float64) string {
 	if res.DivergingColor() {
@@ -268,11 +268,8 @@ func rampFor(res viewspec.Resolved) func(float64) string {
 // (most negative), 0.5 = the neutral midpoint, 1 = candleUp (most positive) — the same three stops
 // the ECharts renderer hands its visualMap, so both outputs read alike.
 func divergeColor(t float64) string {
-	t = math.Max(0, math.Min(1, t))
 	if t < 0.5 {
-		u := t * 2 // candleDown #e15759 → divergeNeutral #f5f5f5
-		return fmt.Sprintf("#%02x%02x%02x", lerp8(0xe1, 0xf5, u), lerp8(0x57, 0xf5, u), lerp8(0x59, 0xf5, u))
+		return interpolateColor(candleDown, divergeNeutral, t*2)
 	}
-	u := t*2 - 1 // divergeNeutral #f5f5f5 → candleUp #59a14f
-	return fmt.Sprintf("#%02x%02x%02x", lerp8(0xf5, 0x59, u), lerp8(0xf5, 0xa1, u), lerp8(0xf5, 0x4f, u))
+	return interpolateColor(divergeNeutral, candleUp, t*2-1)
 }

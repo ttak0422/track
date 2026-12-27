@@ -40,6 +40,8 @@
             ./plugins/track/skills
             # The Go and browser search tests must read the same fixture.
             ./web/src/staticSearch.cases.json
+            # Check the SVG palette against the light side of the reader's theme tokens.
+            ./web/src/styles.css
           ];
 
           # The React frontend source, excluding generated/installed directories.

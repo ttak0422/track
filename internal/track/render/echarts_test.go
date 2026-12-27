@@ -95,7 +95,7 @@ func TestEChartsReaderThemeIntent(t *testing.T) {
 
 func TestEChartsAreaFillsAndBarStacks(t *testing.T) {
 	area, _ := EChartsOptionJSON(resolvedChart(viewspec.ChartArea, "S", []float64{1, 2}))
-	if !strings.Contains(area, `"areaStyle"`) || !strings.Contains(area, "rgba(78,121,167,0.3)") {
+	if !strings.Contains(area, `"areaStyle"`) || !strings.Contains(area, "rgba(48,48,48,0.3)") {
 		t.Fatalf("area should fill at the shared palette opacity: %s", area)
 	}
 	colorArea := resolvedChart(viewspec.ChartArea, "buy", []float64{1, 2})
@@ -989,10 +989,10 @@ func TestEChartsTimelinePointColors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, `"itemStyle":{"color":"#2d6a4f"}`) {
+	if !strings.Contains(out, `"itemStyle":{"color":"#2d6a4f","opacity":0.8}`) {
 		t.Fatalf("buy dot should use its explicit color: %s", out)
 	}
-	if !strings.Contains(out, `"itemStyle":{"color":"#4e79a7"}`) {
+	if !strings.Contains(out, `"itemStyle":{"color":"#b23a22","opacity":0.8}`) {
 		t.Fatalf("sell dot should take the next palette slot: %s", out)
 	}
 }

@@ -32,6 +32,35 @@ describe("chartThemeFromCSS", () => {
 });
 
 describe("applyChartTheme", () => {
+  it("keeps resolved chart slots, explicit colors and lane colors across themes", () => {
+    const option = { _trackTheme: true, series: [
+      { name: "Zulu", type: "line", color: "#303030", _trackPaletteSlot: 0 },
+      { name: "Alpha", type: "bar", color: "#b23a22", _trackPaletteSlot: 1 },
+      { name: "Explicit", type: "line", color: "#303030" },
+      { type: "scatter", data: [
+        { value: [0, 1], itemStyle: { color: "#b23a22", opacity: 0.8 }, _trackPaletteSlot: 1 },
+        { value: [0, 0], itemStyle: { color: "#303030" } },
+      ] },
+    ] };
+    const before = JSON.stringify(option);
+    const { series } = applyChartTheme(option, THEME) as any;
+    expect(series.slice(0, 3).map((s: any) => s.color)).toEqual([...THEME.palette, "#303030"]);
+    expect(series[3].data[0].itemStyle).toEqual({ color: THEME.palette[1], opacity: 0.8 });
+    expect(series[3].data[1].itemStyle.color).toBe("#303030");
+    expect(JSON.stringify(series)).not.toContain("_trackPaletteSlot");
+    expect(chartSeriesKey(option)[0]).toBe("Zulu: solid line, circle markers");
+    expect(JSON.stringify(option)).toBe(before);
+  });
+
+  it("prefers the dashboard's reserved identities over a chart's local positions", () => {
+    const option = { _trackTheme: true, _trackSeriesOrder: ["a", "b"], series: [
+      { id: "b", type: "line", color: "#303030", _trackPaletteSlot: 0 },
+    ] };
+    const { series } = applyChartTheme(option, THEME) as any;
+    expect(series[0].color).toBe(THEME.palette[1]);
+    expect(series[0].symbol).toBe("diamond");
+  });
+
   it("recolors palette, text, axes, and overlay geometry without mutating the input", () => {
     const option = {
       _trackTheme: true,
