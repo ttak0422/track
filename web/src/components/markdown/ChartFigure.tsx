@@ -10,8 +10,8 @@ function dimension(value: unknown, min: number, max: number) {
 
 // The same component accepts raw ECharts JSON. Never let a raw extension
 // inject a link or React props skipped by View Spec validation.
-function sourceLink(value: unknown) {
-  if (typeof value !== "string" || !/^https?:\/\//i.test(value)) return;
+export function chartSourceLink(value: unknown) {
+  if (typeof value !== "string" || !/^https?:\/\/[^/\s]/i.test(value) || /[\s\\]/.test(value)) return;
   try {
     const url = new URL(value);
     if (!url.username && !url.password) return url.href;
@@ -28,7 +28,7 @@ export function chartFigure(value: unknown) {
   const sources = (Array.isArray(f.sources) ? f.sources : []).flatMap((s: unknown) => {
     if (!s || typeof s !== "object") return [];
     const { label, href } = s as Record<string, unknown>;
-    return text(label) ? [{ label: text(label), href: sourceLink(href) }] : [];
+    return text(label) ? [{ label: text(label), href: chartSourceLink(href) }] : [];
   });
   const interaction = f.interaction === "static" || f.interaction === "inspect" ? f.interaction : "explore";
   return {

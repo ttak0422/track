@@ -1,5 +1,5 @@
 import { reportRecoverable } from "../../recovery";
-import { useNavigate } from "@tanstack/react-router";
+import { attachDetailTooltip, useChartEvidence } from "./chartEvidence";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useThemeVersion } from "../../hooks/useThemeVersion";
 import { useVisible } from "../../hooks/useVisible";
@@ -37,7 +37,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
   const interaction = figure?.interaction ?? "explore";
   const seriesKey = chartSeriesKey(option);
   const { ref: containerRef, visible } = useVisible<HTMLDivElement>();
-  const navigate = useNavigate();
+  const bindEvidence = useChartEvidence();
   // Redraw with the new colors when the app theme flips; the option itself is theme-neutral and
   // recolored at draw time (applyChartTheme).
   const themeVersion = useThemeVersion();
@@ -78,6 +78,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
     let disposed = false;
     setFailed(false);
     let chart: import("echarts").ECharts | undefined;
+    let unbindEvidence: (() => void) | undefined;
     let observer: ResizeObserver | undefined;
     void loadECharts().then((echarts) => {
       if (disposed || !containerRef.current) {
@@ -89,7 +90,8 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
       const theme = chartThemeFromCSS();
       const themed = applyChartTheme(option, theme);
       delete themed._trackFigure;
-      attachDetailTooltip(themed);
+      if (interaction === "static") themed.tooltip = { show: false };
+      else attachDetailTooltip(themed);
       suppressBoxLabels(themed);
       applyRailChrome(themed, {
         aboveHeight,
@@ -97,24 +99,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
         labelBackground: theme.panel,
       });
       chart.setOption(themed, { notMerge: true });
-      // A datum can carry provenance the Go engine put on it (see the View Spec's encoding.href and
-      // the overlay event url/note): clicking opens the source URL, or navigates to the referenced
-      // vault note when there is no URL. off() first — the instance survives option updates, and the
-      // handler must not stack.
-      chart.off("click");
-      chart.on("click", (params: unknown) => {
-        if (interaction === "static") return;
-        const data = (params as { data?: { href?: unknown; note?: unknown } }).data;
-        const href = typeof data?.href === "string" ? data.href : "";
-        const note = typeof data?.note === "string" ? data.note : "";
-        if (/^https?:\/\//i.test(href)) {
-          window.open(href, "_blank", "noopener,noreferrer");
-          return;
-        }
-        if (note !== "") {
-          void navigate({ to: "/notes/$noteId", params: { noteId: note } });
-        }
-      });
+      if (interaction !== "static") unbindEvidence = bindEvidence(chart, el);
       // Refine each annotation box's anchor to the true axis pixel, and hide boxes whose marker sits
       // outside the current dataZoom window. The rail's lanes are frozen at the full range, so this
       // only ever slides or hides boxes — the rail's height never moves during a gesture.
@@ -149,9 +134,10 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
     });
     return () => {
       disposed = true;
+      unbindEvidence?.();
       observer?.disconnect();
     };
-  }, [option, visible, themeVersion, navigate, rail, layout, aboveHeight, interaction]);
+  }, [option, visible, themeVersion, bindEvidence, rail, layout, aboveHeight, interaction]);
 
   // Dispose the ECharts instance only on unmount; the option effect above reuses it across updates.
   useEffect(() => {
@@ -328,85 +314,7 @@ export function suppressBoxLabels(option: Record<string, unknown>): void {
   }
 }
 
-// A tooltip param's shape, narrowed to what the detail formatter reads. detail rows come from the
-// View Spec's encoding.detail channel, carried on each data item by the Go engine.
-interface TooltipParam {
-  name?: string;
-  axisValueLabel?: string;
-  seriesName?: string;
-  marker?: string;
-  value?: unknown;
-  data?: { detail?: unknown };
-}
-
-// attachDetailTooltip installs a generic tooltip formatter when any datum carries detail rows: the
-// default series/value lines plus one "label: value" line per detail field. What to show is decided
-// by the spec (Go side); this only renders it. Charts without detail keep the ECharts default.
-export function attachDetailTooltip(option: Record<string, unknown>): void {
-  if (!chartHasDetail(option)) {
-    return;
-  }
-  const tooltip = (option.tooltip as Record<string, unknown> | undefined) ?? {};
-  option.tooltip = { ...tooltip, formatter: detailTooltipFormatter };
-}
-
-function chartHasDetail(option: Record<string, unknown>): boolean {
-  const series = Array.isArray(option.series) ? option.series : [];
-  return series.some((s) => {
-    const data = (s as { data?: unknown }).data;
-    return (
-      Array.isArray(data) &&
-      data.some((d) => typeof d === "object" && d !== null && "detail" in d)
-    );
-  });
-}
-
-// detailTooltipFormatter renders both trigger shapes (axis = array of params, item = one param):
-// header, then per-series value lines, then the datum's detail rows. Values come from note data, so
-// everything is HTML-escaped; the marker span is ECharts-generated and safe.
-export function detailTooltipFormatter(params: unknown): string {
-  const items = (Array.isArray(params) ? params : [params]) as TooltipParam[];
-  const lines: string[] = [];
-  const head = items[0]?.axisValueLabel ?? items[0]?.name;
-  if (head) {
-    lines.push(escapeHTML(String(head)));
-  }
-  const seen = new Set<string>();
-  for (const p of items) {
-    if (p?.seriesName) {
-      const v = Array.isArray(p.value) ? p.value[p.value.length - 1] : p.value;
-      lines.push(`${p.marker ?? ""}${escapeHTML(p.seriesName)}: ${escapeHTML(formatValue(v))}`);
-    }
-    const detail = p?.data?.detail;
-    if (!Array.isArray(detail)) {
-      continue;
-    }
-    for (const row of detail) {
-      const kv = row as { label?: unknown; value?: unknown };
-      const line = `${escapeHTML(String(kv?.label ?? ""))}: ${escapeHTML(String(kv?.value ?? ""))}`;
-      // Several series share one record's detail (the engine mirrors it), so dedupe across series.
-      if (!seen.has(line)) {
-        seen.add(line);
-        lines.push(line);
-      }
-    }
-  }
-  return lines.join("<br/>");
-}
-
-function formatValue(v: unknown): string {
-  if (v === null || v === undefined) {
-    return "-";
-  }
-  return String(v);
-}
-
-function escapeHTML(s: string): string {
-  return s.replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c,
-  );
-}
+export { attachDetailTooltip, detailTooltipFormatter } from "./chartEvidence";
 
 // EChartsFence renders a fenced ```echarts block: a pre-resolved ECharts option the static export
 // emits in place of ```viewspec fences. A body that is not a JSON object falls back to a plain code
