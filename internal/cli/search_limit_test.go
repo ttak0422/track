@@ -80,3 +80,59 @@ func TestFederatedSearchSignalsAdditionalMatches(t *testing.T) {
 		}
 	}
 }
+
+// A direct reference can name a different document than the highest-ranked
+// title. A passage can be outside the first page, or on an already listed note.
+func TestSearchReferenceAndRetryAcrossVaults(t *testing.T) {
+	home, work, cache := canonicalTestPath(t, t.TempDir()), canonicalTestPath(t, t.TempDir()), t.TempDir()
+	registry := map[string]string{"home": home, "work": work}
+	exact := linkDocument(t, home, "page", "1", "検索", "検索 summary")
+	for i := 2; i <= 51; i++ {
+		id := strconv.Itoa(i)
+		linkDocument(t, home, "page", id, "検索 aXb "+id, "unrelated")
+	}
+	linkDocument(t, home, "page", "700", "Different document", "different")
+	linkDocument(t, work, "page", "701", "700.md", "different")
+	target := linkDocument(t, work, "page", "700", "Evidence", "first line\n検索 a_b")
+	run := func(args ...string) map[string]any {
+		t.Helper()
+		out, code := runWithRegistryCache(t, cache, home, registry, args...)
+		if code != 0 {
+			t.Fatalf("%v: %v", args, out)
+		}
+		return out
+	}
+	run("search", "--refresh-only")
+	first := run("search", "--cached", "--query", "検索")
+	head := first["results"].([]any)
+	if len(head) != 50 || first["truncated"] != true || head[0].(map[string]any)["path"] != exact {
+		t.Fatalf("expected a full page starting with the exact title: %v", first)
+	}
+	all := run("search", "--cached", "--query", "検索", "--limit", "52")
+	rows := all["results"].([]any)
+	if len(rows) != 52 || all["truncated"] != nil || !reflect.DeepEqual(rows[:50], head) || rows[51].(map[string]any)["path"] != target {
+		t.Fatalf("missing the distinct body hit after a wider retry: %v", all)
+	}
+	if resolved := run("--vault", "home", "resolve", "--term", "検索"); resolved["path"] != exact {
+		t.Fatal(resolved)
+	}
+	for _, tc := range []struct {
+		args  []string
+		match string
+	}{
+		{[]string{"search", "--query", "a_b", "--limit", "1"}, "body"},
+		{[]string{"search", "--cached", "--scope", "body", "--query", "検索 a_b"}, "body"},
+		{[]string{"--vault", "work", "search", "--cached", "--scope", "path", "--query", "700.md"}, "path"},
+	} {
+		out := run(tc.args...)
+		results := out["results"].([]any)
+		if len(results) != 1 || out["truncated"] != nil {
+			t.Errorf("%v: %v", tc.args, out)
+			continue
+		}
+		hit := results[0].(map[string]any)
+		if hit["path"] != target || hit["match"] != tc.match || (tc.match == "body" && hit["line"] != float64(2)) {
+			t.Errorf("%v: %v", tc.args, hit)
+		}
+	}
+}
