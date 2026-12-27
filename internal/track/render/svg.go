@@ -32,14 +32,6 @@ type svgGeom struct {
 func (g svgGeom) plotW() float64 { return g.w - g.left - g.right }
 func (g svgGeom) plotH() float64 { return g.h - g.top - g.bottom }
 
-// seriesPalette cycles per series index and is shared by both renderers, so the same spec draws its
-// series (including a color-channel category split) in the same deterministic colors everywhere. Six
-// distinct hues are plenty for a readable chart; the heatmap's quantitative color ramp (heatColor) is
-// a separate scale and unaffected.
-var seriesPalette = []string{"#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948"}
-
-func seriesColor(i int) string { return seriesPalette[i%len(seriesPalette)] }
-
 // seriesStyle is a series' resolved visual style: its color (an encoding.color.colors override or
 // the shared palette), draw opacity, stroke width, and stroke pattern. It is computed once per
 // series from the same Resolved helpers the ECharts renderer reads, so a styled spec draws alike in
@@ -433,7 +425,7 @@ func writeAreaFill(b *strings.Builder, g svgGeom, centers, vals []float64, lo, h
 const (
 	candleUp       = "#59a14f"
 	candleDown     = "#e15759"
-	divergeNeutral = "#f5f5f5"
+	divergeNeutral = "#f3f2ee"
 )
 
 // candleExtraColor colors a candlestick's extra series (index si past the four OHLC components).

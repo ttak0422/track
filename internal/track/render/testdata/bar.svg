@@ -12,14 +12,14 @@
 <text x="177.33" y="440" font-size="11" text-anchor="middle" fill="#333333">a</text>
 <text x="420.00" y="440" font-size="11" text-anchor="middle" fill="#333333">b</text>
 <text x="662.67" y="440" font-size="11" text-anchor="middle" fill="#333333">c</text>
-<rect x="80.27" y="296.00" width="97.07" height="128.00" fill="#4e79a7"/>
-<rect x="322.93" y="168.00" width="97.07" height="256.00" fill="#4e79a7"/>
-<rect x="565.60" y="40.00" width="97.07" height="384.00" fill="#4e79a7"/>
-<rect x="177.33" y="40.00" width="97.07" height="384.00" fill="#f28e2b"/>
-<rect x="420.00" y="168.00" width="97.07" height="256.00" fill="#f28e2b"/>
-<rect x="662.67" y="296.00" width="97.07" height="128.00" fill="#f28e2b"/>
-<rect x="766" y="45" width="10" height="10" fill="#4e79a7"/>
+<rect x="80.27" y="296.00" width="97.07" height="128.00" fill="#303030"/>
+<rect x="322.93" y="168.00" width="97.07" height="256.00" fill="#303030"/>
+<rect x="565.60" y="40.00" width="97.07" height="384.00" fill="#303030"/>
+<rect x="177.33" y="40.00" width="97.07" height="384.00" fill="#b23a22"/>
+<rect x="420.00" y="168.00" width="97.07" height="256.00" fill="#b23a22"/>
+<rect x="662.67" y="296.00" width="97.07" height="128.00" fill="#b23a22"/>
+<rect x="766" y="45" width="10" height="10" fill="#303030"/>
 <text x="762" y="54" font-size="11" text-anchor="end" fill="#333333">S1</text>
-<rect x="766" y="61" width="10" height="10" fill="#f28e2b"/>
+<rect x="766" y="61" width="10" height="10" fill="#b23a22"/>
 <text x="762" y="70" font-size="11" text-anchor="end" fill="#333333">S2</text>
 </svg>

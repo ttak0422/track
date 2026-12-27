@@ -221,10 +221,12 @@ group:
   slot (an override never shifts the other series' colors).
 - `color.opacity` (0..1) fades every split series — the "show the data, de-emphasize it" knob for
   charts whose emphasis rides on an overlay line.
-- Categories and x labels accumulate in **first-seen order**, so the same input always produces the
-  same series order — and therefore the same colors. Both renderers assign colors from the same
-  fixed palette by series index, so a spec is colored identically in HTML and SVG output. The
-  heatmap's light→dark value ramp is a separate scale and is unaffected.
+- Categories and x labels accumulate in **first-seen order**. Each series
+  reserves a palette position even if it has an explicit color. The six
+  positions repeat. SVG and standalone HTML use the reader's light colors.
+  The dark reader takes the corresponding dark-theme token. Specify
+  `color.colors` for a category whose position can change across inputs.
+  The reader preserves explicit colors in both themes.
 - A category with no record at some x label contributes `NaN` there (a gap, not a zero). A repeated
   `(x, category)` pair keeps the later record's value (and the overlay series' value at that label
   likewise keeps the later record's).
@@ -605,7 +607,7 @@ articles and the Web snapshot builder all use it.
   linear axes with a **per-item `symbolSize`** (2× the resolved radius), so the option stays pure JSON
   — no size callbacks; a nominal y (timeline) is a category-lane scatter sized the same way.
 - A `rect` (heatmap) uses the native heatmap series with a `visualMap` spanning the same light→dark
-  blue ramp as the SVG renderer; with `scale: "diverging"` the map runs the market red→neutral→green
+  teal ramp as the SVG renderer. With `scale: "diverging"` the map runs the market red→neutral→green
   over a zero-symmetric domain instead.
 - A `treemap` uses the native treemap series: leaves carry `[size, value]` items (nested under
   first-seen-order group items, which label their band via `upperLabel`) and a continuous
@@ -614,8 +616,12 @@ articles and the Web snapshot builder all use it.
   not a drill-down.
 - A series with `axis: "y2"` is bound to a right-hand secondary value axis (its gridlines kept off the
   chart area); single-axis charts define one axis.
-- Every chart carries the fixed palette shared with the `svg` renderer, so colors are deterministic
-  and identical across renderers. `NaN`/`Inf` values are emitted as JSON `null` (a gap).
+- Generated series and timeline dots carry `_trackPaletteSlot` for default colors.
+  The reader uses this index in the active theme. A timeline uses lane order
+  or first-seen category order. Dashboard IDs reserve positions across periods.
+  Raw ECharts inputs keep their existing ID/name ordering. Heatmaps and
+  treemaps share quantitative scales. Negative and positive endpoints match
+  the candle colors. `NaN`/`Inf` values are emitted as JSON `null` (a gap).
 - **Interactions are derived mechanically** from the drawing form — no spec vocabulary: every
   category-x chart gets an inside (wheel/pinch/drag) x zoom, one with more than 30 categories also
   gets a range slider, and the axis tooltip's pointer is a band shadow on bar-shaped charts and a

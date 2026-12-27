@@ -12,9 +12,9 @@
 <text x="50" y="104.00" font-size="11" text-anchor="end" dominant-baseline="middle" fill="#333333">a</text>
 <text x="50" y="232.00" font-size="11" text-anchor="end" dominant-baseline="middle" fill="#333333">b</text>
 <text x="50" y="360.00" font-size="11" text-anchor="end" dominant-baseline="middle" fill="#333333">c</text>
-<rect x="56.00" y="52.80" width="728.00" height="102.40" fill="#4e79a7"/>
-<rect x="56.00" y="180.80" width="485.33" height="102.40" fill="#4e79a7"/>
-<rect x="56.00" y="308.80" width="242.67" height="102.40" fill="#4e79a7"/>
-<rect x="766" y="45" width="10" height="10" fill="#4e79a7"/>
+<rect x="56.00" y="52.80" width="728.00" height="102.40" fill="#303030"/>
+<rect x="56.00" y="180.80" width="485.33" height="102.40" fill="#303030"/>
+<rect x="56.00" y="308.80" width="242.67" height="102.40" fill="#303030"/>
+<rect x="766" y="45" width="10" height="10" fill="#303030"/>
 <text x="762" y="54" font-size="11" text-anchor="end" fill="#333333">S1</text>
 </svg>

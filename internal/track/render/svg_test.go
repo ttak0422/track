@@ -659,7 +659,7 @@ func TestSVGTimelinePointColors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, `fill="#2d6a4f"`) || !strings.Contains(out, `fill="#4e79a7"`) {
+	if !strings.Contains(out, `fill="#2d6a4f"`) || !strings.Contains(out, `fill="#b23a22"`) {
 		t.Fatalf("timeline dots should carry per-point colors: %s", out)
 	}
 	unsafe := res

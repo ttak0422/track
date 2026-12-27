@@ -354,6 +354,10 @@ func applySeriesStyle(es map[string]any, res viewspec.Resolved, seriesIndex int,
 			es["color"] = color
 		}
 	}
+	if _, explicit := es["color"]; !explicit {
+		es["color"] = seriesColor(paletteIndex)
+		es["_trackPaletteSlot"] = paletteIndex
+	}
 	op := res.SeriesOpacity(seriesIndex)
 	if op != nil {
 		es["itemStyle"] = map[string]any{"opacity": *op}
@@ -668,7 +672,7 @@ func buildTimeline(opt map[string]any, res viewspec.Resolved) {
 	opt["xAxis"] = map[string]any{"type": "category", "data": grid.Cols}
 	opt["yAxis"] = map[string]any{"type": "category", "data": grid.Rows, "inverse": true}
 	lo, hi := gridValueRange(grid.Cells)
-	palette := gridColorPalette(res)
+	slots := timelineSlots(res)
 	var data []any
 	for _, c := range grid.Cells {
 		if c.Col >= len(grid.Cols) || c.Row >= len(grid.Rows) {
@@ -681,22 +685,18 @@ func buildTimeline(opt map[string]any, res viewspec.Resolved) {
 			item["value"] = []any{grid.Cols[c.Col], grid.Rows[c.Row], c.Value}
 		}
 		item["symbolSize"] = 2 * r
-		if color, ok := palette[c.Color]; ok {
-			// Per-point category color: the spec's explicit map or the shared palette in first-seen
-			// order, so buy/sell-style categories stay distinguishable without lane splitting.
-			style := map[string]any{"color": color}
-			if op := res.Spec.Encoding.Color.Opacity; op != nil {
-				style["opacity"] = *op
-			}
-			item["itemStyle"] = style
+		color, slot, opacity := timelineStyle(res, slots, c)
+		if slot >= 0 {
+			item["_trackPaletteSlot"] = slot
 		}
+		item["itemStyle"] = map[string]any{"color": color, "opacity": opacity}
 		data = append(data, item)
 	}
 	opt["series"] = []any{map[string]any{"type": "scatter", "data": data}}
 }
 
 // buildHeatmap fills the grid cells colored by value through a visualMap using the same light→dark
-// blue ramp as the SVG renderer. A cell without a value is simply absent (the background shows).
+// teal ramp as the SVG renderer. A cell without a value is simply absent (the background shows).
 func buildHeatmap(opt map[string]any, res viewspec.Resolved) {
 	grid := res.Grid
 	if grid == nil {
@@ -739,11 +739,7 @@ func valueVisualMap(res viewspec.Resolved, dimension int, lo, hi float64) map[st
 		vm["dimension"] = dimension
 	}
 	if res.DivergingColor() {
-		m := math.Max(math.Abs(lo), math.Abs(hi))
-		if m == 0 { // all-zero values: keep a non-degenerate domain
-			m = 1
-		}
-		vm["min"], vm["max"] = -m, m
+		vm["min"], vm["max"] = divergingRange(lo, hi)
 		vm["inRange"] = map[string]any{"color": []string{candleDown, divergeNeutral, candleUp}}
 	}
 	return vm
@@ -788,7 +784,7 @@ func buildTreemap(opt map[string]any, res viewspec.Resolved) {
 	if math.IsInf(lo, 1) { // no drawable node at all
 		lo, hi = 0, 1
 	}
-	if lo == hi {
+	if lo == hi && !res.DivergingColor() {
 		lo, hi = lo-1, hi+1
 	}
 	opt["visualMap"] = valueVisualMap(res, 1, lo, hi)
@@ -1242,34 +1238,6 @@ addEventListener("resize", () => { chart.resize(); boxedAnnotations(chart, optio
 </script>` + "\n")
 	b.WriteString("</body>\n</html>\n")
 	return b.String()
-}
-
-// gridColorPalette maps a grid's color categories to colors: explicit encoding.color.colors entries
-// win, everything else takes the shared palette in first-seen cell order (an explicit entry never
-// shifts the other categories' palette slots, matching the series split). It returns nil when the
-// spec carries no color channel.
-func gridColorPalette(res viewspec.Resolved) map[string]string {
-	c := res.Spec.Encoding.Color
-	if c == nil || res.Grid == nil {
-		return nil
-	}
-	out := map[string]string{}
-	slot := 0
-	for _, cell := range res.Grid.Cells {
-		if cell.Color == "" {
-			continue
-		}
-		if _, ok := out[cell.Color]; ok {
-			continue
-		}
-		if v, ok := c.Colors[cell.Color]; ok {
-			out[cell.Color] = v
-			continue
-		}
-		out[cell.Color] = seriesColor(slot)
-		slot++
-	}
-	return out
 }
 
 // gaugeZoneColors paint a gauge's dial zones bottom-up (green → yellow → orange → red, the market

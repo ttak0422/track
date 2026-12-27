@@ -12,6 +12,6 @@
 <text x="177.33" y="440" font-size="11" text-anchor="middle" fill="#333333">a</text>
 <text x="420.00" y="440" font-size="11" text-anchor="middle" fill="#333333">b</text>
 <text x="662.67" y="440" font-size="11" text-anchor="middle" fill="#333333">c</text>
-<rect x="766" y="45" width="10" height="10" fill="#4e79a7"/>
+<rect x="766" y="45" width="10" height="10" fill="#303030"/>
 <text x="762" y="54" font-size="11" text-anchor="end" fill="#333333">S1</text>
 </svg>
