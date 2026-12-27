@@ -399,6 +399,44 @@ filtering use `all` with comparison operators:
 compare numerically when both the record value and `value` parse as numbers, otherwise lexically — so
 ISO timestamps and numeric fields both order correctly. Shorthand and `all` combine.
 
+### Cross-filtering category charts
+
+Set `figure.crossFilter` to `{"group":"week","role":"source"}` on one
+overview figure and `{"group":"week","role":"target"}` on each linked
+detail figure. A group name is a nonblank, trimmed single line. Names and
+category labels are case-sensitive. The resolved option carries this same
+object inside `_trackFigure`. Participation is explicit and requires the
+default `explore` interaction.
+
+Supported forms are line, area, bar, horizontal bar and category scatter.
+Multiple aligned series, stacks and color splits keep their per-category
+values. Rolling windows span categories and cannot participate. Source
+figures reject `encoding.href` and `encoding.note` because clicking a point
+selects its category. Targets keep their links but reject overlays anchored
+to the full chart. A chart without `crossFilter` retains its usual behavior.
+
+Each web reader Markdown view owns its groups. Other notes, panes, included
+documents and previews never share selections. A source keeps its full
+axis. Selecting a drawn point or using the keyboard-accessible selector
+chooses an exact label. Blank labels and categories without any finite
+reading cannot start a selection. Selecting the same point again, choosing
+all categories or clearing the filter restores the original options.
+Multiple sources in one group disable filtering and display a diagnostic.
+
+An HTML article rendered by `track render` has the same selection behavior
+within its own page. Controls appear for groups with a source and at least
+one target. The selection lives only in the open page, and the original
+options are retained for reset. An individual figure or SVG remains complete.
+Source-note previews and navigation between notes belong to the Web reader.
+
+A target looks up matching labels on its own category axis (y for horizontal
+bars, x otherwise), after its own filters, ordering and limits. It keeps
+all matching positions in order across every series, including gaps and
+per-record evidence. It never recomputes totals. No matching category and
+an all-missing match are distinct empty states. Zero is a valid match.
+The reduced view drops the original zoom offsets and shows symbols even for
+an isolated line or area value.
+
 ### Evidence on data points
 
 All marks accept `detail`, `href` and `note` on their encoding. The resolver

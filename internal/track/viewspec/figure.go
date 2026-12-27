@@ -18,11 +18,43 @@ type Figure struct {
 	Width       int            `json:"width,omitempty"`
 	Height      int            `json:"height,omitempty"`
 	Interaction string         `json:"interaction,omitempty"`
+	CrossFilter *CrossFilter   `json:"crossFilter,omitempty"`
+}
+
+// CrossFilter opts a category chart into a document-local selection. A source
+// publishes category labels, and targets match those labels on their own axes.
+type CrossFilter struct {
+	Group string `json:"group"`
+	Role  string `json:"role"`
 }
 
 type FigureSource struct {
 	Label string `json:"label"`
 	Href  string `json:"href,omitempty"`
+}
+
+func (s Spec) validateCrossFilter() error {
+	link := s.Figure.CrossFilter
+	if link == nil {
+		return nil
+	}
+	switch s.chart() {
+	case ChartLine, ChartArea, ChartBar, ChartHBar, ChartScatter:
+	default:
+		return fmt.Errorf("view spec: figure.crossFilter needs a category-axis line, area, bar or point chart")
+	}
+	for _, y := range s.Encoding.Y {
+		if y.Window > 1 {
+			return fmt.Errorf("view spec: figure.crossFilter cannot isolate a category of a rolling window")
+		}
+	}
+	if link.Role == "source" && (s.Encoding.Href != nil || s.Encoding.Note != nil) {
+		return fmt.Errorf("view spec: figure.crossFilter source clicks select categories, move encoding.href and encoding.note to a target")
+	}
+	if link.Role == "target" && len(s.Overlays) != 0 {
+		return fmt.Errorf("view spec: figure.crossFilter target cannot keep overlays anchored to the unfiltered chart")
+	}
+	return nil
 }
 
 // Validate checks figure metadata, including source links rendered as HTML or SVG.
@@ -43,6 +75,17 @@ func (f Figure) Validate(title string) error {
 	}
 	if f.Interaction == "static" && f.Hint != "" {
 		return fmt.Errorf("view spec: a static figure cannot have an interaction hint")
+	}
+	if link := f.CrossFilter; link != nil {
+		if f.Interaction != "" && f.Interaction != "explore" {
+			return fmt.Errorf("view spec: figure.crossFilter requires explore interaction")
+		}
+		if link.Group == "" || strings.TrimSpace(link.Group) != link.Group || strings.ContainsAny(link.Group, "\n\r") {
+			return fmt.Errorf("view spec: figure.crossFilter.group must be a nonblank, trimmed, single-line name")
+		}
+		if link.Role != "source" && link.Role != "target" {
+			return fmt.Errorf("view spec: figure.crossFilter.role must be source or target")
+		}
 	}
 	for i, src := range f.Sources {
 		if strings.TrimSpace(src.Label) == "" {

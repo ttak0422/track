@@ -27,7 +27,7 @@ export function useChartEvidence() {
   const navigate = useNavigate();
   const vault = useContext(NoteVaultContext);
   const { open, scheduleClose } = useOptionalFloating() ?? {};
-  return useCallback((chart: import("echarts").ECharts, el: HTMLElement) => {
+  return useCallback((chart: import("echarts").ECharts, el: HTMLElement, select?: (params: unknown) => boolean) => {
     let timer: number | undefined;
     let opened: string | undefined;
     function leave() {
@@ -38,6 +38,7 @@ export function useChartEvidence() {
     }
     function click(params: unknown) {
       leave();
+      if (select?.(params)) return;
       const { href, note } = links(fields(fields(params)?.data));
       if (href) window.open(href, "_blank", "noopener,noreferrer");
       else if (note) void navigate({ to: "/notes/$noteId", params: { noteId: qualify(vault, note) } });

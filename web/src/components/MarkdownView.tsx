@@ -51,6 +51,7 @@ import {
 } from "./markdown/plugins";
 import { tocEntries } from "./markdown/toc";
 import { EChartsFence } from "./markdown/EChartsBlock";
+import { ChartFilterScope } from "./markdown/ChartFilters";
 import { MetricsDashboard, MetricsSnapshot } from "./markdown/MetricsDashboard";
 import { GrafanaFrame } from "./markdown/GrafanaFrame";
 import { ViewSpecChart } from "./markdown/ViewSpecChart";
@@ -273,9 +274,11 @@ function VaultMarkdownView({
                 <div><p className="muted">Preview is unavailable. Showing the note source.</p><pre><code>{source}</code></pre></div>
               </>
             }>
-              <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents}>
-                {source}
-              </Markdown>
+              <ChartFilterScope source={source}>
+                <Markdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents}>
+                  {source}
+                </Markdown>
+              </ChartFilterScope>
             </FeatureBoundary>
             {markdown.trim() === "" ? <p className="muted">Empty note.</p> : null}
             {copyPath && copyRange ? (
