@@ -21,6 +21,7 @@ import "github.com/ttak0422/track/internal/track/config"
 // 13: include relative Markdown references in the link graph.
 // 14: track body and sidecar file versions independently of ranking timestamps.
 // 15: index overlapping character pairs and order cached bodies by recency.
+// 16: distinguish page, record and journal bodies before limiting search results.
 const schemaVersion = config.IndexSchemaVersion
 
 // schemaSQL defines a rebuildable SQLite index, not the primary source of truth.
@@ -32,6 +33,7 @@ CREATE TABLE index_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE notes (
   id         INTEGER PRIMARY KEY,
   kind       TEXT NOT NULL DEFAULT 'note',
+  body_dir   TEXT NOT NULL DEFAULT 'note',
   title      TEXT NOT NULL DEFAULT '',
   created    TEXT,
   mtime      INTEGER NOT NULL DEFAULT 0,

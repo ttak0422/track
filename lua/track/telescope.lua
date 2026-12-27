@@ -178,10 +178,7 @@ local function search_quickfix(actions, picker, current)
    actions.open_qflist:replace_if(function() return blocked end, function() blocked = false end)
 end
 
--- Handle <CR> for the search pickers: open the highlighted note, or—when the
--- search matched nothing—create a note titled with the current prompt. Note
--- creation is gated behind <CR> alone so that moving through the results
--- (e.g. <C-n>) never mints a note by accident.
+-- Only <CR> on a complete, empty page search can create a new page.
 local function select_or_create(telescope, prompt_bufnr, finder, prompt)
    local selection = telescope.action_state.get_selected_entry()
    local title = vim.trim(prompt)
@@ -199,12 +196,16 @@ local function select_or_create(telescope, prompt_bufnr, finder, prompt)
       vim.notify("track: incomplete search. Check the vault with track doctor before creating a note.", vim.log.levels.WARN)
       return
    end
-   telescope.actions.close(prompt_bufnr)
-   if title == "" then
-      vim.notify("track: type a title to create a note", vim.log.levels.WARN)
+   if finder.kind ~= "page" then
+      vim.notify("track: no matching " .. finder.kind .. "s", vim.log.levels.INFO)
       return
    end
-   require("track.create").create(title)
+   telescope.actions.close(prompt_bufnr)
+   if title == "" then
+      vim.notify("track: type a title to create a page", vim.log.levels.WARN)
+      return
+   end
+   require("track.create").open_page(title)
 end
 
 local function backlink_title(backlink)
@@ -278,6 +279,10 @@ end
 
 local function pick(scope, opts)
    opts = opts or {}
+   if opts.kind and opts.kind ~= "page" and opts.kind ~= "record" and opts.kind ~= "journal" then
+      vim.notify("track: search kind must be page, record or journal", vim.log.levels.ERROR)
+      return
+   end
    local source_path = editor_view.current_source()
    local telescope = load_telescope()
    if not telescope then
@@ -288,7 +293,6 @@ local function pick(scope, opts)
    local picker_opts = vim.tbl_extend("force", opts, {
       default_text = opts.default_text or opts.query,
    })
-   local title = opts.prompt_title or ("Track " .. scope .. " search")
    local function current_prompt(prompt_bufnr)
       local picker = telescope.action_state.get_current_picker(prompt_bufnr)
       local line = vim.api.nvim_buf_get_lines(prompt_bufnr, 0, 1, false)[1] or ""
@@ -300,10 +304,12 @@ local function pick(scope, opts)
    end
    local finder = require("track.search_finder").new({
       scope = scope,
+      kind = opts.kind,
       limit = limit,
       entry_maker = make_entry_maker(telescope, scope),
       is_current = is_current,
    })
+   local title = opts.prompt_title or ("Track " .. finder.kind .. " " .. scope .. " search")
 
    -- Show incomplete results in the picker itself. Repeated edits to the
    -- prompt should not raise a notification on each keystroke.
@@ -373,9 +379,6 @@ local function pick(scope, opts)
                   open_note(selection, window)
                end)
             end
-            -- <CR> opens the highlighted note, or creates one titled with the prompt when the
-            -- search finds nothing. Creation lives on <CR> alone so list navigation never
-            -- creates a note by accident.
             telescope.actions.select_default:replace(function()
                -- Telescope updates get_current_line only when its debounced finder runs.
                -- Read the buffer itself so a just-typed prompt cannot open an old hit.

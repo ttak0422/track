@@ -13,7 +13,7 @@ import (
 
 // The columns every search row is scanned from (see scanSearchRows), named once so a second query
 // cannot drift from the first.
-const searchColumns = `n.id, n.kind, n.title, n.mtime, n.icon, n.flags,
+const searchColumns = `n.id, n.kind, n.body_dir, n.title, n.mtime, n.icon, n.flags,
 	   COALESCE((
 	     SELECT group_concat(tag, char(31))
 	     FROM (SELECT tag FROM tags WHERE note_id = n.id ORDER BY tag)
@@ -30,6 +30,30 @@ const deprecatedRankPenalty = 0.5
 // wrapped instr match keeps a future flag whose name embeds "DEPRECATED" from demoting by accident.
 func flagPenaltyExpr() string {
 	return fmt.Sprintf(" + %g * (CASE WHEN instr(char(31) || n.flags || char(31), char(31) || 'DEPRECATED' || char(31)) > 0 THEN 1 ELSE 0 END)", deprecatedRankPenalty)
+}
+
+// SearchQuery travels unchanged through every scope and every vault. A
+// blank Kind keeps the ordinary CLI search across all indexed documents.
+type SearchQuery struct {
+	Text string
+	Kind string
+}
+
+// Apply this predicate before ranking and LIMIT, including the extra hit
+// used to report truncation. Legacy note/ bodies are pages.
+func (q SearchQuery) where() string {
+	switch q.Kind {
+	case "page":
+		return "n.body_dir IN ('page', 'note')"
+	case "record":
+		return "n.body_dir = 'record'"
+	case "journal":
+		return "n.body_dir = 'journal'"
+	case "":
+		return "n.kind IN ('note', 'journal')"
+	default:
+		return "0"
+	}
 }
 
 type SearchScope string
@@ -50,6 +74,7 @@ const (
 type SearchResult struct {
 	NoteID   int64  `json:"note_id"`
 	FileKind string `json:"file_kind"`
+	BodyDir  string `json:"-"` // indexed directory, including page vs record within file_kind "note"
 	// Vault is the registry name of the vault this hit came from, filled only by federated
 	// cross-vault search ("" both for single-vault search and for the unregistered active vault).
 	// It is the vault half of the (vault, id) identity a result needs once ids can repeat across
@@ -145,10 +170,10 @@ func rankExpr(cases []string) string {
 // Search returns notes whose title contains query (case-insensitive substring).
 // FTS5 can replace this later behind the same signature.
 func (s *Store) Search(query string, limit int) ([]SearchResult, error) {
-	return s.SearchScoped(query, limit, SearchAll)
+	return s.SearchScoped(SearchQuery{Text: query}, limit, SearchAll)
 }
 
-func (s *Store) SearchScoped(query string, limit int, scope SearchScope) ([]SearchResult, error) {
+func (s *Store) SearchScoped(query SearchQuery, limit int, scope SearchScope) ([]SearchResult, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -166,10 +191,10 @@ func (s *Store) SearchScoped(query string, limit int, scope SearchScope) ([]Sear
 
 // SearchByID returns the one note stored at a given id, as a search result. It is the second half of
 // the file-name lookup: a note's file is named from its id, so naming the file is naming the id.
-func (s *Store) SearchByID(id int64) ([]SearchResult, error) {
+func (s *Store) SearchByID(id int64, query SearchQuery) ([]SearchResult, error) {
 	rows, err := s.runner().Query(`SELECT `+searchColumns+`, 0 AS rank_key
 	 FROM notes n
-	 WHERE n.id = ? AND n.kind IN ('note', 'journal')
+	 WHERE n.id = ? AND `+query.where()+`
 	 LIMIT 1`, id)
 	if err != nil {
 		return nil, err
@@ -183,7 +208,7 @@ func scanSearchRows(rows *gosql.Rows) ([]SearchResult, error) {
 	for rows.Next() {
 		var r SearchResult
 		var tags, flags string
-		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &flags, &tags, &r.Rank); err != nil {
+		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.BodyDir, &r.Title, &r.Mtime, &r.Icon, &flags, &tags, &r.Rank); err != nil {
 			return nil, err
 		}
 		r.Tags = splitTags(tags)
@@ -193,7 +218,7 @@ func scanSearchRows(rows *gosql.Rows) ([]SearchResult, error) {
 	return out, rows.Err()
 }
 
-func searchQuery(scope SearchScope, query string, limit int) (string, []any, error) {
+func searchQuery(scope SearchScope, q SearchQuery, limit int) (string, []any, error) {
 	switch scope {
 	case SearchAll, SearchTitle:
 		// title search runs against the SQLite cache; body search does not (see below).
@@ -207,13 +232,14 @@ func searchQuery(scope SearchScope, query string, limit int) (string, []any, err
 		return "", nil, fmt.Errorf("unknown search scope %q", scope)
 	}
 
+	query := q.Text
 	if parsed, ok := parseTaggedQuery(query); ok {
-		sql, args := searchTagged(parsed, limit)
+		sql, args := searchTagged(parsed, limit, q.where())
 		return sql, args, nil
 	}
 
 	titleClause, titleArgs := titleMatchClause(query)
-	where := "n.kind IN ('note', 'journal')"
+	where := q.where()
 	if titleClause != "" {
 		where += " AND (" + titleClause + ")"
 	}
@@ -319,8 +345,8 @@ func parseTaggedQuery(query string) (parsedTaggedQuery, bool) {
 // searchTagged builds the SQL and args for a query that carries one or more #tags, combining the tag
 // filters (AND) with the same AND/OR title matching used for a plain query. Tags are hierarchical:
 // #a matches a note tagged "a" or any descendant like "a/b", but never "ab".
-func searchTagged(parsed parsedTaggedQuery, limit int) (string, []any) {
-	where := []string{"n.kind IN ('note', 'journal')"}
+func searchTagged(parsed parsedTaggedQuery, limit int, filter string) (string, []any) {
+	where := []string{filter}
 	var whereArgs []any
 	for _, tag := range parsed.Tags {
 		where = append(where, "EXISTS (SELECT 1 FROM tags t WHERE t.note_id = n.id AND (t.tag = ? COLLATE NOCASE OR t.tag LIKE ? || '/%'))")
@@ -349,11 +375,7 @@ func searchTagged(parsed parsedTaggedQuery, limit int) (string, []any) {
 		rankArgs = append(rankArgs, parsed.Text, parsed.Text+"%")
 	}
 
-	sql := `SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.flags,
-	   COALESCE((
-	     SELECT group_concat(tag, char(31))
-	     FROM (SELECT tag FROM tags WHERE note_id = n.id ORDER BY tag)
-	   ), '') AS tags,
+	sql := `SELECT ` + searchColumns + `,
 	   ` + "(" + rankExpr(rankCases) + ")" + flagPenaltyExpr() + ` AS rank_key
 	 FROM notes n
 	 WHERE ` + strings.Join(where, " AND ") + `
@@ -427,11 +449,11 @@ func BodyQueryUsesFTS(query string) bool {
 
 // SearchBodyFTS ranks matches by BM25 relevance, then recency. The caller
 // supplies line numbers and snippets after selecting the visible results.
-func (s *Store) SearchBodyFTS(query string, limit int) ([]SearchResult, error) {
+func (s *Store) SearchBodyFTS(query SearchQuery, limit int) ([]SearchResult, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	groups := BodyGroups(query)
+	groups := BodyGroups(query.Text)
 	table := bodyFTSTable(groups)
 	if table == "" {
 		return nil, nil
@@ -449,7 +471,7 @@ func (s *Store) SearchBodyFTS(query string, limit int) ([]SearchResult, error) {
 		`SELECT `+searchColumns+`, `+score+` AS bm25_rank
 		 FROM `+table+` f
 		 JOIN notes n ON n.id = f.rowid
-		 WHERE `+table+` MATCH ? AND n.kind IN ('note', 'journal')
+		 WHERE `+table+` MATCH ? AND `+query.where()+`
 		 ORDER BY bm25_rank, n.mtime DESC, n.id DESC
 		 LIMIT ?`,
 		ftsMatchExprGroups(groups), limit,

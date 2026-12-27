@@ -80,6 +80,7 @@ local function ask(q, delay)
    local args = last().argv
    assert(args[1] == '/path to/track' and args[2] == 'search' and args[3] == '--cached')
    assert(args[7] == vim.trim(q) and args[9] == '42')
+   assert(args[10] == '--kind' and args[11] == 'page')
    return last()
 end
 local ok, empty = {refreshed = true, active_vault = 'lab'}, {cached = true, results = {}}

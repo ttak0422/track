@@ -51,7 +51,7 @@ local function exclusions(data)
 end
 
 function M.new(opts)
-   local self = { status = "idle" }
+   local self = { status = "idle", kind = opts.kind or "page" }
    local generation, session, closed, owned = 0, 0, false, {}
    local timer, cancel_search, cancel_refresh, retry, refresh_partial, excluded
 
@@ -177,6 +177,7 @@ function M.new(opts)
          if opts.is_current and not opts.is_current(query) then return end
          cancel_search = client.run_json_async({
             "search", "--cached", "--scope", opts.scope, "--query", query, "--limit", tostring(opts.limit or 100),
+            "--kind", self.kind,
          }, receive)
       end
       if opts.scope == "body" and not repeat_query then

@@ -202,13 +202,17 @@ function M.setup()
       require("track.telescope").search_templates()
    end, { desc = "Search templates with Telescope and open one for editing" })
 
-   register("search_title", function(opts)
-      require("track.telescope").search_title({ query = opts.args })
-   end, { nargs = "*", desc = "Search note titles with Telescope" })
-
-   register("search_body", function(opts)
-      require("track.telescope").search_body({ query = opts.args })
-   end, { nargs = "*", desc = "Search note bodies with Telescope" })
+   for _, scope in ipairs({ "title", "body" }) do
+      local name = "search_" .. scope
+      register(name, function(opts)
+         local query, kind = opts.args, nil
+         if opts.fargs[1] == "--kind" then
+            kind = opts.fargs[2] or ""
+            query = table.concat(opts.fargs, " ", 3)
+         end
+         require("track.telescope")[name]({ query = query, kind = kind })
+      end, { nargs = "*", desc = "Search pages by " .. scope .. " with Telescope (--kind record or journal)" })
+   end
 
    register("files", function()
       require("track.telescope").files()

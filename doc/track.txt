@@ -82,11 +82,16 @@ Links and navigation ~
 :Track include_toggle
                     Expand or collapse the ![[...]] include under the cursor.
                                                          *track-search_title*
-:Track search_title [query]
-                    Search note titles with Telescope.
+:Track search_title [--kind {kind}] [query]
+                    Search page titles or #tags with Telescope. Use
+                    --kind record or --kind journal to change the scope.
+                    Press Enter on a complete, empty page search to open
+                    or create a page with the prompt as its title.
                                                           *track-search_body*
-:Track search_body [query]
-                    Search note contents with Telescope.
+:Track search_body [--kind {kind}] [query]
+                    Search page contents with Telescope. The same --kind
+                    choices apply as for |track-search_title|. Searching
+                    records or journals never creates documents.
                                                                 *track-files*
 :Track files        Find readable editor filenames with Telescope.
 
