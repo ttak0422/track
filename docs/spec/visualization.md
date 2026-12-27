@@ -603,6 +603,53 @@ bubble points, or a grid), recorded on `Resolved.Chart` so a renderer switches o
 Renderers live in `internal/track/render` behind a `Renderer` interface and a name registry, so new
 output formats can be added without changing the model or the spec.
 
+### Readability checks
+
+`track render --spec chart.json --lint [--renderer echarts|svg]` checks a
+single chart. It resolves the data and overlays as for rendering, validates
+explicit domains and writes no files. Supplying `--out` or an article is an
+error. Invalid input and unknown renderers retain the usual JSON error and
+exit status 1. A completed check exits 0 even when it finds warnings.
+
+The JSON report includes `renderer`, resolved `chart`, reference `width` and
+`height` in pixels, `background` and a `warnings` array. An empty array means
+the checks found no issues within their scope. Each warning has a `code`,
+`location`, `evidence` and `suggestion`. Locations such as `series[1]` and
+`x.labels[2]` index the resolved chart from zero after filtering, splitting
+and sorting, so an index can differ from the source row or encoding channel.
+
+| Warning | What to inspect |
+| --- | --- |
+| `low-contrast` | The series color has less than 3:1 contrast against white. |
+| `duplicate-color` | Two series have the same visible RGB value, including palette wraparound. |
+| `unchecked-color` | The color is outside the supported hex syntax. Check it manually. |
+| `label-overlap`, `label-overflow` | Estimated category labels collide or extend past the canvas. |
+| `legend-overflow`, `legend-scroll` | The SVG legend may extend beyond the plot or the HTML legend may need scrolling. |
+| `narrow-data-range` | A nonconstant range uses less than 10% of an explicit primary domain. Keep a shared scale if needed for comparison. |
+| `unchecked-chart` | Gauges and treemaps require manual inspection. |
+
+Color checks cover line, area, bar (including horizontal), scatter and bubble
+series. They use the series palette or category overrides with configured
+opacity, including both opacity attributes on SVG lines. Areas and bubbles
+use their outlines. `#RGB`, `#RGBA`, `#RRGGBB` and `#RRGGBBAA` are composited
+on white, rounded to 8-bit channels and compared using linear sRGB luminance.
+The 3:1 threshold is a review prompt. The check does not simulate a different
+reader theme, marks on top of other marks or color vision differences.
+
+Layout estimates use the figure dimensions when present and an 800 × 480
+reference for ordinary charts. An HTML figure without an explicit height uses
+360 px. SVG checks respect its tick interval and fixed legend rows. HTML
+checks estimate the demand before ECharts can hide ticks or scroll the legend.
+The browser may fit a chart to a smaller container. Candlesticks get category
+and legend checks. Heatmaps and timelines get category checks only. The check
+does not measure fonts, numeric ticks, annotations or surrounding figure text.
+
+The range check covers category-x series with one explicit value axis and
+includes zero for bars and areas. It skips gaps, stacks, extra scales,
+reference lines, value bands and callouts. See the
+[weekly issues example](../../examples/chart-readability/README.md) for a
+reproducible check before and after changing a spec.
+
 ### `echarts` (default)
 
 Emits a self-contained HTML page that loads **Apache ECharts from a CDN**, pinned to the exact
@@ -722,6 +769,9 @@ array.
   is filterable.
 
 ## CLI
+
+For a read-only report, use the [readability check](#readability-checks).
+To write a document, use the following form.
 
 ```
 track render --spec <spec.json> --out <file> [--renderer echarts]

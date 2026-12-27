@@ -34,10 +34,7 @@ func writeSVGHeader(b *strings.Builder, g svgGeom, spec viewspec.Spec) {
 // renderGrid draws the 2D chart types (heatmap, timeline) onto the SVG canvas. Both share a grid of
 // x columns × y rows; heatmap colors each cell by value, timeline places a sized dot per record.
 func renderGrid(res viewspec.Resolved) string {
-	g := svgGeom{w: 800, h: 480, left: 110, right: 16, top: 40, bottom: 56}.sized(res.Spec.Figure)
-	if res.Chart == viewspec.ChartHeatmap {
-		g.right = 72 // room for the color legend
-	}
+	g := chartGeometry(res)
 	grid := res.Grid
 	if grid == nil {
 		grid = &viewspec.Grid{}

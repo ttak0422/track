@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "title": "Issues closed by team and week",
+  "figure": { "width": 480, "height": 320 },
+  "mark": "bar",
+  "data": { "kind": "metric", "source": "issues.jsonl" },
+  "encoding": {
+    "x": { "field": "time" },
+    "y": [ { "field": "value" } ],
+    "color": {
+      "type": "nominal", "field": "entity",
+      "colors": { "Search": "#244BA2", "Docs": "#A43B25" }
+    }
+  }
+}

@@ -23,6 +23,7 @@ func cmdRender(args []string) int {
 	spec := fs.String("spec", "", "path to a View Spec JSON file")
 	out := fs.String("out", "", "path to write the rendered output file")
 	renderer := fs.String("renderer", "echarts", "renderer name ("+strings.Join(render.Names(), "|")+")")
+	lint := fs.Bool("lint", false, "check a single chart for readability and print JSON without writing a file")
 	// --help prints the flag list plus the View Spec notation reference to stdout, so the available
 	// chart types, data kinds, axes, and overlay fields are discoverable without reading the docs.
 	if wantsHelp(args) {
@@ -35,7 +36,13 @@ func cmdRender(args []string) int {
 	if *spec == "" {
 		return fail("--spec is required")
 	}
-	if *out == "" {
+	if *lint && flagWasSet(fs, "out") {
+		return fail("--lint cannot be combined with --out")
+	}
+	if ext := strings.ToLower(filepath.Ext(*spec)); *lint && (ext == ".md" || ext == ".markdown") {
+		return fail("--lint requires a single chart JSON file")
+	}
+	if !*lint && *out == "" {
 		return fail("--out is required")
 	}
 
@@ -45,6 +52,9 @@ func cmdRender(args []string) int {
 	}
 	// A spec with a "blocks" array is a composed article (prose + multiple charts); otherwise it is a
 	// single View Spec chart.
+	if *lint && isArticle(specJSON) {
+		return fail("--lint requires a single chart JSON file")
+	}
 	if isArticle(specJSON) {
 		return cmdRenderArticle(*spec, specJSON, *out)
 	}
@@ -60,6 +70,13 @@ func cmdRender(args []string) int {
 	resolved, err := resolveChart(*spec, vs)
 	if err != nil {
 		return fail("%v", err)
+	}
+	if *lint {
+		report, err := render.Lint(resolved, r)
+		if err != nil {
+			return fail("%v", err)
+		}
+		return emit(report)
 	}
 	doc, err := r.Render(resolved)
 	if err != nil {
@@ -188,6 +205,8 @@ func renderUsage(fs *flag.FlagSet) string {
 	fs.SetOutput(&b)
 	fs.PrintDefaults()
 	fs.SetOutput(os.Stderr)
+	b.WriteString("\nCheck one chart: track render --spec <chart.json> --lint [--renderer NAME]\n")
+	b.WriteString("Reports color and layout warnings in JSON. Omit --out. Warnings exit 0.\n")
 	b.WriteString("\n" + viewSpecReference())
 	return b.String()
 }
