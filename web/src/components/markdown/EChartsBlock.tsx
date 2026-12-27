@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useThemeVersion } from "../../hooks/useThemeVersion";
 import { useVisible } from "../../hooks/useVisible";
 import { ChartFigure, chartFigure } from "./ChartFigure";
+import { ChartCallouts, chartCallouts, positionCallouts, type CalloutGroup } from "./ChartCallouts";
 import { CodeBlock } from "./CodeBlock";
 import { applyChartTheme, chartSeriesKey, chartThemeFromCSS } from "./echartsTheme";
 import { computeRailLayout, extractRail, MarkerRail, type RailAnchors } from "./MarkerRail";
@@ -45,8 +46,10 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
   // full-range positions come straight off the option, so the bands lay out (and reserve their
   // heights) before the chart instance exists; the instance later refines the pixel anchors.
   const rail = useMemo(() => extractRail(option), [option]);
+  const points = useMemo(() => chartCallouts(option), [option]);
+  const [groups, setGroups] = useState<CalloutGroup[]>();
   const [anchors, setAnchors] = useState<RailAnchors | null>(null);
-  useEffect(() => setAnchors(null), [option]);
+  useEffect(() => { setAnchors(null); setGroups(undefined); }, [option]);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -90,6 +93,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
       const theme = chartThemeFromCSS();
       const themed = applyChartTheme(option, theme);
       delete themed._trackFigure;
+      if (points.length) chartCallouts(themed, true);
       if (interaction === "static") themed.tooltip = { show: false };
       else attachDetailTooltip(themed);
       suppressBoxLabels(themed);
@@ -104,6 +108,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
       // outside the current dataZoom window. The rail's lanes are frozen at the full range, so this
       // only ever slides or hides boxes — the rail's height never moves during a gesture.
       const layoutAnchors = () => {
+        if (chart && points.length) setGroups(positionCallouts(chart, points, baseGridTop + aboveHeight));
         if (!chart || rail.boxes.length === 0) {
           return;
         }
@@ -116,10 +121,12 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
         });
         setAnchors({ xs, gapBelow: plotBottomGap(chart!, xs, el.clientHeight, midY) });
       };
-      if (rail.boxes.length > 0) {
+      chart.off("datazoom");
+      chart.off("legendselectchanged");
+      if (rail.boxes.length > 0 || points.length > 0) {
         layoutAnchors();
-        chart.off("datazoom");
         chart.on("datazoom", layoutAnchors);
+        if (points.length) chart.on("legendselectchanged", layoutAnchors);
       }
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver(() => {
@@ -137,7 +144,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
       unbindEvidence?.();
       observer?.disconnect();
     };
-  }, [option, visible, themeVersion, bindEvidence, rail, layout, aboveHeight, interaction]);
+  }, [option, visible, themeVersion, bindEvidence, rail, layout, aboveHeight, interaction, points, baseGridTop]);
 
   // Dispose the ECharts instance only on unmount; the option effect above reuses it across updates.
   useEffect(() => {
@@ -216,6 +223,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
           <MarkerRail boxes={rail.boxes} layout={layout} anchors={anchors} side="below" width={width} />
         </>
       ) : null}
+      {points.length ? <ChartCallouts points={points} groups={failed ? undefined : groups} fixed={interaction === "static"} /> : null}
     </ChartFigure>
   );
 }

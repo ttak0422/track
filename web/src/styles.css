@@ -3547,6 +3547,80 @@ textarea.modal-input:focus-visible {
   position: relative;
 }
 
+/* Point labels use the chart's pixel coordinates. They sit beside the canvas
+   so their buttons and source links remain available to assistive technology. */
+.chart-callout-dot,
+.chart-callout {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.chart-callout-dot {
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--panel);
+}
+
+.chart-callout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 6px;
+  height: 28px;
+  font: 500 calc(12px * var(--font-scale, 1))/1.25 var(--font-sans);
+  color: var(--text);
+  background: var(--panel-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.chart-callout span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.chart-callout {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+button.chart-callout:is(:hover, :focus-visible) {
+  border-color: var(--text);
+}
+
+.modal-card.chart-callout-dialog {
+  color: var(--text);
+  width: min(480px, 92vw);
+  max-width: none;
+  max-height: 75dvh;
+}
+
+.chart-callout-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.chart-callout-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.chart-callout-list {
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: calc(14px * var(--font-scale, 1));
+}
+
+.chart-callout-list li + li {
+  margin-top: 12px;
+}
+
 .viewspec-chart-wrap[data-interaction="static"] .viewspec-chart {
   pointer-events: none;
 }

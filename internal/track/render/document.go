@@ -51,8 +51,9 @@ func RenderDocument(doc Document) (string, error) {
 			}
 			if it.Chart.Spec.Figure == nil {
 				fmt.Fprintf(&body, `<div class="chart-wrap" id="chart-%d"></div>`+"\n", len(charts))
+				writeCalloutIndex(&body, it.Chart.Callouts)
 			} else {
-				writeFigure(&body, fmt.Sprintf("chart-%d", len(charts)), it.Chart.Spec)
+				writeFigure(&body, fmt.Sprintf("chart-%d", len(charts)), *it.Chart)
 			}
 			charts = append(charts, optJSON)
 		case it.Table != nil:
@@ -134,10 +135,21 @@ func renderDocumentPage(escapedTitle, body string, charts []string, mdJSON strin
 	b.WriteString(body)
 	b.WriteString("<script>\n")
 	if len(charts) > 0 {
-		b.WriteString("const charts = [" + strings.Join(charts, ",") + "];\n")
+		// Scan only the compact option JSON emitted by EChartsOptionJSON.
+		// Escaped quotes inside labels cannot match a property name.
+		options := strings.Join(charts, ",")
+		hasCallouts := strings.Contains(options, `"annotation":`)
+		if hasCallouts {
+			b.WriteString(pointCalloutScript)
+		}
+		b.WriteString("const charts = [" + options + "];\n")
 		b.WriteString(`const instances = charts.map((o, i) => {` + "\n")
 		b.WriteString(`  const c = echarts.init(document.getElementById("chart-" + i));` + "\n")
-		b.WriteString("  c.setOption(o);\n  return c;\n});\n")
+		b.WriteString("  c.setOption(o);\n")
+		if hasCallouts {
+			b.WriteString("  trackPointAnnotations(c, o);\n")
+		}
+		b.WriteString("  return c;\n});\n")
 		b.WriteString(`addEventListener("resize", () => instances.forEach(c => c.resize()));` + "\n")
 	}
 	if hasProse {

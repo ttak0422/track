@@ -48,12 +48,14 @@ func (f Figure) Validate(title string) error {
 		if strings.TrimSpace(src.Label) == "" {
 			return fmt.Errorf("view spec: figure.sources[%d] requires a label", i)
 		}
-		if src.Href != "" {
-			u, err := url.Parse(src.Href)
-			if err != nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
-				return fmt.Errorf("view spec: figure.sources[%d].href must be an HTTP(S) URL without credentials", i)
-			}
+		if src.Href != "" && !validSourceURL(src.Href) {
+			return fmt.Errorf("view spec: figure.sources[%d].href must be an HTTP(S) URL without credentials", i)
 		}
 	}
 	return nil
+}
+
+func validSourceURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.User == nil && u.Hostname() != "" && (u.Scheme == "https" || u.Scheme == "http")
 }

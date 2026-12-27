@@ -51,7 +51,8 @@ const figureCSS = `<style>
 
 // writeFigure is shared by single-chart pages and composed articles. The
 // option has already validated the source URLs. All other fields are text.
-func writeFigure(b *strings.Builder, id string, spec viewspec.Spec) {
+func writeFigure(b *strings.Builder, id string, res viewspec.Resolved) {
+	spec := res.Spec
 	f := spec.Figure
 	fmt.Fprintf(b, `<figure class="track-figure" data-interaction="%s"`, html.EscapeString(f.Interaction))
 	if f.Width > 0 {
@@ -73,6 +74,7 @@ func writeFigure(b *strings.Builder, id string, spec viewspec.Spec) {
 	}
 	fmt.Fprintf(b, `<div class="chart-wrap" id="%s" role="img" aria-label="%s" style="height:%dpx"></div>`+"\n",
 		id, title, height)
+	writeCalloutIndex(b, res.Callouts)
 	if f.Caption != "" || f.Author != "" || len(f.Sources) > 0 || f.Hint != "" {
 		b.WriteString("<figcaption>")
 		line(f.Caption)

@@ -537,12 +537,25 @@ marking a single value, so stacked zones — high / medium / low — can be draw
 | Field   | Required | Notes                                                               |
 |---------|----------|---------------------------------------------------------------------|
 | `x`     | yes      | The point's x category (should match an x label). Its presence is what distinguishes a callout from a reference line. |
-| `y`     | yes      | The point's value on the primary axis.                              |
+| `series` | one of the two | Exact displayed series name. Read the value and axis from the selected datum. |
+| `y`     | one of the two | A fixed coordinate on the primary axis.                       |
 | `label` | yes      | Literal bubble text.                                                |
+| `href`  | no       | HTTP(S) URL without credentials. Overrides the selected reading's source. |
 
-The ECharts renderer draws it as a dot on the point with the text in a bordered box above (a
-`markPoint`); the SVG renderer draws the dot, a leader line, and the box. A callout whose `x` matches
-no category label, or whose `y` is outside the value range (SVG), is skipped like the other overlays.
+Series callouts work on category-x line, area, vertical bar, scatter and candlestick
+charts. The selector runs after filtering, windows, category splitting, sorting and
+limiting. A missing or ambiguous series or category, a gap, or a non-finite reading
+is a render error. A stacked bar's label reports the segment value at its cumulative
+endpoint. An explicit `href` wins over the datum's `encoding.href`. Links in the
+source list must use HTTP(S) without credentials. Literal `x` and `y` coordinates
+keep their existing behavior, including skipping unplaceable coordinates in SVG.
+
+The Web reader groups colliding labels in plot pixels. The first label follows
+overlay order and `+N` counts the others. Resize, zoom and legend selection update
+the groups. A button outside the chart's image role opens the readings, labels and
+sources. Static figures expose the list without opening a dialog. Standalone HTML,
+composed articles and SVG retain the full text and links below the plot. SVG keeps
+secondary candle-axis annotations in the list when that axis is omitted.
 
 Source marker overlays need file IO, so they resolve in the CLI; line/band/vband/callout overlays
 (literal values) and inline marker records travel with the spec and resolve in `Spec.Resolve`, which

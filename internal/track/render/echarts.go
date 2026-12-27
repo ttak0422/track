@@ -48,7 +48,7 @@ func (ECharts) Render(res viewspec.Resolved) (string, error) {
 	if title == "" {
 		title = "track chart"
 	}
-	return echartsPage(html.EscapeString(title), string(optJSON), res.Spec), nil
+	return echartsPage(html.EscapeString(title), string(optJSON), res), nil
 }
 
 // EChartsOptionJSON builds the ECharts option object for a resolved spec, marshaled to JSON. It is
@@ -1022,34 +1022,7 @@ func applyOverlays(opt map[string]any, res viewspec.Resolved) {
 		}
 	}
 
-	// Callouts: a small dot on the point plus its text in a bordered bubble above — markPoint with a
-	// boxed label reads as a speech bubble without needing free-form drawing primitives.
-	if len(res.Callouts) > 0 && first != nil {
-		var points []any
-		for _, c := range res.Callouts {
-			points = append(points, map[string]any{
-				"coord": []any{c.X, c.Y},
-				"label": map[string]any{"formatter": c.Label},
-			})
-		}
-		first["markPoint"] = map[string]any{
-			"silent":     true,
-			"symbol":     "circle",
-			"symbolSize": 7,
-			"itemStyle":  map[string]any{"color": "rgba(220,53,69,0.9)"},
-			"data":       points,
-			"label": map[string]any{
-				"position":        "top",
-				"distance":        10,
-				"color":           "#333333",
-				"backgroundColor": "#ffffff",
-				"borderColor":     "rgba(220,53,69,0.9)",
-				"borderWidth":     1,
-				"borderRadius":    3,
-				"padding":         []int{4, 6},
-			},
-		}
-	}
+	applyCallouts(series, res)
 }
 
 // seriesOnAxis finds a series bound to the given axis (0 = y, 1 = y2, 2 = y3) to carry that axis'
@@ -1144,7 +1117,8 @@ func floatsToJSON(vs []float64) []any {
 // echartsPage wraps a marshaled ECharts option in a minimal, self-contained HTML document.
 // escapedTitle must already be HTML-escaped; optionJSON must be valid JSON safe to inline in a
 // <script>. The chart fills the viewport and follows window resizes.
-func echartsPage(escapedTitle, optionJSON string, spec viewspec.Spec) string {
+func echartsPage(escapedTitle, optionJSON string, res viewspec.Resolved) string {
+	spec := res.Spec
 	var b strings.Builder
 	b.WriteString("<!DOCTYPE html>\n")
 	b.WriteString(`<html lang="en">` + "\n")
@@ -1163,13 +1137,17 @@ func echartsPage(escapedTitle, optionJSON string, spec viewspec.Spec) string {
 	b.WriteString("<body>\n")
 	if spec.Figure == nil {
 		b.WriteString(`<div id="chart"></div>` + "\n")
+		writeCalloutIndex(&b, res.Callouts)
 	} else {
-		writeFigure(&b, "chart", spec)
+		writeFigure(&b, "chart", res)
 	}
 	b.WriteString("<script>\n")
 	b.WriteString("const option = " + optionJSON + ";\n")
 	b.WriteString(`const chart = echarts.init(document.getElementById("chart"));` + "\n")
 	b.WriteString("chart.setOption(option);\n")
+	if len(res.Callouts) > 0 {
+		b.WriteString(pointCalloutScript + "trackPointAnnotations(chart, option);\n")
+	}
 	b.WriteString("</script>\n")
 	b.WriteString(`<script>
 // Box-mode markers (markLine items carrying a "box" payload, ADR 0028) draw as always-visible
