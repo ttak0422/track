@@ -42,10 +42,11 @@ export function chartFigure(value: unknown) {
 interface ChartFigureProps {
   figure: ReturnType<typeof chartFigure>;
   seriesKey: string[];
+  controls?: ReactNode;
   children: ReactNode;
 }
 
-export function ChartFigure({ figure, seriesKey, children }: ChartFigureProps) {
+export function ChartFigure({ figure, seriesKey, controls, children }: ChartFigureProps) {
   const hasCaption = figure && (figure.caption || figure.author || figure.sources.length > 0 || figure.hint);
   return (
     <figure className="viewspec-chart-wrap" data-interaction={figure?.interaction} style={{ maxWidth: figure?.width }}>
@@ -56,6 +57,7 @@ export function ChartFigure({ figure, seriesKey, children }: ChartFigureProps) {
           {figure.guide ? <div>{figure.guide}</div> : null}
         </header>
       ) : null}
+      {controls}
       <div className="chart-plot">{children}</div>
       {seriesKey.length > 0 || hasCaption ? (
         <figcaption>

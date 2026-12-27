@@ -490,6 +490,9 @@ func (s Spec) Validate() error {
 		if err := s.Figure.Validate(s.Title); err != nil {
 			return err
 		}
+		if err := s.validateCrossFilter(); err != nil {
+			return err
+		}
 	}
 	hasSource := strings.TrimSpace(s.Data.Source) != ""
 	hasRecords := len(s.Data.Records) > 0

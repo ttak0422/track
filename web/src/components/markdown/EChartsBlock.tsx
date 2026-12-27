@@ -3,6 +3,7 @@ import { attachDetailTooltip, useChartEvidence } from "./chartEvidence";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useThemeVersion } from "../../hooks/useThemeVersion";
 import { useVisible } from "../../hooks/useVisible";
+import { useChartFilter } from "./ChartFilters";
 import { ChartFigure, chartFigure } from "./ChartFigure";
 import { ChartCallouts, chartCallouts, positionCallouts, type CalloutGroup } from "./ChartCallouts";
 import { CodeBlock } from "./CodeBlock";
@@ -33,10 +34,23 @@ interface EChartsBlockProps {
 // is kept across option updates (live re-renders apply in place via setOption) and disposed only on
 // unmount.
 export function EChartsBlock({ option }: EChartsBlockProps) {
-  const [failed, setFailed] = useState(false);
   const figure = useMemo(() => chartFigure(option._trackFigure), [option]);
+  const display = useChartFilter(option);
+  return (
+    <ChartFigure figure={figure} seriesKey={display.empty ? [] : chartSeriesKey(display.option)} controls={display.controls}>
+      {display.empty
+        ? <p className="muted" role="status">{display.empty}</p>
+        : <ChartPlot option={display.option} figure={figure} select={display.select} />}
+    </ChartFigure>
+  );
+}
+
+function ChartPlot({ option, figure, select }: EChartsBlockProps & {
+  figure: ReturnType<typeof chartFigure>;
+  select?: (params: unknown) => boolean;
+}) {
+  const [failed, setFailed] = useState(false);
   const interaction = figure?.interaction ?? "explore";
-  const seriesKey = chartSeriesKey(option);
   const { ref: containerRef, visible } = useVisible<HTMLDivElement>();
   const bindEvidence = useChartEvidence();
   // Redraw with the new colors when the app theme flips; the option itself is theme-neutral and
@@ -103,7 +117,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
         labelBackground: theme.panel,
       });
       chart.setOption(themed, { notMerge: true });
-      if (interaction !== "static") unbindEvidence = bindEvidence(chart, el);
+      if (interaction !== "static") unbindEvidence = bindEvidence(chart, el, select);
       // Refine each annotation box's anchor to the true axis pixel, and hide boxes whose marker sits
       // outside the current dataZoom window. The rail's lanes are frozen at the full range, so this
       // only ever slides or hides boxes — the rail's height never moves during a gesture.
@@ -144,7 +158,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
       unbindEvidence?.();
       observer?.disconnect();
     };
-  }, [option, visible, themeVersion, bindEvidence, rail, layout, aboveHeight, interaction, points, baseGridTop]);
+  }, [option, visible, themeVersion, bindEvidence, rail, layout, aboveHeight, interaction, select, points, baseGridTop]);
 
   // Dispose the ECharts instance only on unmount; the option effect above reuses it across updates.
   useEffect(() => {
@@ -207,7 +221,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
   // the above and below bands (railSide); the above band overlays the strip reserved between the
   // legend and the plot (offsetTop = the option's original grid top).
   return (
-    <ChartFigure figure={figure} seriesKey={seriesKey}>
+    <>
       {failed ? <><p className="muted">Chart is unavailable. Showing its data.</p><CodeBlock lang="json" text={JSON.stringify(option,null,2)} /></> : null}
       {chartHost}
       {rail.boxes.length > 0 ? (
@@ -224,7 +238,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
         </>
       ) : null}
       {points.length ? <ChartCallouts points={points} groups={failed ? undefined : groups} fixed={interaction === "static"} /> : null}
-    </ChartFigure>
+    </>
   );
 }
 
