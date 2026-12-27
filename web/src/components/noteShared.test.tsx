@@ -19,7 +19,7 @@ const locationHash = vi.hoisted(() => vi.fn(() => ""));
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
-  useRouterState: () => ({ hash: locationHash(), loadedAt: 1 }),
+  useRouterState: () => ({ hash: locationHash() }),
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
 }));
 

@@ -23,7 +23,7 @@ let
       }
     ];
   };
-  nvim = with pkgs; wrapNeovimUnstable neovim-unwrapped (neovimUtils.makeNeovimConfig cfg);
+  nvim = pkgs.wrapNeovimUnstable pkgs.neovim-unwrapped cfg;
   launcher = pkgs.writeShellApplication {
     name = "track-test-nvim";
     # The vault defaults to $HOME/track (see nvim/track.lua); TRACK_VAULT or config.yml override it.

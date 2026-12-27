@@ -75,7 +75,7 @@ func TestIdentityDefinitionAnchorsAndStaleAlias(t *testing.T) {
 	}
 	var missing bool
 	for _, d := range diags {
-		if d.Code == diagnosticCodeUnresolvedLink {
+		if diagnosticString(d.Code.String) == diagnosticCodeUnresolvedLink {
 			if d.Range.Start.Line != 2 {
 				t.Fatalf("resolved ID warned: %+v", d)
 			}

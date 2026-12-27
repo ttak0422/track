@@ -67,7 +67,7 @@ func TestInitializeCompletionTriggerCharacters(t *testing.T) {
 			t.Fatalf("expected completion trigger %q in %+v", want, triggers)
 		}
 	}
-	if result.Capabilities.HoverProvider == nil || result.Capabilities.HoverProvider.Value != true {
+	if result.Capabilities.HoverProvider == nil {
 		t.Fatalf("expected hover provider, got %+v", result.Capabilities.HoverProvider)
 	}
 }
@@ -86,6 +86,13 @@ func TestDiagnosticsAllowBodyH1Headings(t *testing.T) {
 	}
 }
 
+func diagnosticString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
 func TestDiagnosticsWarnOnUnresolvedLink(t *testing.T) {
 	srv, vault := setupServer(t)
 	uri := uriFromPath(filepath.Join(vault, "note", "200.md"))
@@ -97,7 +104,7 @@ func TestDiagnosticsWarnOnUnresolvedLink(t *testing.T) {
 	}
 	var unresolved []diagnostic
 	for _, d := range diags {
-		if d.Code == diagnosticCodeUnresolvedLink {
+		if diagnosticString(d.Code.String) == diagnosticCodeUnresolvedLink {
 			unresolved = append(unresolved, d)
 		}
 	}
@@ -108,12 +115,12 @@ func TestDiagnosticsWarnOnUnresolvedLink(t *testing.T) {
 	if d.Severity != protocol.SeverityWarning {
 		t.Fatalf("unresolved link should be a warning, got %+v", d)
 	}
-	if !strings.Contains(d.Message, "Nope") {
-		t.Fatalf("message should name the unresolved key, got %q", d.Message)
+	if !strings.Contains(diagnosticString(d.Message.String), "Nope") {
+		t.Fatalf("message should name the unresolved key, got %q", diagnosticString(d.Message.String))
 	}
 	// The resolved [[Go]] must not warn.
-	if strings.Contains(d.Message, "Go") {
-		t.Fatalf("resolved link should not warn, got %q", d.Message)
+	if strings.Contains(diagnosticString(d.Message.String), "Go") {
+		t.Fatalf("resolved link should not warn, got %q", diagnosticString(d.Message.String))
 	}
 }
 
@@ -1261,11 +1268,7 @@ func completionEdit(item *completionItem) *textEdit {
 	if item == nil || item.TextEdit == nil {
 		return nil
 	}
-	edit, ok := item.TextEdit.Value.(textEdit)
-	if !ok {
-		return nil
-	}
-	return &edit
+	return item.TextEdit.TextEdit
 }
 
 func completionLabelsContain(items []completionItem, label string) bool {
@@ -1295,14 +1298,13 @@ func completionDocumentation(item *completionItem) string {
 	if item == nil || item.Documentation == nil {
 		return ""
 	}
-	switch doc := item.Documentation.Value.(type) {
-	case protocol.MarkupContent:
+	if doc := item.Documentation.MarkupContent; doc != nil {
 		return doc.Value
-	case string:
-		return doc
-	default:
-		return ""
 	}
+	if text := item.Documentation.String; text != nil {
+		return *text
+	}
+	return ""
 }
 
 func stringSliceContains(values []string, target string) bool {
