@@ -1,76 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { WikiLink } from "../preview/WikiLink";
-import { wikiLinks } from "./wikiLinks";
+import { IconBuilding, IconCamera, IconCoffee, IconFlag, IconMapPin, IconTrain, IconTrees, RailIcon } from "../icons";
+import type { MapFenceProps, MapType } from "./mapSpec";
 import "leaflet/dist/leaflet.css";
 
-export type MapType = "roadmap" | "satellite" | "hybrid" | "terrain";
+export { parseMapFence } from "./mapSpec";
+export type { MapFenceProps, MapType } from "./mapSpec";
 
-interface MapMarker {
-  type: string;
-  lat: number;
-  long: number;
-  target: string;
-  display: string;
-  description: string;
+const markerIcons = new Map([
+  ["building", IconBuilding], ["cafe", IconCoffee], ["camera", IconCamera],
+  ["flag", IconFlag], ["park", IconTrees], ["train", IconTrain],
+]);
+
+interface MarkerElements {
+  icon: HTMLElement;
+  popup: HTMLElement;
+  marker: MapFenceProps["markers"][number];
 }
 
-export interface MapFenceProps {
-  lat: number;
-  long: number;
-  zoom: number;
-  type: MapType;
-  markers: MapMarker[];
-}
-
-function coordinate(value: string | undefined, limit: number): number | null {
-  if (!value?.trim()) return null;
-  const number = Number(value);
-  return Number.isFinite(number) && Math.abs(number) <= limit ? number : null;
-}
-
-export function parseMapFence(body: string): MapFenceProps | null {
-  const values = new Map<string, string>();
-  const markers: MapMarker[] = [];
-  for (const line of body.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const match = line.match(/^\s*(lat|long|zoom|type|marker):\s*(.*?)\s*$/);
-    if (!match) return null;
-    const [, key, value] = match;
-    if (key === "marker") {
-      const marker = value.match(/^([^,]+),\s*([^,]+),\s*([^,]+),\s*(.*)$/);
-      if (!marker) return null;
-      const [, kind, latitude, longitude, content] = marker;
-      const link = wikiLinks(content)[0];
-      if (!link || link.start !== 0) return null;
-      const tail = content.slice(link.end).match(/^\s*,\s*(.*)$/);
-      if (!tail) return null;
-      const lat = coordinate(latitude, 90);
-      const long = coordinate(longitude, 180);
-      if (lat === null || long === null) return null;
-      markers.push({ type: kind.trim(), lat, long, target: link.target, display: link.alias || link.target, description: tail[1] });
-    } else {
-      if (values.has(key) || !value) return null;
-      values.set(key, value);
-    }
-  }
-  const lat = coordinate(values.get("lat"), 90);
-  const long = coordinate(values.get("long"), 180);
-  const zoom = Number(values.get("zoom") ?? 10);
-  const type = values.get("type") ?? "roadmap";
-  if (lat === null || long === null || !Number.isInteger(zoom) || zoom < 0 || zoom > 19) return null;
-  if (type !== "roadmap" && type !== "satellite" && type !== "hybrid" && type !== "terrain") return null;
-  return { lat, long, zoom, type, markers };
-}
-
-export function MapFence({ lat, long, zoom, type, markers }: MapFenceProps) {
+export function MapFence({ lat, long, zoom, type, markers, fitMarkers }: MapFenceProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
-  const [popups, setPopups] = useState<HTMLElement[]>([]);
+  const [elements, setElements] = useState<MarkerElements[]>([]);
 
   useEffect(() => {
     setFailed(false);
-    setPopups([]);
+    setElements([]);
     let cancelled = false;
     let map: import("leaflet").Map | undefined;
     let observer: ResizeObserver | undefined;
@@ -78,18 +34,30 @@ export function MapFence({ lat, long, zoom, type, markers }: MapFenceProps) {
       try {
         const L = await import("leaflet");
         if (cancelled || !containerRef.current) return;
-        map = L.map(containerRef.current, { attributionControl: true }).setView([lat, long], zoom);
+        map = L.map(containerRef.current, { attributionControl: true });
+        // Keep nearby points on opposite sides of the date line in the same world copy.
+        const points: [number, number][] = markers.map((m) => [
+          m.lat, fitMarkers ? m.long + 360 * Math.round((long - m.long) / 360) : m.long,
+        ]);
+        if (fitMarkers) map.fitBounds(points, { padding: [32, 32], maxZoom: 16 });
+        else map.setView([lat, long], zoom);
         const layers = tileLayers(L, type);
         layers.base.on("tileerror", () => { if (!cancelled) setFailed(true); });
         layers.base.addTo(map);
         if (layers.overlay) layers.overlay.addTo(map);
-        const containers = markers.map((marker) => {
+        const containers = markers.map((marker, index) => {
           const popup = document.createElement("div");
-          // ponytail: marker types share a circle; add an icon registry when distinct types are needed.
-          L.marker([marker.lat, marker.long], { title: marker.display, alt: marker.display, icon: L.divIcon({ className: "map-fence-marker", iconSize: [16, 16] }) }).addTo(map!).bindPopup(popup);
-          return popup;
+          const icon = document.createElement("span");
+          const label = marker.display + " (" + (markerIcons.has(marker.type) ? marker.type : "map pin") + ")";
+          const layer = L.marker(points[index], {
+            title: label,
+            alt: label,
+            icon: L.divIcon({ className: "map-fence-marker", html: icon, iconSize: [28, 28], popupAnchor: [0, -14] }),
+          }).addTo(map!).bindPopup(popup);
+          layer.getElement()?.setAttribute("aria-label", label);
+          return { marker, icon, popup };
         });
-        setPopups(containers);
+        setElements(containers);
         // Leaflet freezes its pixel size at construction; if the container reaches its final
         // layout width a frame later (sidebar, popup, font swap), tiles come out offset or gray
         // until the size is re-read. Sync once, then follow resizes.
@@ -109,16 +77,18 @@ export function MapFence({ lat, long, zoom, type, markers }: MapFenceProps) {
       observer?.disconnect();
       map?.remove();
     };
-  }, [lat, long, zoom, type, markers]);
+  }, [lat, long, zoom, type, markers, fitMarkers]);
 
   const href = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(long)}#map=${zoom}/${lat}/${long}`;
   return <>
     <div className="map-fence" hidden={failed} ref={containerRef} role="region" aria-label="Map" />
     {failed && <a className="md-link map-fence-fallback" href={href} target="_blank" rel="noreferrer noopener">Open map</a>}
-    {popups.map((popup, index) => markers[index] ? createPortal(<>
-      <WikiLink target={markers[index].target} display={markers[index].display} />
-      {markers[index].description && <p>{markers[index].description}</p>}
-    </>, popup, String(index)) : null)}
+    {elements.map(({ icon, marker }, index) =>
+      createPortal(<RailIcon Icon={markerIcons.get(marker.type) ?? IconMapPin} />, icon, "icon-" + index))}
+    {elements.map(({ popup, marker }, index) => createPortal(<>
+      <WikiLink target={marker.target} display={marker.display} />
+      {marker.description && <p>{marker.description}</p>}
+    </>, popup, "popup-" + index))}
   </>;
 }
 

@@ -4762,8 +4762,20 @@ textarea.modal-input:focus-visible {
   margin-top: 0;
 }
 
-/* Map marker: visualization geometry, with the reader's ink and ground. */
-.map-fence-marker { border: 2px solid var(--text); border-radius: 50%; background: var(--panel); }
+/* Quiet chip (variant 2). Markers stay visible so the map's points can be discovered. */
+.map-fence .map-fence-marker {
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.map-fence .map-fence-marker:focus-visible {
+  outline: 2px solid var(--mark);
+  outline-offset: 2px;
+}
 
 /* External Markdown uses text controls (variant 1) and the existing reader sheet. */
 .external-markdown-viewer {
