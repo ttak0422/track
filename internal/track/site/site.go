@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -26,6 +27,9 @@ type Options struct {
 	Share       bool     // include static note sharing actions (requires BaseURL for absolute links)
 	Apps        []string // explicitly allowlisted vault apps to copy into the site
 	AppsBaseURL string   // optional absolute prefix for externally hosted /apps/<name>/ links
+
+	// RejectConfidential refuses a flagged selection and requires a new output directory.
+	RejectConfidential bool
 }
 
 // Result reports what a build produced.
@@ -81,6 +85,17 @@ func Build(cfg *config.Config, st *store.Store, opts Options, frontendDir, outDi
 		n, err := note.ParseFile(cfg.PathForKind(kinds[id], id), cfg)
 		if err != nil {
 			return Result{}, fmt.Errorf("load note %d: %w", id, err)
+		}
+		// Check the same metadata we are about to publish, including the resolved
+		// landing note. A separate index query could disagree with this snapshot.
+		if opts.RejectConfidential {
+			flags, err := note.NormalizeFlags(n.Meta.Flags)
+			if err != nil {
+				return Result{}, fmt.Errorf("--reject-confidential: note %d has invalid flags", id)
+			}
+			if slices.Contains(flags, note.FlagConfidential) {
+				return Result{}, fmt.Errorf("--reject-confidential: selected note %d is marked CONFIDENTIAL", id)
+			}
 		}
 		body, err := export.WebBody(n.Body)
 		if err != nil {
@@ -153,6 +168,17 @@ func Build(cfg *config.Config, st *store.Store, opts Options, frontendDir, outDi
 		iconSrc = filepath.Join(cfg.VaultDir, filepath.FromSlash(cfg.WebIcon))
 		if _, err := os.Stat(iconSrc); err != nil {
 			return Result{}, fmt.Errorf("web.icon: %s: not found", cfg.WebIcon)
+		}
+	}
+	if opts.RejectConfidential {
+		// Reusing an earlier export can leave old pages and assets reachable.
+		// Reserve a fresh destination only after checking the entire selection.
+		outDir = filepath.Clean(outDir)
+		if err := os.MkdirAll(filepath.Dir(outDir), 0o755); err != nil {
+			return Result{}, err
+		}
+		if err := os.Mkdir(outDir, 0o755); err != nil {
+			return Result{}, fmt.Errorf("--reject-confidential requires a new output directory: %w", err)
 		}
 	}
 	return writeBundle(docs, edges, opts.Root, opts.Calendar, opts.Share, baseURL, appsBaseURL, cfg.VaultDir, apps, iconSrc, frontendDir, outDir)

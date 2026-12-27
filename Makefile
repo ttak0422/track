@@ -6,6 +6,7 @@ SITE_ORIGIN ?=
 SITE_BASE ?= /
 SITE_SHARE ?= false
 SITE_CALENDAR ?= false
+SITE_REJECT_CONFIDENTIAL ?= false
 SITE_PORT ?= 8000
 SITE_APPS ?= $(if $(filter docs/help,$(SITE_VAULT)),counter)
 
@@ -21,8 +22,13 @@ site: web/node_modules/.track-deps-ready
 	cd web && npx tsc -b
 	cd web && SITE_BASE="$(SITE_BASE)" npx vite build --outDir dist-static
 	cd web && SITE_BASE="$(SITE_BASE)" npx vite build --ssr src/entry-server.tsx --outDir dist-server
-	@if [ "$(abspath $(SITE_OUT))" = "$(CURDIR)/_site" ]; then rm -rf ./_site; fi
-	TRACK_VAULT="$(SITE_VAULT)" TRACK_CACHE_DIR="$(SITE_CACHE)" go run ./cmd/track export-site --all $(if $(strip $(SITE_APPS)),--app "$(SITE_APPS)") --out "$(SITE_OUT)" --base-url "$(SITE_ORIGIN)" --calendar="$(SITE_CALENDAR)" --share="$(SITE_SHARE)" --frontend web/dist-static
+	@if [ "$(SITE_REJECT_CONFIDENTIAL)" = false ] && [ "$(abspath $(SITE_OUT))" = "$(CURDIR)/_site" ]; then \
+		rm -rf ./_site; \
+	fi
+	TRACK_VAULT="$(SITE_VAULT)" TRACK_CACHE_DIR="$(SITE_CACHE)" go run ./cmd/track export-site --all \
+		$(if $(strip $(SITE_APPS)),--app "$(SITE_APPS)") --out "$(SITE_OUT)" --base-url "$(SITE_ORIGIN)" \
+		--calendar="$(SITE_CALENDAR)" --share="$(SITE_SHARE)" --reject-confidential="$(SITE_REJECT_CONFIDENTIAL)" \
+		--frontend web/dist-static
 	node web/scripts/prerender.mjs "$(SITE_OUT)" web/dist-server/entry-server.js
 
 site-serve:

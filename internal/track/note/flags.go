@@ -19,9 +19,8 @@ const (
 	// search ranking (see deprecatedRankPenalty in the store) in addition to the
 	// red stamp and list badge every flag carries.
 	FlagDeprecated Flag = "DEPRECATED"
-	// FlagConfidential marks a note whose content is not for casual readers. It
-	// is display-only in this pass — the red stamp and list badge — and carries
-	// no search behavior.
+	// FlagConfidential labels a note for readers. It never hides it from search
+	// or publication. An export can explicitly reject a selection with this flag.
 	FlagConfidential Flag = "CONFIDENTIAL"
 )
 

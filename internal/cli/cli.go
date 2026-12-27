@@ -256,10 +256,12 @@ Usage:
                                         write a note out as Markdown (stdout, or JSON path with --out)
   track web [--addr 127.0.0.1:8765] [--root N] [--frontend DIR]
                                         browse this vault locally, read only (Ctrl-C to stop)
-  track export-site (--all | --id N ...) [--root N] [--calendar] [--share]
+  track export-site [--all | --id N ...] [--root N] [--calendar] [--share]
                                         [--base-url URL] [--app NAME ...] [--apps-base-url URL]
-                                        [--frontend <dist>] --out <dir>
+                                        [--reject-confidential] [--frontend <dist>] --out <dir>
                                         publish static HTML; --root defaults to web.home (JSON)
+                                        --reject-confidential checks selected flags including the root,
+                                        requires a new output directory and does not inspect content
   track render --spec <spec.json> --out <file> [--renderer echarts]
                                         render a View Spec chart, or a composed article (a spec with
                                         "blocks"), to an HTML file (JSON path);
