@@ -215,7 +215,7 @@ func TestFinalizeReadWarmCacheRetainsRejectedInput(t *testing.T) {
 	if err := ix.Publish(seed); err != nil {
 		t.Fatal(err)
 	}
-	cached, err := st.SearchByID(2)
+	cached, err := st.SearchByID(2, store.SearchQuery{})
 	if err != nil || len(cached) != 1 {
 		t.Fatal(cached, err)
 	}
@@ -240,11 +240,11 @@ func TestFinalizeReadWarmCacheRetainsRejectedInput(t *testing.T) {
 	if err := ix.Publish(snap); err != nil {
 		t.Fatal(err)
 	}
-	retained, err := st.SearchByID(2)
+	retained, err := st.SearchByID(2, store.SearchQuery{})
 	if err != nil || !reflect.DeepEqual(cached, retained) {
 		t.Fatalf("cached representation changed: %+v %+v %v", cached, retained, err)
 	}
-	updated, err := st.SearchByID(1)
+	updated, err := st.SearchByID(1, store.SearchQuery{})
 	if err != nil || len(updated) != 1 || updated[0].Title != "Updated healthy" {
 		t.Fatal(updated, err)
 	}

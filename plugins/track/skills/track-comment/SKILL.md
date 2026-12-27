@@ -17,6 +17,7 @@ track cite --id 503
 ```
 
 - Inspect the document-wide `revision` and `threads` from `list`. Identify the thread by its `id`, `passage.quote`, surrounding text, `resolved` state and `messages`. Stop here for a read-only request.
+- If the saved body has changed and `passage.repeated_context` is true, even a single surviving copy is ambiguous. Ask which passage to use before reattaching it.
 - For a new or moved passage, decode the current saved `body` from `cite` without a version. Count zero-based UTF-8 bytes, including Markdown and newlines. The range includes `--start` and excludes `--end`. Use context to disambiguate repeated text.
 - Use the first 32 hexadecimal characters of this response's `content_hash` for `--etag`. Recompute it after an edit. If the editor differs from the saved body, preserve unsaved changes and confirm the intended passage.
 

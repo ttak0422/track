@@ -285,8 +285,14 @@ export function FloatingProvider({ children }: { children: ReactNode }) {
   return <FloatingContext.Provider value={api}>{children}</FloatingContext.Provider>;
 }
 
+// Embeddable charts can run without a floating layer. In that case their
+// text tooltips and click targets still work.
+export function useOptionalFloating(): FloatingApi | null {
+  return useContext(FloatingContext);
+}
+
 export function useFloating(): FloatingApi {
-  const api = useContext(FloatingContext);
+  const api = useOptionalFloating();
   if (!api) {
     throw new Error("useFloating must be used within a FloatingProvider");
   }

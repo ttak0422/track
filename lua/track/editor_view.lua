@@ -21,13 +21,21 @@ function M.canonical_path(path)
    return uv.fs_realpath(path) or absolute(path)
 end
 
+local function under(path, root)
+   return path == root or vim.startswith(path, root .. "/")
+end
+
 local function in_view(path)
    if not M.enabled() then
       return false
    end
    local root = absolute(vim.env.TRACK_EDITOR_VIEW)
    path = absolute(path)
-   return path == root or path:sub(1, #root + 1) == root .. "/"
+   if under(path, root) then return true end
+   -- The CLI returns physical paths even when a cache parent is a symlink.
+   -- Resolve only the view root. The alias itself must still pass the manifest check.
+   local physical = uv.fs_realpath(root)
+   return physical ~= nil and under(path, physical)
 end
 
 local function track_path(path)

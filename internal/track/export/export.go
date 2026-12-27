@@ -72,6 +72,11 @@ func Export(n *note.Note, r Renderer, opts Options) (Result, error) {
 // handled before wiki links; their single-bracket label cannot match the double-bracket wiki pattern,
 // so the order only matters for clarity.
 func transformInline(line string, r Renderer) string {
+	// A directory renderer also rewrites ordinary Markdown links. It needs
+	// all spans in the original line to avoid transforming generated text.
+	if inline, ok := r.(interface{ renderLine(string) string }); ok {
+		return inline.renderLine(line)
+	}
 	line = actionLink.ReplaceAllStringFunc(line, func(m string) string {
 		return r.ActionLink(actionLink.FindStringSubmatch(m)[1])
 	})

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ttak0422/track/internal/track/dashboard"
+	"github.com/ttak0422/track/internal/track/dataset"
 	"github.com/ttak0422/track/internal/track/link"
 	"github.com/ttak0422/track/internal/track/note"
 	"github.com/ttak0422/track/internal/track/store"
@@ -131,8 +132,9 @@ type jsonGraphNode struct {
 }
 
 type jsonGraphEdge struct {
-	SourceID string `json:"source_id"`
-	TargetID string `json:"target_id"`
+	SourceID    string `json:"source_id"`
+	TargetID    string `json:"target_id"`
+	SourceLines []int  `json:"source_lines,omitempty"`
 }
 
 type jsonGraph struct {
@@ -324,6 +326,9 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 		return Result{}, err
 	}
 
+	// A site is one render operation, even when a dashboard and a chart
+	// referring to the same file occur in different notes.
+	var files dataset.Snapshot
 	for _, d := range docs {
 		srcs := linkers[d.id]
 		byRecency(srcs)
@@ -344,8 +349,8 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 		dashData.LinkFormat = d.linkFormat
 		body = dashboard.Resolve(body, dashData)
 		if !names.standalone {
-			body = resolveMetricsDashboardBlocks(body, d.dataDir, noteSlug)
-			body = resolveViewSpecBlocks(body, d.dataDir, noteSlug)
+			body = resolveMetricsDashboardBlocks(body, d.dataDir, noteSlug, &files)
+			body = resolveViewSpecBlocks(body, d.dataDir, noteSlug, &files)
 		}
 		body = publishBodyLinks(body, d.linkFormat, d.vaultName)
 		searchBodies[d.id] = body
@@ -423,10 +428,7 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 			Size: store.GraphSizeLevel(publicCounts[i]), AreaScore: areaScores[i],
 		})
 	}
-	gEdges := make([]jsonGraphEdge, 0, len(edges))
-	for _, e := range edges {
-		gEdges = append(gEdges, jsonGraphEdge{SourceID: slugOf(docPtr(byID, e.src)), TargetID: slugOf(docPtr(byID, e.dst))})
-	}
+	gEdges := graphEdges(edges, byID, keyDocs, searchBodies)
 	// CenterID is empty for the whole-set graph: there is no centered node, and no slug ever equals "".
 	if err := bundle.writeJSON("graph.json",
 		map[string]any{"graph": jsonGraph{CenterID: "", Nodes: nodes, Edges: gEdges}}); err != nil {

@@ -17,7 +17,8 @@ func cmdExportSite(args []string) int {
 	root := fs.String("root", "", "entry note id for the site landing page (defaults to the vault config's web.home)")
 	var ids idsFlag
 	fs.Var(&ids, "id", "note id to publish (repeatable, comma-separated)")
-	all := fs.Bool("all", false, "publish every note in the vault")
+	all := fs.Bool("all", false, "publish all non-journal notes plus the root")
+	rejectConfidential := fs.Bool("reject-confidential", false, "stop on a CONFIDENTIAL flag in the selection, including the root (flags only, requires a new output directory)")
 	frontend := fs.String("frontend", "", "optional Web reader build for an interactive static site")
 	out := fs.String("out", "", "output directory")
 	calendar := fs.Bool("calendar", false, "include the calendar view and per-day pages")
@@ -96,7 +97,7 @@ func cmdExportSite(args []string) int {
 
 	res, err := site.Build(cfg, s, site.Options{
 		Root: rootID, IDs: ids, Calendar: *calendar, Share: *share, BaseURL: *baseURL,
-		Apps: apps, AppsBaseURL: *appsBaseURL,
+		Apps: apps, AppsBaseURL: *appsBaseURL, RejectConfidential: *rejectConfidential,
 	}, *frontend, *out)
 	if err != nil {
 		return fail("export-site: %v", err)

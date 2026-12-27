@@ -66,6 +66,58 @@ describe("EChartsBlock provenance clicks", () => {
     expect(container.querySelector(".viewspec-chart")).not.toBeNull();
   });
 
+  it("keeps the heading, source list and plot together, with the rail inside the plot", async () => {
+    const option = {
+      ...boxOption(),
+      _trackFigure: {
+        title: "Notes per week", subtitle: "December", guide: "Read from left to right",
+        caption: "The fourth week had the most notes.", author: "Research group",
+        sources: [{ label: "Counts", href: "https://example.org/notes" }, { label: "Notebook" }],
+        width: 620, height: 420, interaction: "inspect", hint: "Hover to inspect.",
+      },
+    };
+    const view = await renderChart(option);
+    const plot = view.getByRole("img", { name: "Notes per week" });
+    const figure = view.getByRole("figure");
+    expect(figure).toHaveStyle({ maxWidth: "620px" });
+    expect(parseInt(plot.style.height)).toBeGreaterThanOrEqual(420);
+    expect(figure.querySelector("header")).toHaveTextContent("December");
+    expect(figure.querySelector("header")).toHaveTextContent("Read from left to right");
+    expect(figure.querySelector(".chart-plot .chart-annotations")).not.toBeNull();
+    const caption = figure.querySelector("figcaption");
+    expect(caption).toHaveTextContent("The fourth week had the most notes.");
+    expect(caption).toHaveTextContent("By Research group");
+    expect(caption).toHaveTextContent("Source: Notebook");
+    expect(caption).toHaveTextContent("Hover to inspect.");
+    expect(view.getByRole("link", { name: "Counts" })).toHaveAttribute("href", "https://example.org/notes");
+    expect(setOption.mock.calls.at(-1)?.[0]).not.toHaveProperty("_trackFigure");
+    const pinch = new WheelEvent("wheel", { ctrlKey: true, bubbles: true, cancelable: true });
+    plot.dispatchEvent(pinch);
+    expect(pinch.defaultPrevented).toBe(false);
+  });
+
+  it("disables previews and clicks on static figures and treats malformed raw metadata as text", async () => {
+    const view = render(<EChartsBlock option={{
+      series: [{ data: [{ value: 1, note: "123" }] }],
+      _trackFigure: {
+        title: "<img>", caption: { x: "bad" }, author: 3, width: 999999, height: -3,
+        interaction: "static", hint: "Do not show",
+        sources: [null, {}, { label: "Link", href: "javascript:alert(1)" }, { label: "Login", href: "https://u@example.org/" }],
+      },
+    }} />);
+    await waitFor(() => expect(setOption).toHaveBeenCalled());
+    expect(setOption.mock.calls.at(-1)?.[0].tooltip).toEqual({ show: false });
+    expect(handlers.click).toBeUndefined();
+    expect(handlers.mouseover).toBeUndefined();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(view.getByRole("img", { name: "<img>" }).style.height).toBe("");
+    expect(view.getByRole("figure").style.maxWidth).toBe("");
+    expect(view.queryByRole("link")).toBeNull();
+    expect(view.queryByText("Do not show")).toBeNull();
+    expect(view.container.querySelector("img")).toBeNull();
+    expect(view.container).toHaveTextContent("Source: Link");
+  });
+
   it("uses the chart title as its accessible label", async () => {
     const { container } = await renderChart({ title: { text: "Revenue by quarter" }, series: [] });
     expect(container.querySelector('[role="img"]')).toHaveAttribute("aria-label", "Revenue by quarter");
@@ -252,7 +304,8 @@ describe("detail tooltip", () => {
     });
     const html = detailTooltipFormatter([param("amount"), param("index")]);
     expect(html).toContain("2026-02-02");
-    expect(html).toContain("<span>*</span>amount: 5");
+    expect(html).toContain("amount: 5");
+    expect(html).not.toContain("<span>");
     expect(html).toContain("index: 5");
     // Detail values are escaped and deduped across series sharing the record.
     expect(html).toContain("note&lt;b&gt;: says &quot;hi&quot;");

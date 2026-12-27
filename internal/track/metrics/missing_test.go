@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ttak0422/track/internal/track/dataset"
 )
 
 func TestDashboardRecognizesEntirelyMissingSeries(t *testing.T) {
@@ -13,7 +15,7 @@ func TestDashboardRecognizesEntirelyMissingSeries(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"version":1,"name":"demo","time":"2026-10-01","value":null,"missing_reason":"not published"}`+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := loadMetricFile(dir, "demo.jsonl")
+	rows, err := loadMetricFile(dir, "demo.jsonl", new(dataset.Snapshot))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func TestDashboardMetricDiscoveryKeepsGapsWithoutAcceptingInvalidNulls(t *testin
 	if err := os.WriteFile(filepath.Join(dir, "demo.jsonl"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := loadMetricFile(dir, "demo.jsonl")
+	rows, err := loadMetricFile(dir, "demo.jsonl", new(dataset.Snapshot))
 	if err != nil {
 		t.Fatal(err)
 	}

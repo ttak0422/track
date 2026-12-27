@@ -15,7 +15,12 @@ const svgXMLProlog = `<?xml version="1.0" encoding="UTF-8"?>` + "\n"
 
 // writeSVGHeader emits the document prolog shared by every SVG chart: the XML declaration, the root
 // <svg> sized to the canvas, a white background, and the centered title (when present).
-func writeSVGHeader(b *strings.Builder, g svgGeom, title string) {
+func writeSVGHeader(b *strings.Builder, g svgGeom, spec viewspec.Spec) {
+	if spec.Figure != nil {
+		writeSVGFigure(b, g, spec)
+		return
+	}
+	title := spec.Title
 	b.WriteString(svgXMLProlog)
 	fmt.Fprintf(b, `<svg xmlns="http://www.w3.org/2000/svg" width="%g" height="%g" viewBox="0 0 %g %g" font-family="sans-serif">`+"\n",
 		g.w, g.h, g.w, g.h)
@@ -29,16 +34,13 @@ func writeSVGHeader(b *strings.Builder, g svgGeom, title string) {
 // renderGrid draws the 2D chart types (heatmap, timeline) onto the SVG canvas. Both share a grid of
 // x columns × y rows; heatmap colors each cell by value, timeline places a sized dot per record.
 func renderGrid(res viewspec.Resolved) string {
-	g := svgGeom{w: 800, h: 480, left: 110, right: 16, top: 40, bottom: 56}
-	if res.Chart == viewspec.ChartHeatmap {
-		g.right = 72 // room for the color legend
-	}
+	g := chartGeometry(res)
 	grid := res.Grid
 	if grid == nil {
 		grid = &viewspec.Grid{}
 	}
 	var b strings.Builder
-	writeSVGHeader(&b, g, res.Spec.Title)
+	writeSVGHeader(&b, g, res.Spec)
 	writeGridAxes(&b, g, grid)
 	if res.Chart == viewspec.ChartHeatmap {
 		writeHeatmapCells(&b, g, grid, res)
@@ -139,7 +141,7 @@ func writeTimelineCells(b *strings.Builder, g svgGeom, grid *viewspec.Grid, res 
 			g.left, num(y), g.left+g.plotW(), num(y))
 	}
 	lo, hi := gridValueRange(grid.Cells)
-	palette := gridColorPalette(res)
+	slots := timelineSlots(res)
 	for _, c := range grid.Cells {
 		if c.Col >= len(xc) || c.Row >= len(yc) {
 			continue
@@ -148,26 +150,16 @@ func writeTimelineCells(b *strings.Builder, g svgGeom, grid *viewspec.Grid, res 
 		if !math.IsNaN(c.Value) {
 			r = 3 + 7*(c.Value-lo)/(hi-lo) // 3..10 px
 		}
-		color := seriesColor(c.Row)
-		opacity := "0.8"
-		if c.Color != "" {
-			if v, ok := palette[c.Color]; ok {
-				color = v
-			}
-			if op := res.Spec.Encoding.Color.Opacity; op != nil {
-				opacity = num(*op)
-			}
-		}
+		color, _, opacity := timelineStyle(res, slots, c)
 		fmt.Fprintf(b, `<circle cx="%s" cy="%s" r="%s" fill="%s" fill-opacity="%s"/>`+"\n",
-			num(xc[c.Col]), num(yc[c.Row]), num(r), svgColor(color), opacity)
+			num(xc[c.Col]), num(yc[c.Row]), num(r), svgColor(color), num(opacity))
 	}
 }
 
-// heatColor interpolates a single-hue blue ramp (light → dark) for a normalized value t in [0,1],
+// heatColor interpolates the reader's sequential ramp (light → dark) for a normalized value t in [0,1],
 // clamping out-of-range inputs so a degenerate range still produces a valid color.
 func heatColor(t float64) string {
-	t = math.Max(0, math.Min(1, t))
-	return fmt.Sprintf("#%02x%02x%02x", lerp8(247, 8, t), lerp8(251, 48, t), lerp8(255, 107, t))
+	return interpolateColor(rampLow, rampHigh, t)
 }
 
 // lerp8 linearly interpolates between two 0-255 channel values and rounds to an int byte.

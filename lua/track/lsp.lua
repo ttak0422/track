@@ -10,14 +10,12 @@ local bundled_lsp_binary_path = nil
 local cached_binary
 
 local uv = vim.uv or vim.loop
-local ns = vim.api.nvim_create_namespace("track_lsp_links")
+local view = require("track.link_view")
 local timers = {}
 -- attached[buf] guards the one-time per-buffer setup (keymaps, render autocmds). The LSP client itself
 -- is owned by vim.lsp.start, which dedupes by name + root_dir, so we never cache a client id here.
 local attached = {}
--- resolved_cache[buf] = set of "row:start:end" keys the server returned as resolved document links,
--- kept so cursor moves can repaint (toggle anti-conceal) without another LSP round trip.
-local resolved_cache = {}
+local pending = {}
 local create_command_registered = false
 
 local function find_binary()
@@ -113,117 +111,6 @@ function M.bin()
    return find_binary()
 end
 
-local fenced_rows = require("track.prose").fenced_rows
-
--- highlight_links underlines every [[...]] and, when conceal is on, hides the brackets (and the
--- "target|" of a display alias) so only the link text shows. The server reports document-link ranges
--- over the inner text (between the brackets); we mirror that span as the key so resolved vs. unresolved
--- can be told apart, and color each link accordingly.
-local function highlight_links(buf, resolved, cursor, fences, lines)
-   local conceal = config.options.conceal
-   for i, text in ipairs(lines) do
-      local row = i - 1
-      if not fences[row] then
-         local init = 1
-         while true do
-            local s, e = text:find("%[%[[^%[%]]+%]%]", init)
-            if not s then
-               break
-            end
-            local open_start = s - 1 -- 0-based "[" of "[["
-            local inner_start = s + 1 -- 0-based byte col just after "[["
-            local inner_end = e - 2 -- 0-based exclusive end just before "]]"
-            local is_resolved = resolved[row .. ":" .. inner_start .. ":" .. inner_end]
-
-            -- Reveal (skip conceal for) the link the cursor sits on, so its raw text can be edited.
-            local revealed = cursor ~= nil
-               and cursor.row == row
-               and cursor.col >= open_start
-               and cursor.col < e
-
-            local hl_start = inner_start
-            if conceal and not revealed then
-               -- A non-empty display alias ([[target|display]]) shows only "display".
-               local inner = text:sub(s + 2, e - 2)
-               local pipe = inner:find("|", 1, true)
-               if pipe and pipe < #inner then
-                  hl_start = inner_start + pipe -- first byte after the "|"
-               end
-               -- Conceal the leading "[[" (plus "target|" when present) and the trailing "]]".
-               vim.api.nvim_buf_set_extmark(buf, ns, row, open_start, {
-                  end_col = hl_start,
-                  conceal = "",
-                  priority = 120,
-               })
-               vim.api.nvim_buf_set_extmark(buf, ns, row, inner_end, {
-                  end_col = e,
-                  conceal = "",
-                  priority = 120,
-               })
-            end
-
-            -- Only resolved links are underlined; an unresolved link stays plain and is flagged by the
-            -- server's "unresolved-link" diagnostic instead.
-            if is_resolved and inner_end > hl_start then
-               vim.api.nvim_buf_set_extmark(buf, ns, row, hl_start, {
-                  end_col = inner_end,
-                  hl_group = config.options.hl_group,
-                  priority = 120,
-               })
-            end
-            init = e + 1
-         end
-      end
-   end
-end
-
--- Callout/admonition blockquotes ("> [!TYPE]", the five GitHub alert types the web renders as colored
--- boxes): the marker line gets a sign-column glyph and a colored "[!TYPE]", and every line of the
--- block gets a faint type-tinted background, so a callout reads as a box in the editor too. A
--- blockquote whose first line has no marker stays an ordinary quote.
-local callout_glyphs = { NOTE = "ℹ", TIP = "✎", IMPORTANT = "★", WARNING = "▲", CAUTION = "⚠" }
-local callout_hl = { NOTE = "TrackCalloutNote", TIP = "TrackCalloutTip", IMPORTANT = "TrackCalloutImportant", WARNING = "TrackCalloutWarning", CAUTION = "TrackCalloutCaution" }
-
-local function highlight_callouts(buf, fences, lines)
-   local start_row, typ = nil, nil
-   for i, text in ipairs(lines) do
-      local row = i - 1
-      if fences[row] then
-         start_row, typ = nil, nil
-      else
-         local stripped = vim.trim(text)
-         if stripped:sub(1, 1) == ">" then
-            local is_marker_line = false
-            if start_row == nil then
-               local s, e, word = text:find("%[!([A-Za-z]+)%]")
-               if word and callout_hl[word:upper()] then
-                  start_row, typ = row, word:upper()
-                  is_marker_line = true
-                  vim.api.nvim_buf_set_extmark(buf, ns, row, s - 1, {
-                     end_col = e,
-                     hl_group = callout_hl[typ],
-                     priority = 130,
-                  })
-                  vim.api.nvim_buf_set_extmark(buf, ns, row, s - 1, {
-                     sign_text = callout_glyphs[typ],
-                     sign_hl_group = callout_hl[typ],
-                     priority = 140,
-                  })
-               end
-            end
-            if start_row ~= nil and not is_marker_line then
-               vim.api.nvim_buf_set_extmark(buf, ns, row, 0, {
-                  line_hl_group = "TrackCalloutBlock",
-                  priority = 90,
-               })
-            end
-         else
-            start_row, typ = nil, nil
-         end
-      end
-   end
-end
-
 -- reveal_code_fences rewrites the markdown treesitter highlights query to drop its conceal/conceal_lines
 -- directives, so raising conceallevel for links does not also hide ```lang fence delimiters. This edits a
 -- global query, which is appropriate for a markdown note environment; it is a no-op without the parser.
@@ -258,38 +145,9 @@ local function apply_conceal_options(buf)
    end
 end
 
--- current_cursor returns the cursor position (0-based row/col) when buf is shown in the current window.
--- It drives anti-conceal: the link under the cursor is revealed. Returns nil when conceal is off.
-local function current_cursor(buf)
-   if not config.options.conceal then
-      return nil
-   end
-   local win = vim.api.nvim_get_current_win()
-   if vim.api.nvim_win_get_buf(win) ~= buf then
-      return nil
-   end
-   local pos = vim.api.nvim_win_get_cursor(win)
-   return { row = pos[1] - 1, col = pos[2] }
-end
-
--- render repaints extmarks from the cached resolved set and the current cursor, with no LSP round trip.
--- Cursor moves call this directly so anti-conceal stays cheap.
-local function render(buf)
-   if not vim.api.nvim_buf_is_valid(buf) then
-      return
-   end
-   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-   local fences, lines = fenced_rows(buf)
-   local cursor = current_cursor(buf)
-   local native = config.nagi()
-   highlight_links(buf, resolved_cache[buf] or {}, cursor, fences, lines)
-   if not native then highlight_callouts(buf, fences, lines) end
-end
-
--- refresh re-fetches document links, caches which [[...]] resolve, then renders.
--- Call it after text changes; cursor-only moves should call render instead.
+-- Discard a late reply if the buffer changed, was unloaded or has a newer request.
 local function refresh(buf)
-   if not vim.api.nvim_buf_is_valid(buf) then
+   if not vim.api.nvim_buf_is_loaded(buf) then
       return
    end
 
@@ -298,19 +156,16 @@ local function refresh(buf)
       return
    end
 
-   client:request("textDocument/documentLink", { textDocument = text_document_params(buf) }, function(err, result)
-      if err or not vim.api.nvim_buf_is_valid(buf) then
-         return
-      end
-      local resolved = {}
-      for _, link in ipairs(result or {}) do
-         local range = link.range
-         if range then
-            resolved[range.start.line .. ":" .. range.start.character .. ":" .. range["end"].character] = true
-         end
-      end
-      resolved_cache[buf] = resolved
-      render(buf)
+   local doc = text_document_params(buf)
+   local tick = vim.api.nvim_buf_get_changedtick(buf)
+   local request = {}
+   pending[buf] = request
+   client:request("textDocument/documentLink", { textDocument = doc }, function(err, result)
+      if pending[buf] ~= request then return end
+      pending[buf] = nil
+      if err or not vim.api.nvim_buf_is_loaded(buf) or vim.api.nvim_buf_get_changedtick(buf) ~= tick
+         or vim.uri_from_bufnr(buf) ~= doc.uri or track_client(buf) ~= client then return end
+      view.render(buf, result or {})
    end, buf)
    -- Includes repaint on the same debounced trigger; their extmarks live in their own namespace so
    -- cursor-move repaints of the link highlights never touch them.
@@ -540,7 +395,7 @@ local function attach(buf)
       return ""
     end, { expr = true, buffer = buf, desc = "track: reopen the [[ completion" })
 
-   require("track.title").attach(buf)
+   require("track.title").prefetch(buf)
    require("track.passages").attach(buf)
 
    if attached[buf] then
@@ -566,6 +421,7 @@ local function attach(buf)
       callback = function(ev)
          local client = vim.lsp.get_client_by_id(ev.data.client_id)
          if client and client.name == "track-lsp" then
+            if timers[buf] then timers[buf]:stop() end
             refresh(buf)
          end
       end,
@@ -583,16 +439,17 @@ local function attach(buf)
       callback = function()
          ensure_client(buf)
          vim.schedule(function()
-            render(buf)
+            view.render(buf)
          end)
          apply_conceal_options(buf)
          schedule(buf)
       end,
    })
-   vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "WinScrolled" }, {
+   vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP", "WinScrolled" }, {
       group = group,
       buffer = buf,
-      callback = function()
+      callback = function(ev)
+         if ev.event ~= "WinScrolled" then view.render(buf) end
          schedule(buf)
       end,
    })
@@ -608,7 +465,7 @@ local function attach(buf)
       group = group,
       buffer = buf,
       callback = function()
-         render(buf)
+         view.render(buf)
       end,
    })
    -- Repaint links after switching away so an inactive window hides the raw brackets.
@@ -617,7 +474,7 @@ local function attach(buf)
       buffer = buf,
       callback = function()
          vim.schedule(function()
-            render(buf)
+            view.render(buf)
          end)
       end,
    })
@@ -629,12 +486,12 @@ local function attach(buf)
          apply_conceal_options(buf)
       end,
    })
-   vim.api.nvim_create_autocmd("BufWipeout", {
+   vim.api.nvim_create_autocmd({ "BufUnload", "BufWipeout" }, {
       group = group,
       buffer = buf,
-      callback = function()
-         attached[buf] = nil
-         resolved_cache[buf] = nil
+      callback = function(ev)
+         if ev.event == "BufWipeout" then attached[buf] = nil end
+         pending[buf] = nil
          if timers[buf] then
             timers[buf]:stop()
             timers[buf]:close()
@@ -642,10 +499,9 @@ local function attach(buf)
          end
       end,
    })
+   -- A reused client may already have fired LspAttach inside ensure_client.
+   -- A new client's LspAttach will cancel this fallback and refresh immediately.
    schedule(buf)
-   vim.defer_fn(function()
-      refresh(buf)
-   end, config.options.debounce_ms * 4)
 end
 
 function M.setup()

@@ -46,7 +46,7 @@ func TestPartialReadPreservesMetadataAndLinksAndContinues(t *testing.T) {
 					t.Fatalf("lost %s %v", title, err)
 				}
 			}
-			tags, err := s.SearchScoped("#kept", 10, store.SearchTitle)
+			tags, err := s.SearchScoped(store.SearchQuery{Text: "#kept"}, 10, store.SearchTitle)
 			if err != nil || len(tags) != 2 {
 				t.Fatalf("lost cached tags: %+v %v", tags, err)
 			}

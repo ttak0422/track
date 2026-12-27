@@ -27,8 +27,8 @@ var trackActions = map[string]bool{
 
 var actionSnippetFormat = protocol.SnippetTextFormat
 
-func (s *Server) actionCompletion(text string, pos position) ([]completionItem, bool) {
-	ctx, ok := actionCompletionContextAt(text, pos)
+func (s *Server) actionCompletion(line string, pos position) ([]completionItem, bool) {
+	ctx, ok := actionCompletionContextAt(line, pos)
 	if !ok {
 		return nil, false
 	}
@@ -118,13 +118,8 @@ func (s *Server) actionValueCompletions(ctx actionCompletionContext) []completio
 	return actionCompletionItems(ctx, candidates, protocol.ValueCompletion)
 }
 
-func actionCompletionContextAt(text string, pos position) (actionCompletionContext, bool) {
-	lines := strings.Split(text, "\n")
+func actionCompletionContextAt(line string, pos position) (actionCompletionContext, bool) {
 	lineNo := int(pos.Line)
-	if lineNo >= len(lines) {
-		return actionCompletionContext{}, false
-	}
-	line := lines[lineNo]
 	col := min(int(pos.Character), len(line))
 
 	searchFrom := 0

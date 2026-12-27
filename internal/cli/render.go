@@ -20,9 +20,12 @@ import (
 // works on any Canonical Data Model JSONL, inside a vault or not.
 func cmdRender(args []string) int {
 	fs := flag.NewFlagSet("render", flag.ContinueOnError)
-	spec := fs.String("spec", "", "path to a View Spec JSON file")
+	spec := fs.String("spec", "", "path to a Markdown article or a chart or article JSON file")
+	dataDir := fs.String("data-dir", "", "data directory for Markdown chart and overlay sources (default: inline records only)")
+	layout := fs.String("layout", "flow", "article layout (flow or beside)")
 	out := fs.String("out", "", "path to write the rendered output file")
 	renderer := fs.String("renderer", "echarts", "renderer name ("+strings.Join(render.Names(), "|")+")")
+	lint := fs.Bool("lint", false, "check a single chart for readability and print JSON without writing a file")
 	// --help prints the flag list plus the View Spec notation reference to stdout, so the available
 	// chart types, data kinds, axes, and overlay fields are discoverable without reading the docs.
 	if wantsHelp(args) {
@@ -32,10 +35,19 @@ func cmdRender(args []string) int {
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
 	}
+	if *layout != "flow" && *layout != "beside" {
+		return fail("--layout must be flow or beside")
+	}
 	if *spec == "" {
 		return fail("--spec is required")
 	}
-	if *out == "" {
+	if *lint && flagWasSet(fs, "out") {
+		return fail("--lint cannot be combined with --out")
+	}
+	if ext := strings.ToLower(filepath.Ext(*spec)); *lint && (ext == ".md" || ext == ".markdown") {
+		return fail("--lint requires a single chart JSON file")
+	}
+	if !*lint && *out == "" {
 		return fail("--out is required")
 	}
 
@@ -43,10 +55,35 @@ func cmdRender(args []string) int {
 	if err != nil {
 		return fail("open spec: %v", err)
 	}
+	if info, err := os.Stat(*out); err == nil {
+		if original, err := os.Stat(*spec); err == nil && os.SameFile(info, original) {
+			return fail("--out must differ from --spec")
+		}
+	}
+	ext := strings.ToLower(filepath.Ext(*spec))
+	if ext == ".md" || ext == ".markdown" {
+		if *renderer != "echarts" {
+			return fail("Markdown articles require the echarts HTML renderer")
+		}
+		doc, err := render.MarkdownDocument(specJSON, *dataDir)
+		if err != nil {
+			return fail("%v", err)
+		}
+		return writeArticle(doc, *out, *layout)
+	}
+	if *dataDir != "" {
+		return fail("--data-dir applies to Markdown articles only")
+	}
 	// A spec with a "blocks" array is a composed article (prose + multiple charts); otherwise it is a
 	// single View Spec chart.
+	if *lint && isArticle(specJSON) {
+		return fail("--lint requires a single chart JSON file")
+	}
 	if isArticle(specJSON) {
-		return cmdRenderArticle(*spec, specJSON, *out)
+		return cmdRenderArticle(*spec, specJSON, *out, *layout)
+	}
+	if *layout != "flow" {
+		return fail("--layout beside requires an article")
 	}
 
 	r, err := render.Get(*renderer)
@@ -57,9 +94,16 @@ func cmdRender(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	resolved, err := resolveChart(*spec, vs)
+	resolved, err := resolveChart(*spec, vs, new(dataset.Snapshot))
 	if err != nil {
 		return fail("%v", err)
+	}
+	if *lint {
+		report, err := render.Lint(resolved, r)
+		if err != nil {
+			return fail("%v", err)
+		}
+		return emit(report)
 	}
 	doc, err := r.Render(resolved)
 	if err != nil {
@@ -99,11 +143,11 @@ func isArticle(specJSON []byte) bool {
 // resolveChart resolves the View Spec against its data: inline records when the spec carries them,
 // otherwise a JSONL file read relative to the spec/article file. Overlay sources are read relative to
 // the same file. It is shared by the single-chart and article render paths.
-func resolveChart(specPath string, vs viewspec.Spec) (viewspec.Resolved, error) {
+func resolveChart(specPath string, vs viewspec.Spec, files *dataset.Snapshot) (viewspec.Resolved, error) {
 	records := vs.Data.Records
 	if records == nil {
 		var err error
-		records, err = readJSONLRelative(specPath, vs.Data.Source)
+		records, err = readJSONLRelative(specPath, vs.Data.Source, files)
 		if err != nil {
 			return viewspec.Resolved{}, err
 		}
@@ -116,7 +160,7 @@ func resolveChart(specPath string, vs viewspec.Spec) (viewspec.Resolved, error) 
 		if ov.Source == "" {
 			continue // line/band literals and inline marker records; Resolve already placed them
 		}
-		ovRecords, err := readJSONLRelative(specPath, ov.Source)
+		ovRecords, err := readJSONLRelative(specPath, ov.Source, files)
 		if err != nil {
 			return viewspec.Resolved{}, fmt.Errorf("overlay[%d]: %w", i, err)
 		}
@@ -130,35 +174,20 @@ func resolveChart(specPath string, vs viewspec.Spec) (viewspec.Resolved, error) 
 
 // cmdRenderArticle resolves each chart block in an article and composes prose + charts into one HTML
 // page. Article output is always the ECharts-based document renderer.
-func cmdRenderArticle(specPath string, specJSON []byte, out string) int {
+func cmdRenderArticle(specPath string, specJSON []byte, out, layout string) int {
 	a, err := article.Load(bytes.NewReader(specJSON))
 	if err != nil {
 		return fail("%v", err)
 	}
-	doc := render.Document{Title: a.Title}
-	for i, b := range a.Blocks {
-		if b.Chart != nil {
-			res, err := resolveChart(specPath, *b.Chart)
-			if err != nil {
-				return fail("blocks[%d]: %v", i, err)
-			}
-			doc.Items = append(doc.Items, render.Item{Chart: &res})
-			continue
-		}
-		if b.Table != nil {
-			records, err := readJSONLRelative(specPath, b.Table.Data.Source)
-			if err != nil {
-				return fail("blocks[%d]: %v", i, err)
-			}
-			if err := dataset.ValidateRecords(b.Table.Data.Kind, records); err != nil {
-				return fail("blocks[%d]: data: %v", i, err)
-			}
-			res := b.Table.Resolve(records)
-			doc.Items = append(doc.Items, render.Item{Table: &res})
-			continue
-		}
-		doc.Items = append(doc.Items, render.Item{Markdown: b.Markdown})
+	doc, err := resolveArticle(specPath, a, new(dataset.Snapshot))
+	if err != nil {
+		return fail("%v", err)
 	}
+	return writeArticle(doc, out, layout)
+}
+
+func writeArticle(doc render.Document, out, layout string) int {
+	doc.Beside = layout == "beside"
 	page, err := render.RenderDocument(doc)
 	if err != nil {
 		return fail("render: %v", err)
@@ -166,7 +195,35 @@ func cmdRenderArticle(specPath string, specJSON []byte, out string) int {
 	if err := os.WriteFile(out, []byte(page), 0o644); err != nil {
 		return fail("write %s: %v", out, err)
 	}
-	return emit(map[string]any{"path": out, "renderer": "echarts", "blocks": len(a.Blocks)})
+	return emit(map[string]any{"path": out, "renderer": "echarts", "blocks": len(doc.Items)})
+}
+
+func resolveArticle(specPath string, a article.Article, files *dataset.Snapshot) (render.Document, error) {
+	doc := render.Document{Title: a.Title}
+	for i, b := range a.Blocks {
+		if b.Chart != nil {
+			res, err := resolveChart(specPath, *b.Chart, files)
+			if err != nil {
+				return render.Document{}, fmt.Errorf("blocks[%d]: %w", i, err)
+			}
+			doc.Items = append(doc.Items, render.Item{Chart: &res})
+			continue
+		}
+		if b.Table != nil {
+			records, err := readJSONLRelative(specPath, b.Table.Data.Source, files)
+			if err != nil {
+				return render.Document{}, fmt.Errorf("blocks[%d]: %w", i, err)
+			}
+			if err := dataset.ValidateRecords(b.Table.Data.Kind, records); err != nil {
+				return render.Document{}, fmt.Errorf("blocks[%d]: data: %w", i, err)
+			}
+			res := b.Table.Resolve(records)
+			doc.Items = append(doc.Items, render.Item{Table: &res})
+			continue
+		}
+		doc.Items = append(doc.Items, render.Item{Markdown: b.Markdown})
+	}
+	return doc, nil
 }
 
 // wantsHelp reports whether the args request help, so the command can print usage instead of failing
@@ -184,10 +241,13 @@ func wantsHelp(args []string) bool {
 // notation reference. PrintDefaults is captured into the builder so the whole help is one stdout write.
 func renderUsage(fs *flag.FlagSet) string {
 	var b strings.Builder
-	b.WriteString("Usage: track render --spec <spec.json> --out <file> [--renderer NAME]\n\nFlags:\n")
+	b.WriteString("Usage: track render --spec <spec.json> --out <file> [--renderer NAME]\n")
+	b.WriteString("       track render --spec <article.md> --out <article.html> [--data-dir DIR] [--layout beside]\n\nFlags:\n")
 	fs.SetOutput(&b)
 	fs.PrintDefaults()
 	fs.SetOutput(os.Stderr)
+	b.WriteString("\nCheck one chart: track render --spec <chart.json> --lint [--renderer NAME]\n")
+	b.WriteString("Reports color and layout warnings in JSON. Omit --out. Warnings exit 0.\n")
 	b.WriteString("\n" + viewSpecReference())
 	return b.String()
 }
@@ -235,6 +295,8 @@ func viewSpecReference() string {
 	b.WriteString(canonicalModelReference())
 	b.WriteString("\nView Spec (JSON) reference — mark names what to draw, encoding maps fields to channels:\n")
 	fmt.Fprintf(&b, "  mark:            %s\n", strings.Join(marks, " | "))
+	b.WriteString("  title + figure:  {subtitle?, guide?, caption?, author?, sources?: [{label, href?}], hint?,\n")
+	b.WriteString("                    width?: 320..2400, height?: 300..1600, interaction?: explore | inspect | static}\n")
 	fmt.Fprintf(&b, "  data.kind:       %s\n", strings.Join(kinds, " | "))
 	b.WriteString("  encoding.x:      {field, type?}   x channel\n")
 	b.WriteString("  encoding.y[]:    {field, type?, title?, axis?, domain?}   one or more y series\n")
@@ -271,13 +333,15 @@ func viewSpecReference() string {
 	b.WriteString("                   navigates to it on click (href wins when both are set)\n")
 	b.WriteString("  filter:          {field, equals}  keep records where field == equals (shorthand)\n")
 	fmt.Fprintf(&b, "                   {all:[{field, op, value}]}  AND conditions; op: %s (range/period)\n", strings.Join(viewspec.FilterOps, " | "))
+	b.WriteString("  emphasis[]:      {series, x?}  whole displayed series or one category label after sorting\n")
 	b.WriteString("  overlays[]:      one shape per entry:\n")
 	b.WriteString("                   {source|records, kind, at=time, label=text}  vertical event/annotation markers;\n")
 	b.WriteString("                   an event's url/note fields ride along (click-through provenance)\n")
 	b.WriteString("                   {y, axis?, label?}  horizontal reference line at value y (threshold)\n")
 	b.WriteString("                   {from, to, label?}  shaded x-range band (period highlight)\n")
 	b.WriteString("                   {yfrom, yto, axis?, label?}  shaded y-range band (value span, e.g. a target range)\n")
-	b.WriteString("                   {x, y, label}  callout bubble pointing at the data point (x, y)\n")
+	b.WriteString("                   {x, series, label, href?}  annotate a reading by displayed series name and category\n")
+	b.WriteString("                   {x, y, label, href?}  mark a fixed coordinate on the primary scale\n")
 	fmt.Fprintf(&b, "  renderers:       %s\n", strings.Join(render.Names(), " | "))
 	b.WriteString("\nMarks cover the old chart types: bar+nominal-y = horizontal bar; point =\n")
 	b.WriteString("scatter (nominal x) / bubble (quantitative x) / timeline (nominal y); rect = heatmap;\n")
@@ -314,9 +378,10 @@ Bubble is a point with a size (radius) channel:
 A nominal color splits records into one series per category (one line/bar/point group per value):
   { "mark": "line", ..., "encoding": { "x": {"field":"time"}, "y": [{"field":"value"}], "color": {"field":"entity","type":"nominal"} } }
 
-Article (composed document): a spec with a "blocks" array of prose, charts, and
-tables is rendered as one HTML page (prose via marked, charts via ECharts,
-tables as server-side HTML). Each block sets exactly one of markdown/chart/table:
+Markdown articles (.md or .markdown) use top-level viewspec fences. Chart and
+overlay files require --data-dir. Use --layout beside for prose alongside the
+next chart on wide screens. HTML in Markdown is disabled. Only charts need ECharts.
+JSON articles use the same page layout with one of markdown/chart/table per block:
   {
     "version": 1,
     "title": "Market narrative",
@@ -336,19 +401,10 @@ tables as server-side HTML). Each block sets exactly one of markdown/chart/table
 
 // readJSONLRelative reads a JSONL data source named in a spec. A relative source is resolved against
 // the spec file's directory so specs travel with their data; an absolute source is used as-is.
-func readJSONLRelative(specPath, source string) ([]dataset.Record, error) {
+func readJSONLRelative(specPath, source string, files *dataset.Snapshot) ([]dataset.Record, error) {
 	p := source
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(filepath.Dir(specPath), p)
 	}
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, fmt.Errorf("open data %s: %w", p, err)
-	}
-	defer f.Close()
-	records, err := dataset.ReadJSONL(f)
-	if err != nil {
-		return nil, fmt.Errorf("read data %s: %w", p, err)
-	}
-	return records, nil
+	return files.ReadFile(p)
 }

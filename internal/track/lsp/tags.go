@@ -40,19 +40,16 @@ func (s *Server) tagReferences(name string) ([]location, error) {
 	return out, err
 }
 
-func (s *Server) tagCompletion(uri, text string, pos position) ([]completionItem, error) {
+func (s *Server) tagCompletion(uri, before, line string, pos position) ([]completionItem, error) {
 	items := []completionItem{}
-	lines := strings.Split(text, "\n")
 	row, col := int(pos.Line), int(pos.Character)
-	if row >= len(lines) || col > len(lines[row]) || !strings.Contains(lines[row][:col], "#") {
+	if col > len(line) || !strings.Contains(line[:col], "#") {
 		return items, nil
 	}
 	// A placeholder makes "#" and "#project/" valid prefixes for the same
 	// scanner used by indexing. Keep the suffix to detect code spans and
 	// replace the whole token even if completion starts in its middle.
-	line := lines[row]
-	lines[row] = line[:col] + "a" + line[col:]
-	token, ok := tagAt(strings.Join(lines[:row+1], "\n"), pos)
+	token, ok := tagAt(before+line[:col]+"a"+line[col:], pos)
 	if !ok || token.StartByte >= col {
 		return items, nil
 	}

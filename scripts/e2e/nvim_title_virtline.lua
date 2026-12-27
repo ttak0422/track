@@ -28,8 +28,21 @@ assert(vim.uv.fs_utime(created.path, old, old))
 vim.o.columns = 80
 vim.wo.number = true
 vim.wo.signcolumn = "auto"
+-- Opening a note must not wait for a cold index. FileType and the plugin's
+-- startup scan may both run before the first metadata response.
+local sync, async = client.run_json, client.run_json_async
+local reads, waits = 0, 0
+client.run_json = function(args, ...)
+   if args[1] == "meta" then waits = waits + 1 end
+   return sync(args, ...)
+end
+client.run_json_async = function(args, ...)
+   if args[1] == "meta" then reads = reads + 1 end
+   return async(args, ...)
+end
 vim.cmd.edit(vim.fn.fnameescape(created.path))
 local buf = vim.api.nvim_get_current_buf()
+assert_true(waits == 0, "opening a note waited for metadata")
 
 local ns = vim.api.nvim_create_namespace("track_title")
 local details
@@ -38,6 +51,8 @@ assert_true(vim.wait(5000, function()
    if #marks == 1 then details = marks[1][4] end
    return details ~= nil
 end, 50), "expected a single header extmark")
+client.run_json, client.run_json_async = sync, async
+assert_true(waits == 0 and reads == 1, ("metadata requests: %d synchronous, %d asynchronous"):format(waits, reads))
 
 local lines = details.virt_lines
 assert_true(details.virt_lines_above and not details.virt_text, "header must sit above the body: " .. vim.inspect(details))
@@ -116,6 +131,23 @@ vim.fn.setreg = function(reg, val)
 end
 require("track.title").copy_title()
 assert_true(copied == "Virt line title", "copy_title did not copy the title: " .. vim.inspect(copied))
+
+-- A metadata edit can finish while an earlier read is pending. A second
+-- attach must share that read, and the edit must cancel it before rendering.
+local title = require("track.title")
+local started, cancelled = 0, 0
+client.run_json_async = function(args, ...)
+   if args[1] ~= "meta" then return async(args, ...) end
+   started = started + 1
+   return function() cancelled = cancelled + 1 end
+end
+title.prefetch(buf)
+assert_true(vim.wait(1000, function() return started == 1 end), "no pending title request")
+title.prefetch(buf)
+assert_true(cancelled == 0, "repeated attach restarted the read")
+title.attach(buf, vim.tbl_extend("force", meta, { title = "Saved title" }))
+client.run_json_async = async
+assert_true(cancelled == 1 and title.metadata(buf).title == "Saved title", "save lost to the pending read")
 
 print("track-e2e: PASS nvim header dates, badges and title copy")
 vim.cmd("qa!")

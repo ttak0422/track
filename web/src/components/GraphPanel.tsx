@@ -1,8 +1,8 @@
-import { useNavigate } from "@tanstack/react-router";
 import { PointerEvent, useMemo, useRef, useState } from "react";
 import { useGraphQuery } from "../queries";
 import { useVaultScope } from "../vaultScope";
 import { GraphCanvas } from "./GraphCanvasLazy";
+import { useGraphNavigation } from "./GraphNavigation";
 import { graphCountCaption } from "./graphCaption";
 import { IconAffiliate, IconEye, IconEyeOff, IconRotate2, IconX, RailIcon } from "./icons";
 import { overviewGraph } from "./overviewGraph";
@@ -43,7 +43,6 @@ export function GraphPanel() {
   // fetch it only once the panel is opened.
   const { scope } = useVaultScope();
   const state = useGraphQuery(visible, scope);
-  const navigate = useNavigate();
 
   // Same whole-vault graph as the full graph view, so it takes the same bound (see overviewGraph).
   const overview = useMemo(
@@ -51,6 +50,7 @@ export function GraphPanel() {
     [state.data?.graph],
   );
   const graph = overview?.graph;
+  const navigation = useGraphNavigation(graph);
   // What the canvas is actually showing, which past the cap is not what the vault holds.
   const nodeCount = graph?.nodes.length ?? 0;
 
@@ -126,15 +126,15 @@ export function GraphPanel() {
           graph={graph}
           resetToken={resetToken}
           showTitles={showTitles}
-          onSelect={(noteID) =>
-            void navigate({ to: "/notes/$noteId", params: { noteId: String(noteID) } })
-          }
+          onSelect={navigation.onSelect}
+          onEdge={navigation.onEdge}
         />
       ) : null}
       {overview && nodeCount > 0 ? (
         <p className="graph-scope">{graphCountCaption(nodeCount, overview.hidden)}</p>
       ) : null}
       <div className="graph-controls">
+        {navigation.control}
         <button
           className="graph-reset"
           type="button"

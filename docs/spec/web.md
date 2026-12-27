@@ -55,6 +55,22 @@ against the current snapshot. Edits can move a passage to a different line.
 Title and file-name matches, results without a line number and lines with no
 rendered block open at the top.
 
+### Graph references
+
+The local graph, enlarged graph, whole graph and floating panel share the same
+navigation. A node opens its note. A line opens the source of a directed edge
+at `#L<line>`, using the same passage targeting as search. Multiple lines or
+reciprocal edges on the same stroke open a chooser with source and target
+titles and excerpts. **Browse graph references** lists the directions in the
+displayed graph and filters them by title. Dragging pans or moves a node.
+
+The builder annotates existing in-set edges with optional `source_lines`.
+These are sorted, distinct one-based lines in the published Markdown. Wiki
+links, includes and relative note paths count. Generated content can change
+line numbers between snapshots. An edge without a locatable reference stays
+visible and has no passage action. The graph carries no excerpts. The chooser
+reads the relevant source notes only after a direction or stroke is selected.
+
 ## Reading a note
 
 Breadcrumbs and properties appear above the title. If the first Markdown block is a

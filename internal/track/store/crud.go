@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/ttak0422/track/internal/track/link"
@@ -43,14 +44,20 @@ func (s *Store) UpsertNote(n *note.Note) error {
 		if kind == "" {
 			kind = "note"
 		}
+		// Pages and records share kind "note" and a title namespace. Keep
+		// their directory in the same snapshot as the title and body.
+		bodyDir := kind
+		if n.Path != "" {
+			bodyDir = filepath.Base(filepath.Dir(n.Path))
+		}
 		if _, err := tx.Exec(
-			`INSERT INTO notes (id, kind, title, created, mtime, meta_mtime, body_version, meta_version, icon, flags)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO notes (id, kind, body_dir, title, created, mtime, meta_mtime, body_version, meta_version, icon, flags)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
-		   kind=excluded.kind, title=excluded.title, created=excluded.created, mtime=excluded.mtime, meta_mtime=excluded.meta_mtime,
+		   kind=excluded.kind, body_dir=excluded.body_dir, title=excluded.title, created=excluded.created, mtime=excluded.mtime, meta_mtime=excluded.meta_mtime,
 		   body_version=excluded.body_version, meta_version=excluded.meta_version, icon=excluded.icon,
 		   flags=excluded.flags`,
-			n.ID, kind, n.Meta.Title, n.Meta.Created, n.Mtime, n.MetaMtime, n.Versions.Body, n.Versions.Metadata, n.Meta.Icon,
+			n.ID, kind, bodyDir, n.Meta.Title, n.Meta.Created, n.Mtime, n.MetaMtime, n.Versions.Body, n.Versions.Metadata, n.Meta.Icon,
 			// The index carries the normalized flags as one char(31)-joined column, the same separator
 			// searchColumns splits on, so search can demote DEPRECATED notes and listings can badge them.
 			strings.Join(n.Meta.Flags, "\x1f"),

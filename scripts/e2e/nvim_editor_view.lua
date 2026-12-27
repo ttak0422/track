@@ -4,7 +4,10 @@
 local test_root = vim.fn.tempname()
 vim.fn.mkdir(test_root .. "/vault/.track", "p")
 vim.env.TRACK_VAULT = test_root .. "/vault"
-vim.env.TRACK_EDITOR_VIEW = test_root .. "/editor"
+-- The view is still missing when configured, and its parent is a symlink.
+vim.fn.mkdir(test_root .. "/physical", "p")
+assert(vim.uv.fs_symlink(test_root .. "/physical", test_root .. "/shortcut"))
+vim.env.TRACK_EDITOR_VIEW = test_root .. "/shortcut/editor"
 vim.env.TRACK_CONFIG = test_root .. "/machine.yml"
 vim.fn.writefile({ "link_format: id-v1" }, vim.env.TRACK_VAULT .. "/.track/config.yml")
 vim.fn.writefile({ "cache_dir: " .. test_root .. "/cache" }, vim.env.TRACK_CONFIG)

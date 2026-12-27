@@ -38,7 +38,10 @@
             ./builtin
             # The CLI embeds the very same skills that Home Manager can install.
             ./plugins/track/skills
-            ./internal/track/search/testdata/body.json
+            # The Go and browser search tests must read the same fixture.
+            ./web/src/staticSearch.cases.json
+            # Check the SVG palette against the light side of the reader's theme tokens.
+            ./web/src/styles.css
           ];
 
           # The React frontend source, excluding generated/installed directories.
@@ -57,7 +60,13 @@
               root = ./web;
               fileset = webFiles;
             };
-            npmDepsHash = "sha256-donvapIggUbccr3FCtSHknFUpeHPus8w4PGjz13gZak=";
+            # Use the lockfile's integrity hashes, but keep the original package.json.
+            # Rewriting direct dependencies to file: URLs breaks npm's version matching
+            # for the KaTeX overrides on mermaid and rehype-katex (EOVERRIDE).
+            npmDeps = (pkgs.importNpmLock { npmRoot = ./web; }).overrideAttrs {
+              package = builtins.readFile ./web/package.json;
+            };
+            npmConfigHook = pkgs.importNpmLock.npmConfigHook;
             installPhase = ''
               runHook preInstall
               cp -r dist $out
@@ -97,7 +106,10 @@
             dependencies = [ goda-vim ];
             src = fileset.toSource {
               root = ./.;
-              fileset = ./lua;
+              fileset = fileset.unions [
+                ./lua
+                ./doc
+              ];
             };
             postPatch = ''
               substituteInPlace lua/track/client.lua \

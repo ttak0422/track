@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
 import { useGraphQuery } from "../queries";
 import { useVaultScope } from "../vaultScope";
 import type { NoteID } from "../types";
 import { GraphCanvas } from "./GraphCanvasLazy";
+import { useGraphNavigation } from "./GraphNavigation";
 import { graphCountCaption } from "./graphCaption";
 import { type PreviewAnchor, initialPreviewBounds } from "./preview/bounds";
 import { useFloating } from "./preview/floatingStore";
@@ -24,7 +24,6 @@ export function GraphFullView() {
   // shows which vault the workspace is in, so the scoping needs no label of its own.
   const { scope } = useVaultScope();
   const graphQuery = useGraphQuery(true, scope);
-  const navigate = useNavigate();
   const floating = useFloating();
   const [resetToken, setResetToken] = useState(0);
   const [showTitles, setShowTitles] = useState(true);
@@ -35,6 +34,7 @@ export function GraphFullView() {
     [graphQuery.data?.graph],
   );
   const graph = overview?.graph;
+  const navigation = useGraphNavigation(graph);
   // What the canvas is actually showing, which past the cap is not what the vault holds.
   const nodeCount = graph?.nodes.length ?? 0;
 
@@ -114,13 +114,15 @@ export function GraphFullView() {
           resetToken={resetToken}
           showTitles={showTitles}
           onHover={onHover}
-          onSelect={(noteID) => void navigate({ to: "/notes/$noteId", params: { noteId: String(noteID) } })}
+          onSelect={navigation.onSelect}
+          onEdge={navigation.onEdge}
         />
       ) : null}
       {overview && nodeCount > 0 ? (
         <p className="graph-scope">{graphCountCaption(nodeCount, overview.hidden)}</p>
       ) : null}
       <div className="graph-controls">
+        {navigation.control}
         <button
           className="graph-reset"
           type="button"

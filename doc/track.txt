@@ -1,0 +1,209 @@
+*track.txt*                Track for Neovim                     *track.nvim*
+
+Use |:Track| to open, search and link Markdown notes in a Track vault.
+Use |track-help| with a command or option name to jump to its entry.
+
+    Getting started ......................................... |track-setup|
+    Commands ............................................. |track-commands|
+    Setup options ......................................... |track-options|
+
+==============================================================================
+Getting started                                                 *track-setup*
+
+Add Track and goda.vim to 'runtimepath'. The Nix package includes the
+matching binaries. For a manual install, put track, track-lsp and track-goda
+on $PATH and run :helptags on Track's doc directory after updates.
+Call setup once from your configuration. >
+    require("track").setup({
+      vault_dir = vim.fn.expand("~/track"),
+      watch_interval_ms = 60000,
+    })
+<
+For an existing vault, use the path that contains its .track directory.
+For a new vault, review the configured path before using |track-init|.
+
+Try these commands in order. >
+    :Track open Notes for today
+    :Track copy_link
+    :Track today
+<
+Paste the copied link into the journal. Use |track-follow| on the link to
+return to your note. Use :checkhealth track to check your installation.
+
+==============================================================================
+Commands                                                    *track-commands*
+
+                                                                     *:Track*
+:Track              Select a command. Type :Track followed by a space and
+                    press <Tab> to complete command names.
+
+                                                                 *track-help*
+:Track help [topic] Open this manual. Use <Tab> to complete a command or
+                    setup option. For example, :Track help rename opens
+                    |track-rename|. Use :Track help conceal for |track-conceal|.
+                    Use CTRL-] to follow a tag and CTRL-T to return.
+
+Editing notes ~
+                                                                 *track-open*
+:[range]Track open [title]
+                    Open an existing note or create it. Without a title,
+                    enter one at the prompt. A Visual range uses the selection.
+                                                                  *track-new*
+:Track new [title]  Create a distinct note even when the title is taken.
+                                                              *track-extract*
+:[range]Track extract [--copy] [title]
+                    Create a page from selected text and replace the selection
+                    with a link. Use --copy to keep the original text.
+                                                               *track-rename*
+:Track rename       Rename the current note or the local note linked under
+                    the cursor. Review and save modified reference buffers.
+                                                                 *track-meta*
+:Track meta         Edit metadata for the current note in a popup.
+                                                          *track-paste_image*
+:Track paste_image  Import a clipboard image and insert a Markdown image.
+                                                              *track-comment*
+:[range]Track comment [retry|reattach]
+                    Comment on a characterwise selection. Without a selection,
+                    open the thread list. Use retry for a pending comment or
+                    reattach to choose a new passage for an existing thread.
+                    A reattach label flags a missing or ambiguous passage or
+                    one without a source range. The original quote and replies
+                    stay available even when no line count can be shown.
+
+Links and navigation ~
+                                                               *track-follow*
+:Track follow       Follow the link under the cursor.
+                                                            *track-copy_link*
+:Track copy_link    Copy a link to this note in the vault's link format.
+                                                            *track-backlinks*
+:Track backlinks    Find notes linking here in Telescope or quickfix.
+                                                                *track-links*
+:Track links        List outgoing links from this note.
+                                                                *track-graph*
+:Track graph        Show the local graph around this note.
+                                                       *track-include_toggle*
+:Track include_toggle
+                    Expand or collapse the ![[...]] include under the cursor.
+                                                         *track-search_title*
+:Track search_title [--kind {kind}] [query]
+                    Search page titles or #tags with Telescope. Use
+                    --kind record or --kind journal to change the scope.
+                    Press Enter on a complete, empty page search to open
+                    or create a page with the prompt as its title.
+                                                          *track-search_body*
+:Track search_body [--kind {kind}] [query]
+                    Search page contents with Telescope. The same --kind
+                    choices apply as for |track-search_title|. Searching
+                    records or journals never creates documents.
+                                                                *track-files*
+:Track files        Find readable editor filenames with Telescope.
+
+Templates and journals ~
+                                                             *track-template*
+:Track template [name]
+                    Open or create a template by name.
+                                                        *track-from_template*
+:Track from_template [template [title]]
+                    Create a note from a template. Omitted fields are prompted.
+                                                            *track-templates*
+:Track templates    Find a template in Telescope and open it for editing.
+                                                                *track-today*
+:Track today        Open today's daily journal, creating it if necessary.
+                                                            *track-yesterday*
+:Track yesterday    Open the previous day's journal.
+                                                             *track-tomorrow*
+:Track tomorrow     Open the next day's journal.
+                                                              *track-journal*
+:Track journal [offset]
+                    Open a daily journal. Use -7 for a week ago or 0 for today.
+                                                             *track-journals*
+:Track journals [YYYY-MM-DD [YYYY-MM-DD]]
+                    Choose an existing daily journal in an inclusive range.
+                                                          *track-on_this_day*
+:Track on_this_day  From a daily journal, find notes worked on that day.
+
+Vault and local reader ~
+                                                                 *track-init*
+:Track init         Create the vault layout at the configured path.
+                                                              *track-reindex*
+:Track reindex      Confirm before rebuilding the SQLite index.
+                                                             *track-keywords*
+:Track keywords     List link keywords and their destinations in a scratch
+                    buffer. This view contains note titles and paths.
+                                                               *track-backup*
+:Track backup [--out file.tar.gz] [--vault name|--all-vaults]
+                    Back up saved files asynchronously. Choose a destination
+                    outside the vault. Use --overwrite to replace an archive
+                    and --timeout to change the time limit.
+                                                                 *track-dump*
+:Track dump [runtime] [vault] [cache]
+                    Open a JSON report in a scratch buffer. With no arguments
+                    it contains just the version and an empty entries list.
+                    Choose runtime for the OS, CPU architecture and Go version,
+                    vault for directory types or cache for the expected schema
+                    and index file type. Use :Track dump runtime cache to omit
+                    the vault layout. The report excludes names, paths, titles
+                    and note contents. Review the selected details before
+                    sharing. Run track doctor separately for a vault audit.
+                                                                  *track-web*
+:Track web [args]   Open the local read-only reader for saved notes.
+                                                             *track-webSplit*
+:Track webSplit [args]
+                    Open or refresh the reader in a Nagi split.
+                                                              *track-webStop*
+:Track webStop      Stop the reader started by this editor.
+
+==============================================================================
+Setup options                                                *track-options*
+
+Pass these keys to require("track").setup(). The examples above use the
+standard vault location. See |track-setup| for a minimal setup.
+
+                                                            *track-vault_dir*
+vault_dir           Path to the active vault. The default comes from
+                    TRACK_VAULT, the machine config or ~/track.
+                                                          *track-editor_view*
+editor_view         Use local title-based filenames for editing (default true).
+                                                                  *track-bin*
+bin                 CLI executable name (default "track").
+                                                              *track-lsp_bin*
+lsp_bin             Language server executable (default "track-lsp").
+                                                             *track-goda_bin*
+goda_bin            Title lookup host (default "track-goda").
+                                                             *track-web_addr*
+web_addr            Reader address (default "127.0.0.1:8765").
+                                                                 *track-nagi*
+nagi                Enable native annotations in Nagi (default true).
+                                                           *track-extensions*
+extensions          Note file extensions without dots (default { "md" }).
+                                                              *track-augroup*
+augroup             Autocommand group name (default "track").
+                                                             *track-hl_group*
+hl_group            Resolved link highlight group (default "TrackLink").
+                                                              *track-conceal*
+conceal             Hide link brackets and alias targets (default true).
+                                                   *track-reveal_code_fences*
+reveal_code_fences  Keep code fence delimiters visible when link concealment
+                    is active (default true).
+                                                          *track-debounce_ms*
+debounce_ms         Delay before updating highlights (default 150 ms).
+                                                    *track-watch_interval_ms*
+watch_interval_ms   Check for external changes every 60000 ms by default.
+                    Use 0 to turn off the watcher.
+                                                    *track-include_max_lines*
+include_max_lines   Preview up to 15 lines per include. Use 0 for no limit.
+                                                       *track-include_prefix*
+include_prefix      Prefix for preview lines (default "│ ").
+                                                           *track-include_hl*
+include_hl          Preview highlight group (default "TrackInclude").
+                                                            *track-on_attach*
+on_attach           Optional function called with the attached note's buffer
+                    number. For example, add a buffer-local mapping. >
+    require("track").setup({
+      on_attach = function(buf)
+        vim.keymap.set("n", "<leader>tb", "<Cmd>Track backlinks<CR>",
+          { buffer = buf, desc = "Track backlinks" })
+      end,
+    })
+<
+ vim:tw=78:ts=8:noet:ft=help:norl:

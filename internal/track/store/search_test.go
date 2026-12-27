@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ttak0422/track/internal/track/note"
@@ -32,7 +33,7 @@ func TestSearchRanksByTitleMatchMtimeAndID(t *testing.T) {
 		}
 	}
 
-	results, err := s.SearchScoped("Topic", 10, SearchTitle)
+	results, err := s.SearchScoped(SearchQuery{Text: "Topic"}, 10, SearchTitle)
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -113,7 +114,7 @@ func TestSearchTitleAndOr(t *testing.T) {
 
 	ids := func(query string) []int64 {
 		t.Helper()
-		results, err := s.SearchScoped(query, 10, SearchTitle)
+		results, err := s.SearchScoped(SearchQuery{Text: query}, 10, SearchTitle)
 		if err != nil {
 			t.Fatalf("search %q: %v", query, err)
 		}
@@ -197,7 +198,7 @@ func TestSearchBodyFTS(t *testing.T) {
 
 	ids := func(query string) []int64 {
 		t.Helper()
-		results, err := s.SearchBodyFTS(query, 10)
+		results, err := s.SearchBodyFTS(SearchQuery{Text: query}, 10)
 		if err != nil {
 			t.Fatalf("body search %q: %v", query, err)
 		}
@@ -263,7 +264,7 @@ func TestSearchBodyBigrams(t *testing.T) {
 		"++ OR unknown":    {1},
 		"本本":               nil, // whitespace must not disappear between tokens
 	} {
-		hits, err := s.SearchBodyFTS(query, 10)
+		hits, err := s.SearchBodyFTS(SearchQuery{Text: query}, 10)
 		if err != nil {
 			t.Fatalf("%q: %v", query, err)
 		}
@@ -295,14 +296,14 @@ func TestRepeatedBigramIndexing(t *testing.T) {
 	if err != nil || body != "version 23" || !contentless {
 		t.Fatalf("expected one cached body, got %q contentless=%v err=%v", body, contentless, err)
 	}
-	if hits, err := s.SearchBodyFTS("23", 1); err != nil || len(hits) != 1 {
+	if hits, err := s.SearchBodyFTS(SearchQuery{Text: "23"}, 1); err != nil || len(hits) != 1 {
 		t.Fatalf("missing final replacement: %+v %v", hits, err)
 	}
 	if err := s.UpsertNote(&note.Note{ID: 42}); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{"00", "09", "23", "version"} {
-		if hits, err := s.SearchBodyFTS(q, 1); err != nil || len(hits) != 0 {
+		if hits, err := s.SearchBodyFTS(SearchQuery{Text: q}, 1); err != nil || len(hits) != 0 {
 			t.Fatalf("stale match for %q: %+v %v", q, hits, err)
 		}
 	}
@@ -321,7 +322,7 @@ func TestSearchBodyBigramRanking(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	hits, err := s.SearchBodyFTS("検索", 10)
+	hits, err := s.SearchBodyFTS(SearchQuery{Text: "検索"}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +346,7 @@ func TestSearchBodyFTSRanksByRelevance(t *testing.T) {
 	if err := s.UpsertNote(&note.Note{ID: 200, Mtime: 200, Body: "kubernetes " + filler, Meta: note.Metadata{Title: "Sparse"}}); err != nil {
 		t.Fatal(err)
 	}
-	results, err := s.SearchBodyFTS("kubernetes", 10)
+	results, err := s.SearchBodyFTS(SearchQuery{Text: "kubernetes"}, 10)
 	if err != nil {
 		t.Fatalf("body search: %v", err)
 	}
@@ -361,7 +362,7 @@ func TestSearchBodyFTSReflectsUpdatesAndDeletes(t *testing.T) {
 	}
 	find := func(query string) int {
 		t.Helper()
-		results, err := s.SearchBodyFTS(query, 10)
+		results, err := s.SearchBodyFTS(SearchQuery{Text: query}, 10)
 		if err != nil {
 			t.Fatalf("body search %q: %v", query, err)
 		}
@@ -427,7 +428,7 @@ func TestSearchHashMatchesTagsHierarchically(t *testing.T) {
 
 	// #graph matches the exact tag and its descendants (graph/workspace), never "graph-workspace" or
 	// "cartography". Exact matches rank before descendants; recency breaks ties.
-	results, err := s.SearchScoped("#graph", 10, SearchTitle)
+	results, err := s.SearchScoped(SearchQuery{Text: "#graph"}, 10, SearchTitle)
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -446,7 +447,7 @@ func TestSearchHashMatchesTagsHierarchically(t *testing.T) {
 	}
 
 	// The child tag matches only its own subtree.
-	results, err = s.SearchScoped("#graph/workspace", 10, SearchTitle)
+	results, err = s.SearchScoped(SearchQuery{Text: "#graph/workspace"}, 10, SearchTitle)
 	if err != nil {
 		t.Fatalf("search child: %v", err)
 	}
@@ -457,7 +458,7 @@ func TestSearchHashMatchesTagsHierarchically(t *testing.T) {
 	// "#graph/" is how a reader asks for everything under graph, which is what "#graph" already
 	// selects. Kept as written it matched nothing — no tag is stored with a trailing separator — so
 	// the query fell through to a full-text hunt for the literal "#graph/".
-	trailing, err := s.SearchScoped("#graph/", 10, SearchTitle)
+	trailing, err := s.SearchScoped(SearchQuery{Text: "#graph/"}, 10, SearchTitle)
 	if err != nil {
 		t.Fatalf("search trailing separator: %v", err)
 	}
@@ -494,7 +495,7 @@ func TestSearchHashPrefixCombinesMultipleTagsAndTitleText(t *testing.T) {
 		}
 	}
 
-	results, err := s.SearchScoped("#graph #web", 10, SearchTitle)
+	results, err := s.SearchScoped(SearchQuery{Text: "#graph #web"}, 10, SearchTitle)
 	if err != nil {
 		t.Fatalf("search tags: %v", err)
 	}
@@ -502,7 +503,7 @@ func TestSearchHashPrefixCombinesMultipleTagsAndTitleText(t *testing.T) {
 		t.Fatalf("multi-tag results = %+v, want only note 100", results)
 	}
 
-	results, err = s.SearchScoped("#graph Workspace", 10, SearchTitle)
+	results, err = s.SearchScoped(SearchQuery{Text: "#graph Workspace"}, 10, SearchTitle)
 	if err != nil {
 		t.Fatalf("search tag plus text: %v", err)
 	}
@@ -526,7 +527,7 @@ func TestSearchTitleDemotesDeprecatedFlags(t *testing.T) {
 		}
 	}
 
-	results, err := s.SearchScoped("Shared Title", 10, SearchTitle)
+	results, err := s.SearchScoped(SearchQuery{Text: "Shared Title"}, 10, SearchTitle)
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -555,7 +556,7 @@ func TestSearchTaggedDemotesDeprecatedFlags(t *testing.T) {
 		}
 	}
 
-	results, err := s.SearchScoped("#graph", 10, SearchTitle)
+	results, err := s.SearchScoped(SearchQuery{Text: "#graph"}, 10, SearchTitle)
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -580,7 +581,7 @@ func TestSearchBodyFTSDemotesDeprecatedFlags(t *testing.T) {
 		}
 	}
 
-	results, err := s.SearchBodyFTS("needle", 10)
+	results, err := s.SearchBodyFTS(SearchQuery{Text: "needle"}, 10)
 	if err != nil {
 		t.Fatalf("body search: %v", err)
 	}
@@ -618,7 +619,7 @@ func TestSearchCarriesFlags(t *testing.T) {
 	}
 
 	// The same flags ride on a title search hit.
-	results, err := s.SearchScoped("Flagged", 10, SearchTitle)
+	results, err := s.SearchScoped(SearchQuery{Text: "Flagged"}, 10, SearchTitle)
 	if err != nil {
 		t.Fatalf("title search: %v", err)
 	}
@@ -660,13 +661,13 @@ func TestMergeSearchResultsMatchesOneVaultsOrdering(t *testing.T) {
 	}
 
 	for _, limit := range []int{10, 3, 1} {
-		want, err := combined.SearchScoped("Topic", limit, SearchTitle)
+		want, err := combined.SearchScoped(SearchQuery{Text: "Topic"}, limit, SearchTitle)
 		if err != nil {
 			t.Fatalf("combined search: %v", err)
 		}
 		pages := make([][]SearchResult, 0, len(vaults))
 		for i, v := range vaults {
-			page, err := v.SearchScoped("Topic", limit, SearchTitle)
+			page, err := v.SearchScoped(SearchQuery{Text: "Topic"}, limit, SearchTitle)
 			if err != nil {
 				t.Fatalf("vault %d search: %v", i, err)
 			}
@@ -702,7 +703,7 @@ func TestMergeSearchResultsHasNoVaultCeiling(t *testing.T) {
 	pages := make([][]SearchResult, 0, 14)
 	for i := range 14 {
 		s := seedStore(t, &note.Note{ID: 100, Mtime: int64(i), Meta: note.Metadata{Title: "Topic"}})
-		page, err := s.SearchScoped("Topic", 50, SearchTitle)
+		page, err := s.SearchScoped(SearchQuery{Text: "Topic"}, 50, SearchTitle)
 		if err != nil {
 			t.Fatalf("vault %d search: %v", i, err)
 		}
@@ -729,7 +730,7 @@ func TestBodyFTSCarriesItsRankForMerging(t *testing.T) {
 
 	var pages [][]SearchResult
 	for _, s := range []*Store{sparse, dense} {
-		page, err := s.SearchBodyFTS("needle", 10)
+		page, err := s.SearchBodyFTS(SearchQuery{Text: "needle"}, 10)
 		if err != nil {
 			t.Fatalf("body fts: %v", err)
 		}
@@ -742,5 +743,82 @@ func TestBodyFTSCarriesItsRankForMerging(t *testing.T) {
 	merged := MergeSearchResults(pages, 10)
 	if len(merged) != 2 || merged[0].NoteID != 100 {
 		t.Fatalf("merged body hits should be bm25-ordered, got %+v", merged)
+	}
+}
+
+func TestTitleAndTagSearchTreatLikeCharactersLiterally(t *testing.T) {
+	s := seedStore(t,
+		&note.Note{ID: 1, Meta: note.Metadata{Title: "a_b", Tags: []string{"a_b", "dev"}}},
+		&note.Note{ID: 2, Meta: note.Metadata{Title: "A_b prefix", Tags: []string{"a_b/doc", "dev"}}},
+		&note.Note{ID: 3, Meta: note.Metadata{Title: "aXb before a_b", Tags: []string{"aXb/doc", "dev"}}},
+		&note.Note{ID: 4, Meta: note.Metadata{Title: "aXb", Tags: []string{"dev"}}},
+		&note.Note{ID: 5, Meta: note.Metadata{Title: "50% complete", Tags: []string{"50%/doc"}}},
+		&note.Note{ID: 6, Meta: note.Metadata{Title: "500 complete", Tags: []string{"500/doc"}}},
+		&note.Note{ID: 7, Meta: note.Metadata{Title: `dir\_name`}},
+		&note.Note{ID: 8, Meta: note.Metadata{Title: `dir\Xname`}},
+	)
+	// Higher IDs win ties. A false prefix on 3 would outrank the real prefix on 2.
+	for _, tc := range []struct {
+		query string
+		want  []int64
+	}{
+		{"a_b", []int64{1, 2, 3}},
+		{"#dev a_b", []int64{1, 2, 3}},
+		{"#a_b", []int64{1, 2}},
+		{"#50%", []int64{5}},
+		{"50% complete", []int64{5}},
+		{"a_b OR 50%", []int64{5, 3, 2, 1}},
+		{"%", []int64{5}},
+		{`dir\_name`, []int64{7}},
+		{`dir\`, []int64{8, 7}},
+	} {
+		hits, err := s.SearchScoped(SearchQuery{Text: tc.query}, 10, SearchTitle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for _, hit := range hits {
+			got = append(got, hit.NoteID)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %v, want %v", tc.query, got, tc.want)
+		}
+	}
+}
+
+func TestSearchTaggedBeyondRankBudget(t *testing.T) {
+	tags := make([]string, 55)
+	for i := range tags {
+		tags[i] = fmt.Sprintf("topic%d", i)
+	}
+	s := seedStore(t,
+		&note.Note{ID: 1, Meta: note.Metadata{Title: "a_b reference", Tags: tags}},
+		&note.Note{ID: 2, Meta: note.Metadata{Title: "a_b missing tag", Tags: tags[:53]}},
+		&note.Note{ID: 3, Meta: note.Metadata{Title: "aXb other", Tags: tags}},
+	)
+	for _, tc := range []struct {
+		n    int
+		text string
+		want []int64
+	}{
+		{51, " a_b", []int64{2, 1}},
+		{52, " a_b", []int64{2, 1}},
+		{53, " a_b", []int64{2, 1}},
+		{54, "", []int64{3, 1}},
+		{55, " a_b", []int64{1}},
+	} {
+		query := "#" + strings.Join(tags[:tc.n], " #") + tc.text
+		hits, err := s.SearchScoped(SearchQuery{Text: query}, 10, SearchTitle)
+		if err != nil {
+			t.Errorf("%d tags with %q: %v", tc.n, tc.text, err)
+			continue
+		}
+		var got []int64
+		for _, hit := range hits {
+			got = append(got, hit.NoteID)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%d tags with %q: got %v, want %v", tc.n, tc.text, got, tc.want)
+		}
 	}
 }

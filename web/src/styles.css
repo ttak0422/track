@@ -1298,6 +1298,82 @@ img.theme-asset-dark {
   color: var(--text);
 }
 
+.modal-card.graph-references {
+  width: min(560px, 92vw);
+  max-width: none;
+  max-height: 75dvh;
+  color: var(--text);
+  font: calc(14px * var(--font-scale, 1))/1.5 var(--font-sans);
+}
+
+.graph-references::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.graph-references header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.graph-references h2 {
+  margin: 0;
+  font-size: calc(18px * var(--font-scale, 1));
+}
+
+.graph-reference-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.graph-references .graph-reference-list h3 {
+  margin: 8px 0 4px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.graph-reference-row,
+.graph-reference-back {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.graph-reference-row:is(:hover, :focus-visible),
+.graph-reference-back:is(:hover, :focus-visible) {
+  color: var(--text);
+}
+
+.graph-references button:focus-visible {
+  outline: 2px solid var(--mark);
+  outline-offset: -2px;
+}
+
+.graph-reference-row > span:last-child {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.graph-reference-excerpt {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* The calendar view: a month grid of note activity spanning the full reader width (unlike the day
    page's narrow text column, a grid earns the space). A day cell lists the top notes active that day
    and links to its /day page; empty days are inert, matching the activity grid's no-creation-path
@@ -3518,6 +3594,160 @@ textarea.modal-input:focus-visible {
   padding-inline: 0;
 }
 
+.viewspec-chart-wrap[data-interaction] {
+  margin-inline: auto;
+}
+
+.chart-heading,
+.chart-caption {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.chart-heading {
+  margin-bottom: 12px;
+}
+
+.chart-heading strong {
+  font-size: 1.15em;
+}
+
+/* Text controls (variant 1), above the drawing so they remain discoverable. */
+.chart-filter,
+.chart-filter label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.chart-filter {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: calc(14px * var(--font-scale, 1));
+}
+
+.chart-filter select,
+.chart-filter button {
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chart-filter select,
+.chart-filter button:enabled:hover,
+.chart-filter button:focus-visible {
+  color: var(--text);
+}
+
+.chart-filter :is(button, select):focus-visible {
+  outline: 2px solid var(--mark);
+  outline-offset: 2px;
+}
+
+.chart-filter :disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.chart-caption {
+  margin-top: 12px;
+  font-size: calc(14px * var(--font-scale, 1));
+}
+
+.chart-plot {
+  position: relative;
+}
+
+/* Point labels use the chart's pixel coordinates. They sit beside the canvas
+   so their buttons and source links remain available to assistive technology. */
+.chart-callout-dot,
+.chart-callout {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.chart-callout-dot {
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--panel);
+}
+
+.chart-callout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 6px;
+  height: 28px;
+  font: 500 calc(12px * var(--font-scale, 1))/1.25 var(--font-sans);
+  color: var(--text);
+  background: var(--panel-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.chart-callout span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.chart-callout {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+button.chart-callout:is(:hover, :focus-visible) {
+  border-color: var(--text);
+}
+
+.modal-card.chart-callout-dialog {
+  color: var(--text);
+  width: min(480px, 92vw);
+  max-width: none;
+  max-height: 75dvh;
+}
+
+.chart-callout-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.chart-callout-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.chart-callout-list {
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: calc(14px * var(--font-scale, 1));
+}
+
+.chart-callout-list li + li {
+  margin-top: 12px;
+}
+
+.viewspec-chart-wrap[data-interaction="static"] .viewspec-chart {
+  pointer-events: none;
+}
+
 .viewspec-chart-wrap .viewspec-chart {
   position: relative;
   z-index: 1;
@@ -4762,8 +4992,20 @@ textarea.modal-input:focus-visible {
   margin-top: 0;
 }
 
-/* Map marker: visualization geometry, with the reader's ink and ground. */
-.map-fence-marker { border: 2px solid var(--text); border-radius: 50%; background: var(--panel); }
+/* Quiet chip (variant 2). Markers stay visible so the map's points can be discovered. */
+.map-fence .map-fence-marker {
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.map-fence .map-fence-marker:focus-visible {
+  outline: 2px solid var(--mark);
+  outline-offset: 2px;
+}
 
 /* External Markdown uses text controls (variant 1) and the existing reader sheet. */
 .external-markdown-viewer {

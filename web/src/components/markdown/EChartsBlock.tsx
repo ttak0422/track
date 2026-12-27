@@ -1,8 +1,11 @@
 import { reportRecoverable } from "../../recovery";
-import { useNavigate } from "@tanstack/react-router";
+import { attachDetailTooltip, useChartEvidence } from "./chartEvidence";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useThemeVersion } from "../../hooks/useThemeVersion";
 import { useVisible } from "../../hooks/useVisible";
+import { useChartFilter } from "./ChartFilters";
+import { ChartFigure, chartFigure } from "./ChartFigure";
+import { ChartCallouts, chartCallouts, positionCallouts, type CalloutGroup } from "./ChartCallouts";
 import { CodeBlock } from "./CodeBlock";
 import { applyChartTheme, chartSeriesKey, chartThemeFromCSS } from "./echartsTheme";
 import { computeRailLayout, extractRail, MarkerRail, type RailAnchors } from "./MarkerRail";
@@ -31,10 +34,25 @@ interface EChartsBlockProps {
 // is kept across option updates (live re-renders apply in place via setOption) and disposed only on
 // unmount.
 export function EChartsBlock({ option }: EChartsBlockProps) {
- const [failed,setFailed]=useState(false);
-  const seriesKey = chartSeriesKey(option);
+  const figure = useMemo(() => chartFigure(option._trackFigure), [option]);
+  const display = useChartFilter(option);
+  return (
+    <ChartFigure figure={figure} seriesKey={display.empty ? [] : chartSeriesKey(display.option)} controls={display.controls}>
+      {display.empty
+        ? <p className="muted" role="status">{display.empty}</p>
+        : <ChartPlot option={display.option} figure={figure} select={display.select} />}
+    </ChartFigure>
+  );
+}
+
+function ChartPlot({ option, figure, select }: EChartsBlockProps & {
+  figure: ReturnType<typeof chartFigure>;
+  select?: (params: unknown) => boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const interaction = figure?.interaction ?? "explore";
   const { ref: containerRef, visible } = useVisible<HTMLDivElement>();
-  const navigate = useNavigate();
+  const bindEvidence = useChartEvidence();
   // Redraw with the new colors when the app theme flips; the option itself is theme-neutral and
   // recolored at draw time (applyChartTheme).
   const themeVersion = useThemeVersion();
@@ -42,8 +60,10 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
   // full-range positions come straight off the option, so the bands lay out (and reserve their
   // heights) before the chart instance exists; the instance later refines the pixel anchors.
   const rail = useMemo(() => extractRail(option), [option]);
+  const points = useMemo(() => chartCallouts(option), [option]);
+  const [groups, setGroups] = useState<CalloutGroup[]>();
   const [anchors, setAnchors] = useState<RailAnchors | null>(null);
-  useEffect(() => setAnchors(null), [option]);
+  useEffect(() => { setAnchors(null); setGroups(undefined); }, [option]);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -75,6 +95,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
     let disposed = false;
     setFailed(false);
     let chart: import("echarts").ECharts | undefined;
+    let unbindEvidence: (() => void) | undefined;
     let observer: ResizeObserver | undefined;
     void loadECharts().then((echarts) => {
       if (disposed || !containerRef.current) {
@@ -85,7 +106,10 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
       chart = echarts.getInstanceByDom(el) ?? echarts.init(el);
       const theme = chartThemeFromCSS();
       const themed = applyChartTheme(option, theme);
-      attachDetailTooltip(themed);
+      delete themed._trackFigure;
+      if (points.length) chartCallouts(themed, true);
+      if (interaction === "static") themed.tooltip = { show: false };
+      else attachDetailTooltip(themed);
       suppressBoxLabels(themed);
       applyRailChrome(themed, {
         aboveHeight,
@@ -93,27 +117,12 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
         labelBackground: theme.panel,
       });
       chart.setOption(themed, { notMerge: true });
-      // A datum can carry provenance the Go engine put on it (see the View Spec's encoding.href and
-      // the overlay event url/note): clicking opens the source URL, or navigates to the referenced
-      // vault note when there is no URL. off() first — the instance survives option updates, and the
-      // handler must not stack.
-      chart.off("click");
-      chart.on("click", (params: unknown) => {
-        const data = (params as { data?: { href?: unknown; note?: unknown } }).data;
-        const href = typeof data?.href === "string" ? data.href : "";
-        const note = typeof data?.note === "string" ? data.note : "";
-        if (/^https?:\/\//i.test(href)) {
-          window.open(href, "_blank", "noopener,noreferrer");
-          return;
-        }
-        if (note !== "") {
-          void navigate({ to: "/notes/$noteId", params: { noteId: note } });
-        }
-      });
+      if (interaction !== "static") unbindEvidence = bindEvidence(chart, el, select);
       // Refine each annotation box's anchor to the true axis pixel, and hide boxes whose marker sits
       // outside the current dataZoom window. The rail's lanes are frozen at the full range, so this
       // only ever slides or hides boxes — the rail's height never moves during a gesture.
       const layoutAnchors = () => {
+        if (chart && points.length) setGroups(positionCallouts(chart, points, baseGridTop + aboveHeight));
         if (!chart || rail.boxes.length === 0) {
           return;
         }
@@ -126,10 +135,12 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
         });
         setAnchors({ xs, gapBelow: plotBottomGap(chart!, xs, el.clientHeight, midY) });
       };
-      if (rail.boxes.length > 0) {
+      chart.off("datazoom");
+      chart.off("legendselectchanged");
+      if (rail.boxes.length > 0 || points.length > 0) {
         layoutAnchors();
-        chart.off("datazoom");
         chart.on("datazoom", layoutAnchors);
+        if (points.length) chart.on("legendselectchanged", layoutAnchors);
       }
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver(() => {
@@ -144,9 +155,10 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
     });
     return () => {
       disposed = true;
+      unbindEvidence?.();
       observer?.disconnect();
     };
-  }, [option, visible, themeVersion, navigate, rail, layout, aboveHeight]);
+  }, [option, visible, themeVersion, bindEvidence, rail, layout, aboveHeight, interaction, select, points, baseGridTop]);
 
   // Dispose the ECharts instance only on unmount; the option effect above reuses it across updates.
   useEffect(() => {
@@ -168,7 +180,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
   // the original from the browser, whose default for ctrl+wheel is zooming the whole page.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    if (!el || interaction !== "explore") return;
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) {
         event.preventDefault();
@@ -193,15 +205,15 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
     };
     el.addEventListener("wheel", onWheel, { capture: true, passive: false });
     return () => el.removeEventListener("wheel", onWheel, { capture: true });
-  }, []);
+  }, [interaction]);
 
   const chartHost = (
     <div
       ref={containerRef}
       className="viewspec-chart"
       role="img"
-      aria-label={chartAriaLabel(option)}
-      style={aboveHeight > 0 ? { height: CHART_BASE_HEIGHT + aboveHeight } : undefined}
+      aria-label={figure?.title ?? chartAriaLabel(option)}
+      style={figure?.height || aboveHeight > 0 ? { height: (figure?.height ?? CHART_BASE_HEIGHT) + aboveHeight } : undefined}
     />
   );
   // The bands are siblings of the role="img" host (not children): their links stay visible to
@@ -209,7 +221,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
   // the above and below bands (railSide); the above band overlays the strip reserved between the
   // legend and the plot (offsetTop = the option's original grid top).
   return (
-    <figure className="viewspec-chart-wrap">
+    <>
       {failed ? <><p className="muted">Chart is unavailable. Showing its data.</p><CodeBlock lang="json" text={JSON.stringify(option,null,2)} /></> : null}
       {chartHost}
       {rail.boxes.length > 0 ? (
@@ -225,10 +237,8 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
           <MarkerRail boxes={rail.boxes} layout={layout} anchors={anchors} side="below" width={width} />
         </>
       ) : null}
-      {seriesKey.length > 0 ? <figcaption className="chart-series-key" aria-label="Series styles">
-        {seriesKey.map((label, i) => <span key={i}>{label}</span>)}
-      </figcaption> : null}
-    </figure>
+      {points.length ? <ChartCallouts points={points} groups={failed ? undefined : groups} fixed={interaction === "static"} /> : null}
+    </>
   );
 }
 
@@ -326,85 +336,7 @@ export function suppressBoxLabels(option: Record<string, unknown>): void {
   }
 }
 
-// A tooltip param's shape, narrowed to what the detail formatter reads. detail rows come from the
-// View Spec's encoding.detail channel, carried on each data item by the Go engine.
-interface TooltipParam {
-  name?: string;
-  axisValueLabel?: string;
-  seriesName?: string;
-  marker?: string;
-  value?: unknown;
-  data?: { detail?: unknown };
-}
-
-// attachDetailTooltip installs a generic tooltip formatter when any datum carries detail rows: the
-// default series/value lines plus one "label: value" line per detail field. What to show is decided
-// by the spec (Go side); this only renders it. Charts without detail keep the ECharts default.
-export function attachDetailTooltip(option: Record<string, unknown>): void {
-  if (!chartHasDetail(option)) {
-    return;
-  }
-  const tooltip = (option.tooltip as Record<string, unknown> | undefined) ?? {};
-  option.tooltip = { ...tooltip, formatter: detailTooltipFormatter };
-}
-
-function chartHasDetail(option: Record<string, unknown>): boolean {
-  const series = Array.isArray(option.series) ? option.series : [];
-  return series.some((s) => {
-    const data = (s as { data?: unknown }).data;
-    return (
-      Array.isArray(data) &&
-      data.some((d) => typeof d === "object" && d !== null && "detail" in d)
-    );
-  });
-}
-
-// detailTooltipFormatter renders both trigger shapes (axis = array of params, item = one param):
-// header, then per-series value lines, then the datum's detail rows. Values come from note data, so
-// everything is HTML-escaped; the marker span is ECharts-generated and safe.
-export function detailTooltipFormatter(params: unknown): string {
-  const items = (Array.isArray(params) ? params : [params]) as TooltipParam[];
-  const lines: string[] = [];
-  const head = items[0]?.axisValueLabel ?? items[0]?.name;
-  if (head) {
-    lines.push(escapeHTML(String(head)));
-  }
-  const seen = new Set<string>();
-  for (const p of items) {
-    if (p?.seriesName) {
-      const v = Array.isArray(p.value) ? p.value[p.value.length - 1] : p.value;
-      lines.push(`${p.marker ?? ""}${escapeHTML(p.seriesName)}: ${escapeHTML(formatValue(v))}`);
-    }
-    const detail = p?.data?.detail;
-    if (!Array.isArray(detail)) {
-      continue;
-    }
-    for (const row of detail) {
-      const kv = row as { label?: unknown; value?: unknown };
-      const line = `${escapeHTML(String(kv?.label ?? ""))}: ${escapeHTML(String(kv?.value ?? ""))}`;
-      // Several series share one record's detail (the engine mirrors it), so dedupe across series.
-      if (!seen.has(line)) {
-        seen.add(line);
-        lines.push(line);
-      }
-    }
-  }
-  return lines.join("<br/>");
-}
-
-function formatValue(v: unknown): string {
-  if (v === null || v === undefined) {
-    return "-";
-  }
-  return String(v);
-}
-
-function escapeHTML(s: string): string {
-  return s.replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c,
-  );
-}
+export { attachDetailTooltip, detailTooltipFormatter } from "./chartEvidence";
 
 // EChartsFence renders a fenced ```echarts block: a pre-resolved ECharts option the static export
 // emits in place of ```viewspec fences. A body that is not a JSON object falls back to a plain code

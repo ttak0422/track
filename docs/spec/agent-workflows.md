@@ -106,18 +106,48 @@ use `ref` for Markdown and `vault_ref` for the cover image.
 
 ## CLI Contract
 
-Normal commands return one compact JSON object on stdout. Check the exit code and the JSON `error` field. Invalid commands can print usage on stderr. `dump` returns placeholder JSON for debugging. `version` and help print text. `export` writes Markdown to stdout or, with `--out`, returns a JSON path. Review [exported code fences](export.md#code-fences) before sharing a document.
+Normal commands return one compact JSON object on stdout. Check the exit code and the JSON `error` field. Invalid commands can print usage on stderr. `version` and help print text. `export` writes Markdown to stdout or, with `--out`, returns a JSON path. Review [exported code fences](export.md#code-fences) before sharing a document.
+
+`track dump [runtime] [vault] [cache]` prints one indented JSON object with `version`
+and `entries`. Each requested section contributes one entry in request order.
+No sections gives an empty array. Unknown and repeated sections fail. A bare
+dump and `runtime` alone do not require a working vault. Explicit `--vault`
+selection always validates the registry. The layout and cache sections inspect
+file types without opening the index or loading note content. Only fixed field
+names, section labels, platform identifiers, versions and file types belong in
+this output. Never serialize configuration, paths or underlying errors here.
 
 `track export-site` writes its static HTML site under `--out` and, when `--base-url` is supplied, also
 writes `<out>/sitemap.xml` and `<out>/robots.txt`. The sitemap contains only the pages emitted by that
 export; the robots file points to the absolute sitemap URL. Without a base URL neither crawler file is
-written.
+written. For a [reviewed publication](export.md#publication-scope-and-flag-checks), pass
+`--reject-confidential` and a new `--out` path. A selected `CONFIDENTIAL` note,
+including the resolved landing note, fails the whole build. Check the exit status
+before deploying. The check reads flags only.
 
 Configuration is split by ownership (ADR 0050). The machine config — the platform user config file, typically `~/.config/track/config.yml` on XDG-style systems and `~/Library/Application Support/track/config.yml` on macOS — owns machine and user values: which vault is active (`default_vault` with a registry, else `vault_dir`; `$HOME/track` when unset, ADR 0015), `cache_dir`, and the `vaults:` registry. The vault config `<vault>/.track/config.yml` owns the note semantics that travel with the vault: `properties`, `icons`, date formats, default templates, `capture_inbox`, `archive_note`, `web.home`, and `extensions`. Both files are decoded strictly — a key in the wrong file is a hard error. Any key can be overridden from the environment by one rule: `TRACK_` plus the key in upper snake case (`TRACK_CACHE_DIR`, `TRACK_CAPTURE_INBOX`, `TRACK_VAULTS_<NAME>`); each variable sets exactly the thing it names. `TRACK_CONFIG` and `TRACK_VAULT` sit outside the rule because neither names a key — the first is the config file, the second selects the active vault **by path**, which is how an unregistered vault is addressed. The SQLite index is a rebuildable cache; authoritative per-note metadata lives under `.track/notes/` and must be backed up with note bodies.
 
 ## Vault Selection
 
-The machine config may register named vaults as a `vaults:` map (name → absolute path; names are lowercase letters, digits, and dashes). A vault gets exactly one name — a second name for the same directory is refused — and with a registry the active vault is chosen by name with `default_vault`, not by path. Every command accepts a global `--vault NAME` flag that selects a registered vault for that one invocation; without it, commands use the default vault (`TRACK_VAULT`, else `default_vault`, else `$HOME/track`). An unknown name is a hard error listing the registered names, and no command but `track init` creates a vault (ADR 0063) — however the vault was reached. A directory passes only if it already carries part of the vault layout (a `.track/` or one of the kind directories) or is empty; anything else, including a missing path, is refused naming `track init` (`track init --vault NAME` for a registered one). A typo therefore cannot create a vault, and an unmounted drive cannot be silently re-created under the mount point. No key names the index database: each vault's index is derived from its path under `cache_dir`, so two vaults can never share one. A vault can also be registered for one process with `TRACK_VAULTS_<NAME>=<path>` (suffix lowercased, `_` → `-`), which is how a checkout carries its own vault: it adds a name without changing the active vault.
+The machine config may register a `vaults:` map from name to absolute path.
+Names use lowercase letters, digits and dashes. Each directory has one name.
+With a registry, `default_vault` selects that name. A vault command can override
+the selection with `--vault NAME` for one invocation. Otherwise the default
+comes from `TRACK_VAULT`, then `default_vault`, then `$HOME/track`. An unknown
+name is a hard error listing the registered names.
+
+Only `track init` creates the selected vault (ADR 0063). An existing vault must
+carry a layout marker (`.track/` or a kind directory) or be empty. A missing
+path or an unrelated directory is refused with guidance to run `track init`
+(`track init --vault NAME` for a registered vault). This prevents a typo or
+an unmounted drive from silently receiving new data. The explicit copy
+commands `migrate-v1` and `import-dir` generate separate directories under
+`--out` without registering them.
+
+The index database for each vault is derived from its path under `cache_dir`.
+A checkout can register its own vault for one process with
+`TRACK_VAULTS_<NAME>=<path>` without changing the active vault. The suffix
+is lowercased and underscores become dashes.
 
 Addressing a vault that is not registered — a checkout's own, most often — takes no setup:
 
@@ -161,7 +191,10 @@ Use titles for user-facing workflows and ids/paths for exact targets:
   duplicate to lost text.
 - `track meta (--id N | --title X | --path P) [--description S] [--image assets/F] [--icon S] [--flag F] [--unflag F] [--set key=value ...] [--unset key ...] [--edit (FILE|-)]`: print a note's metadata (including its typed properties under `props`, its flags under `flags`, and its editable YAML document under `doc`), or set it: the page summary (published as `og:description`), the cover image (`og:image`; must be an existing vault asset), the per-note icon (a single-line emoji shown beside the title; overrides the config tag/kind mapping), author-assigned flags (`--flag`/`--unflag`, repeatable; the implementation-defined closed set `DEPRECATED`/`CONFIDENTIAL`, ADR 0074 — an unknown value is a hard error), and typed key-value properties (`--set`/`--unset`; a comma-separated value makes a list). An explicitly empty description/image/icon clears that field. Property values are typed from their text — boolean, number, `YYYY-MM-DD` date, `[[link]]`, else string — and validated against the optional `properties:` schema in the vault config (`<vault>/.track/config.yml`); schema violations also surface in `track doctor`.
 - `track meta ... --edit (FILE|-)`: apply a full metadata document — the `doc` YAML with keys `title`, `tags`, `description`, `image`, `icon`, `flags`, `props` — from a file or stdin, validated as a whole before anything is written (a rejected document changes nothing). The document is whole-state: omitting `icon` (or any non-title key) clears the stored value, so always start from the current `doc`. A changed title is a rename with `track rename` semantics: uniqueness against the index, backlink rewrite; an empty `title:` leaves the title unchanged. Empty fields render as bare `key:` lines (both bare and `[]`/`{}` forms parse). `--edit` cannot be combined with the field flags. This is the round-trip the editor frontends use: read `doc`, edit it, pipe it back.
-- `track backlinks` and `track graph`: inspect incoming links and local graph around a target.
+- `track backlinks` and `track graph` inspect indexed edges. A source written before
+  its target can be missing from the result even after the new title resolves.
+  Use `cite` to verify a known source. For a complete list, follow the
+  [indexing rules](links.md) and check the full reindex result in the source vault.
 - `track nav (--id N | --path P)`: print hierarchy navigation derived from the `up` relation property (`up:: [[Parent]]`): the ancestor `trail` (root first) and the `children` whose `up` points at the target.
 - `track agenda [--date YYYY-MM-DD] [--mode activity]` lists notes created or updated on that day. The default is today.
 
@@ -205,11 +238,30 @@ note id, with or without a directory and a `.md` suffix, so `1785024006000`, `17
 text search. `--scope path` asks for that lookup alone. It exists because an agent that has been
 reading the vault refers to notes the way the filesystem does.
 
+The CLI searches all document kinds unless you pass `--kind page`, `--kind record`
+or `--kind journal`. Each vault filters the indexed body directory before ranking
+and limiting matches, including cached queries and file lookups. Legacy `note/`
+belongs to `page`. Pages and records still share the JSON `file_kind` value `note`.
+
 The default `--limit 50` applies after merging vaults and removing duplicate hits.
 A response includes `"truncated": true` only when another distinct match exists
 beyond that limit. Title hits can fill the entire page. To find more body hits,
 try `track search --scope body --query "storage" --limit 500`. Independently
 check `read_state`, `partial` and `unavailable` for incomplete reads.
+
+Treat `%`, `_` and backslashes literally in titles and tags, including title
+prefix ranking and descendant tag matching. For example, `#api_v1` matches
+`api_v1/docs` and excludes `apiXv1/docs`.
+
+Prefer an explicit vault and ID over a ranked hit. Use `--scope path` for
+a filename and `resolve --term` for a known, case-sensitive title. Verify the
+selected passage with `cite`, preserving any supplied version and heading.
+The limit counts documents. A title hit suppresses that document's body hit
+and a body hit shows at most one snippet. Retry with the relevant scope or
+kind when a passage is missing. To verify an exhaustive claim, increase
+`--limit` until the response is complete or report the remaining uncertainty.
+Each retry returns a new prefix of the ranked results. Filtering a capped
+page for exact lines can discard every relevant document.
 
 With a `vaults:` registry (and no `--vault` selection), `track search` crosses the active vault and
 every registered one: each vault's index self-heals, each runs the ordinary single-vault query, and
@@ -253,6 +305,46 @@ Read a full portable Markdown rendering:
 track export --id 1781314534000
 ```
 
+Write linked copies into a fresh directory outside the selected vault. Exactly one
+selection is required. Tag matching is exact, and a search uses every match in the
+active vault with `--scope all|title|body|path`. The first three selections exclude
+journals unless `--include-journals` is present. Multiple explicit IDs select exactly
+those documents. One ID still uses file output.
+
+```sh
+track export --all --include-journals --out ./all-documents
+track export --tag guides --out ./guides
+track export --query searchable --scope body --out ./matches
+track export --id 101,102 --frontmatter --out ./pair
+```
+
+Read `files[].id` and `files[].path` relative to the returned `path`. `linked` counts
+document links kept and `flattened` counts those reduced to text. No attachments
+are copied. Treat a partial index, missing ID, empty result or output conflict as
+a failure. The [batch export contract](export.md#batch-export) covers retry and
+platform limits.
+
+Preview a plain Markdown tree as a separate v1 copy. Specify both directories
+and omit `--vault`. The source and destination are independent of the active
+vault. Keep the preview outside both trees.
+
+```sh
+track import-dir --src ./articles --out ./library > ./preview.json
+```
+
+Review `files`, `diff` and `skipped`. On approval, reuse exactly the returned
+`token`, including its timestamp, with the same arguments.
+
+```sh
+track import-dir --src ./articles --out ./library --apply "$(jq -er .token ./preview.json)"
+TRACK_VAULT=./library track notes
+```
+
+Require exit status zero and `applied: true` before addressing the copy. A
+changed source, destination, assignment or output requires another preview.
+After an interruption, inspect the destination and its `.track/import-dir.json`
+mapping before deciding whether to retry. See [directory import](export.md#directory-import).
+
 Typical creation loop:
 
 1. `track open --title X` for an idempotent target.
@@ -272,6 +364,14 @@ track metrics dashboard --dashboard grafana.json --out monitor.md
 track metrics alert --rules rules.yaml --capture "Monitor#Signals"
 ```
 
+### Locating an existing comment
+
+`track comment list` returns the original selection in `passage`. Use its UTF-8 byte
+offsets only when the saved body matches its `etag`. On a different version,
+`passage.repeated_context: true` means the original quote with its surrounding text
+matched more than once. Require an explicit new selection even if only one copy remains.
+Do not infer location from the independent `resolved` flag.
+
 ## Backup and deletion
 
 Finish syncing and pause edits before making a recovery copy with `track backup --out /independent-backup/notes.tar.gz`. The archive includes note bodies, metadata, assets, comments and saved sources. See [backup](backup.md) for validation and recovery.
@@ -281,6 +381,18 @@ Finish syncing and pause edits before making a recovery copy with `track backup 
 removed title simply stop resolving.
 
 ## Maintenance
+
+### Read-only clients
+
+An agent with CLI access can combine exact title resolution, scoped search,
+backlinks, current or pinned citations and comment listing without writing a
+document. Keep vault selection explicit and distinguish an incomplete index from
+an absent reference. Requesting the same snapshot through a second transport
+would have the same limitation. Keep index maintenance separate from a read-only
+request. Revisit a read-only stdio MCP adapter if a client needs these operations
+but cannot run the CLI or use the exported skills.
+
+### Reindexing
 
 `track reindex --full` updates accessible files without deleting the prior cache first.
 Normal rebuilds and read-triggered refreshes retain cached rows, metadata, and links for
