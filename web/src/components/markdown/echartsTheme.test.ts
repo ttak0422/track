@@ -39,7 +39,7 @@ describe("applyChartTheme", () => {
       title: { text: "t", left: 16 },
       legend: { data: ["a"] },
       xAxis: { type: "category" },
-      yAxis: [{ type: "value", splitLine: { show: false } }],
+      yAxis: [{ type: "value", name: "percentage_point", splitLine: { show: false } }],
       tooltip: { trigger: "axis" },
       series: [
         {
@@ -65,6 +65,7 @@ describe("applyChartTheme", () => {
     expect(themed.title.left).toBe(16);
     expect(themed.legend.textStyle.color).toBe(THEME.text);
     expect(themed.xAxis.axisLabel.color).toBe(THEME.muted);
+    expect(themed.yAxis[0].nameTextStyle.color).toBe(THEME.muted);
     // Merged, not clobbered: the y-axis keeps its splitLine.show flag.
     expect(themed.yAxis[0].splitLine).toMatchObject({ show: false, lineStyle: { color: THEME.line } });
     expect(themed.tooltip.backgroundColor).toBe(THEME.panel);
