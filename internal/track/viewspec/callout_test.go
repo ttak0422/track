@@ -12,10 +12,11 @@ func TestCalloutFollowsTheResolvedSeries(t *testing.T) {
 	s, err := Load(strings.NewReader(`{
 		"version":2,"mark":"line","data":{"kind":"metric","source":"d.jsonl"},
 		"encoding":{"x":{"field":"time","sort":"ascending"},
-			"y":[{"field":"value"},{"field":"second","title":"Mean","window":2,"axis":"y2"}],
+			"y":[{"field":"value","title":"Raw"},{"field":"second","title":"Mean","window":2,"axis":"y2"}],
 			"href":{"field":"url"}},
 		"overlays":[{"x":"A","series":"Mean","label":"moving"},
-			{"x":"A","series":"Mean","label":"other","href":"https://example.org/other"}]}`))
+			{"x":"A","series":"Mean","label":"other","href":"https://example.org/other"},
+			{"x":"A","series":"Raw","label":"original"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,8 +27,10 @@ func TestCalloutFollowsTheResolvedSeries(t *testing.T) {
 	if err := r.ValidateCallouts(); err != nil {
 		t.Fatal(err)
 	}
-	want := Callout{X: "A", Y: 25, Series: "Mean", SeriesIndex: 1, CategoryIndex: 0, Label: "moving", Href: "https://example.org/a"}
-	if len(r.Callouts) != 2 || r.Callouts[0] != want || r.Callouts[1].Href != "https://example.org/other" || len(r.Lines) != 0 {
+	// A rolling mean must not borrow a single input record's source.
+	want := Callout{X: "A", Y: 25, Series: "Mean", SeriesIndex: 1, CategoryIndex: 0, Label: "moving"}
+	if len(r.Callouts) != 3 || r.Callouts[0] != want || r.Callouts[1].Href != "https://example.org/other" ||
+		r.Callouts[2].Href != "https://example.org/a" || r.Callouts[2].Y != 2 || len(r.Lines) != 0 {
 		t.Fatalf("annotations: %+v", r.Callouts)
 	}
 }

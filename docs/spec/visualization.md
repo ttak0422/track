@@ -542,6 +542,9 @@ marking a single value, so stacked zones — high / medium / low — can be draw
 | `label` | yes      | Literal bubble text.                                                |
 | `href`  | no       | HTTP(S) URL without credentials. Overrides the selected reading's source. |
 
+An annotation on a rolling mean over multiple records has no single input
+link to inherit. Set its own `href` to cite a source for the aggregate.
+
 Series callouts work on category-x line, area, vertical bar, scatter and candlestick
 charts. The selector runs after filtering, windows, category splitting, sorting and
 limiting. A missing or ambiguous series or category, a gap, or a non-finite reading
