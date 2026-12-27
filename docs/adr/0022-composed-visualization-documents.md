@@ -1,6 +1,6 @@
 # 0022. Composed visualization documents (articles)
 
-Status: Accepted
+Status: Partly superseded by [0092](0092-markdown-articles.md) for authoring and prose rendering.
 
 ## Context
 

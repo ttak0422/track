@@ -36,7 +36,7 @@ func TestRenderDocumentComposesProseAndCharts(t *testing.T) {
 	if strings.Count(out, `class="prose"`) != 2 {
 		t.Fatalf("want 2 prose blocks: %s", out)
 	}
-	for _, want := range []string{echartsCDN, markedCDN, `"# Heading"`, `"between"`, "<title>Doc</title>"} {
+	for _, want := range []string{echartsCDN, `<h1>Heading</h1>`, `<p>between</p>`, "<title>Doc</title>"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("document missing %q", want)
 		}
@@ -53,7 +53,7 @@ func TestRenderDocumentChartsOnlyOmitsMarked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, markedCDN) {
+	if strings.Contains(out, "npm/marked") {
 		t.Fatalf("no prose → marked should be omitted: %s", out)
 	}
 }
@@ -112,7 +112,7 @@ func TestRenderDocumentTable(t *testing.T) {
 		}
 	}
 	// No prose/chart CDNs for a table-only document.
-	if strings.Contains(out, markedCDN) || strings.Contains(out, echartsCDN) {
+	if strings.Contains(out, "npm/marked") || strings.Contains(out, echartsCDN) {
 		t.Fatalf("table only → marked and echarts should be omitted")
 	}
 }

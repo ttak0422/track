@@ -20,7 +20,9 @@ import (
 // works on any Canonical Data Model JSONL, inside a vault or not.
 func cmdRender(args []string) int {
 	fs := flag.NewFlagSet("render", flag.ContinueOnError)
-	spec := fs.String("spec", "", "path to a View Spec JSON file")
+	spec := fs.String("spec", "", "path to a Markdown article or a chart or article JSON file")
+	dataDir := fs.String("data-dir", "", "data directory for Markdown chart and overlay sources (default: inline records only)")
+	layout := fs.String("layout", "flow", "article layout (flow or beside)")
 	out := fs.String("out", "", "path to write the rendered output file")
 	renderer := fs.String("renderer", "echarts", "renderer name ("+strings.Join(render.Names(), "|")+")")
 	// --help prints the flag list plus the View Spec notation reference to stdout, so the available
@@ -31,6 +33,9 @@ func cmdRender(args []string) int {
 	}
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
+	}
+	if *layout != "flow" && *layout != "beside" {
+		return fail("--layout must be flow or beside")
 	}
 	if *spec == "" {
 		return fail("--spec is required")
@@ -43,10 +48,32 @@ func cmdRender(args []string) int {
 	if err != nil {
 		return fail("open spec: %v", err)
 	}
+	if info, err := os.Stat(*out); err == nil {
+		if original, err := os.Stat(*spec); err == nil && os.SameFile(info, original) {
+			return fail("--out must differ from --spec")
+		}
+	}
+	ext := strings.ToLower(filepath.Ext(*spec))
+	if ext == ".md" || ext == ".markdown" {
+		if *renderer != "echarts" {
+			return fail("Markdown articles require the echarts HTML renderer")
+		}
+		doc, err := render.MarkdownDocument(specJSON, *dataDir)
+		if err != nil {
+			return fail("%v", err)
+		}
+		return writeArticle(doc, *out, *layout)
+	}
+	if *dataDir != "" {
+		return fail("--data-dir applies to Markdown articles only")
+	}
 	// A spec with a "blocks" array is a composed article (prose + multiple charts); otherwise it is a
 	// single View Spec chart.
 	if isArticle(specJSON) {
-		return cmdRenderArticle(*spec, specJSON, *out)
+		return cmdRenderArticle(*spec, specJSON, *out, *layout)
+	}
+	if *layout != "flow" {
+		return fail("--layout beside requires an article")
 	}
 
 	r, err := render.Get(*renderer)
@@ -130,7 +157,7 @@ func resolveChart(specPath string, vs viewspec.Spec, files *dataset.Snapshot) (v
 
 // cmdRenderArticle resolves each chart block in an article and composes prose + charts into one HTML
 // page. Article output is always the ECharts-based document renderer.
-func cmdRenderArticle(specPath string, specJSON []byte, out string) int {
+func cmdRenderArticle(specPath string, specJSON []byte, out, layout string) int {
 	a, err := article.Load(bytes.NewReader(specJSON))
 	if err != nil {
 		return fail("%v", err)
@@ -139,6 +166,11 @@ func cmdRenderArticle(specPath string, specJSON []byte, out string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	return writeArticle(doc, out, layout)
+}
+
+func writeArticle(doc render.Document, out, layout string) int {
+	doc.Beside = layout == "beside"
 	page, err := render.RenderDocument(doc)
 	if err != nil {
 		return fail("render: %v", err)
@@ -146,7 +178,7 @@ func cmdRenderArticle(specPath string, specJSON []byte, out string) int {
 	if err := os.WriteFile(out, []byte(page), 0o644); err != nil {
 		return fail("write %s: %v", out, err)
 	}
-	return emit(map[string]any{"path": out, "renderer": "echarts", "blocks": len(a.Blocks)})
+	return emit(map[string]any{"path": out, "renderer": "echarts", "blocks": len(doc.Items)})
 }
 
 func resolveArticle(specPath string, a article.Article, files *dataset.Snapshot) (render.Document, error) {
@@ -192,7 +224,8 @@ func wantsHelp(args []string) bool {
 // notation reference. PrintDefaults is captured into the builder so the whole help is one stdout write.
 func renderUsage(fs *flag.FlagSet) string {
 	var b strings.Builder
-	b.WriteString("Usage: track render --spec <spec.json> --out <file> [--renderer NAME]\n\nFlags:\n")
+	b.WriteString("Usage: track render --spec <spec.json> --out <file> [--renderer NAME]\n")
+	b.WriteString("       track render --spec <article.md> --out <article.html> [--data-dir DIR] [--layout beside]\n\nFlags:\n")
 	fs.SetOutput(&b)
 	fs.PrintDefaults()
 	fs.SetOutput(os.Stderr)
@@ -324,9 +357,10 @@ Bubble is a point with a size (radius) channel:
 A nominal color splits records into one series per category (one line/bar/point group per value):
   { "mark": "line", ..., "encoding": { "x": {"field":"time"}, "y": [{"field":"value"}], "color": {"field":"entity","type":"nominal"} } }
 
-Article (composed document): a spec with a "blocks" array of prose, charts, and
-tables is rendered as one HTML page (prose via marked, charts via ECharts,
-tables as server-side HTML). Each block sets exactly one of markdown/chart/table:
+Markdown articles (.md or .markdown) use top-level viewspec fences. Chart and
+overlay files require --data-dir. Use --layout beside for prose alongside the
+next chart on wide screens. HTML in Markdown is disabled. Only charts need ECharts.
+JSON articles use the same page layout with one of markdown/chart/table per block:
   {
     "version": 1,
     "title": "Market narrative",

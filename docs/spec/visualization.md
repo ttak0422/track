@@ -746,9 +746,20 @@ Select it with `track render --renderer svg --out chart.svg`.
 
 ## Article (composed document)
 
-An article composes prose, multiple charts, and tables into one HTML page — the "data + layout +
-rendering" unit. It is defined in `internal/track/article`: a spec whose top-level has a `blocks`
-array.
+Write an article as Markdown with top-level `viewspec` fences. The first
+level-one heading supplies the page title. The renderer parses the whole
+document so reference links can cross figures. Each run of prose and
+each complete chart becomes one item in `render.Document`. Quoted, nested
+and incomplete fences remain code. A malformed chart fails the command
+with the chart number before the destination is written.
+
+By default Markdown uses inline records only. `--data-dir DIR` enables
+relative chart and overlay paths confined to DIR. One dataset snapshot
+serves all charts in the article. Only the chart fences have special
+meaning here. Use site export for note navigation and vault embeds.
+
+The JSON article form in `internal/track/article` supplies the same items
+from a `blocks` array and also supports filterable data tables.
 
 ```json
 {
@@ -775,22 +786,26 @@ array.
 - A **table** projects its source records onto the named `columns` (one row per record; a missing
   cell renders empty so rows stay aligned). `filter: true` adds a client-side text filter box that
   hides non-matching rows. Tables render as server-side HTML and need no CDN, so they work offline.
-- Output is one HTML page: prose is rendered by **marked.js** (CDN) at view time so track keeps no Go
-  Markdown dependency; charts reuse the ECharts option builder (ECharts draws every form, including
-  candlestick and the grid forms, so nothing needs a fallback). Scripts load conditionally: ECharts
-  only if there is a chart, marked only if there is prose, and the table-filter script only if a table
-  is filterable.
+- Both forms produce the same HTML page. Goldmark with GFM extensions
+  renders prose during export and discards raw HTML. Only charts load
+  ECharts. Only filterable tables include the filter script.
+- `--layout flow` preserves document order in a single column. With
+  `--layout beside`, a prose item immediately followed by a chart shares
+  a row at viewport widths of 56 rem and up. Source order stays intact.
 
 ## CLI
 
 ```
 track render --spec <spec.json> --out <file> [--renderer echarts]
+track render --spec <article.md> --out <file.html> [--data-dir DIR] [--layout beside]
 ```
 
-- Loads and validates the spec, resolves its data source relative to the spec file, reads the JSONL,
-  renders, and **writes the result to `--out`** (both `--spec` and `--out` are required).
-- A spec with a top-level `blocks` array is rendered as an **article** (see above); otherwise as a
-  single chart.
+- Writing a document requires `--spec` and `--out`. Rendering resolves JSON
+  chart sources relative to the spec file. Markdown uses the explicit data
+  directory described above.
+- `.md` and `.markdown` files and JSON with a top-level `blocks` array
+  produce an **article**. Other JSON describes a single chart. The output
+  must be a different file from the input.
 - Independent of the note index/store — works on any canonical JSONL, in a vault or not.
 - On success prints JSON: `{"path": "...", "renderer": "echarts", "records": N}` for a chart, or
   `{"path": "...", "renderer": "echarts", "blocks": N}` for an article.
