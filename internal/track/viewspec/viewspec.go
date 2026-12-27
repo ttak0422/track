@@ -97,6 +97,7 @@ type Spec struct {
 	Version  int       `json:"version"`
 	Mark     Mark      `json:"mark"`
 	Title    string    `json:"title,omitempty"`
+	Figure   *Figure   `json:"figure,omitempty"`
 	Data     DataRef   `json:"data"`
 	Encoding Encoding  `json:"encoding"`
 	Filter   *Filter   `json:"filter,omitempty"`
@@ -479,6 +480,11 @@ func (s Spec) Validate() error {
 	}
 	if !validMark(s.Mark) {
 		return fmt.Errorf("view spec: unsupported mark %q (one of %s)", s.Mark, joinMarks())
+	}
+	if s.Figure != nil {
+		if err := s.Figure.Validate(s.Title); err != nil {
+			return err
+		}
 	}
 	hasSource := strings.TrimSpace(s.Data.Source) != ""
 	hasRecords := len(s.Data.Records) > 0

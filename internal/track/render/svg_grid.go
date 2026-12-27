@@ -15,7 +15,12 @@ const svgXMLProlog = `<?xml version="1.0" encoding="UTF-8"?>` + "\n"
 
 // writeSVGHeader emits the document prolog shared by every SVG chart: the XML declaration, the root
 // <svg> sized to the canvas, a white background, and the centered title (when present).
-func writeSVGHeader(b *strings.Builder, g svgGeom, title string) {
+func writeSVGHeader(b *strings.Builder, g svgGeom, spec viewspec.Spec) {
+	if spec.Figure != nil {
+		writeSVGFigure(b, g, spec)
+		return
+	}
+	title := spec.Title
 	b.WriteString(svgXMLProlog)
 	fmt.Fprintf(b, `<svg xmlns="http://www.w3.org/2000/svg" width="%g" height="%g" viewBox="0 0 %g %g" font-family="sans-serif">`+"\n",
 		g.w, g.h, g.w, g.h)
@@ -29,7 +34,7 @@ func writeSVGHeader(b *strings.Builder, g svgGeom, title string) {
 // renderGrid draws the 2D chart types (heatmap, timeline) onto the SVG canvas. Both share a grid of
 // x columns × y rows; heatmap colors each cell by value, timeline places a sized dot per record.
 func renderGrid(res viewspec.Resolved) string {
-	g := svgGeom{w: 800, h: 480, left: 110, right: 16, top: 40, bottom: 56}
+	g := svgGeom{w: 800, h: 480, left: 110, right: 16, top: 40, bottom: 56}.sized(res.Spec.Figure)
 	if res.Chart == viewspec.ChartHeatmap {
 		g.right = 72 // room for the color legend
 	}
@@ -38,7 +43,7 @@ func renderGrid(res viewspec.Resolved) string {
 		grid = &viewspec.Grid{}
 	}
 	var b strings.Builder
-	writeSVGHeader(&b, g, res.Spec.Title)
+	writeSVGHeader(&b, g, res.Spec)
 	writeGridAxes(&b, g, grid)
 	if res.Chart == viewspec.ChartHeatmap {
 		writeHeatmapCells(&b, g, grid, res)

@@ -235,6 +235,8 @@ func viewSpecReference() string {
 	b.WriteString(canonicalModelReference())
 	b.WriteString("\nView Spec (JSON) reference — mark names what to draw, encoding maps fields to channels:\n")
 	fmt.Fprintf(&b, "  mark:            %s\n", strings.Join(marks, " | "))
+	b.WriteString("  title + figure:  {subtitle?, guide?, caption?, author?, sources?: [{label, href?}], hint?,\n")
+	b.WriteString("                    width?: 320..2400, height?: 300..1600, interaction?: explore | inspect | static}\n")
 	fmt.Fprintf(&b, "  data.kind:       %s\n", strings.Join(kinds, " | "))
 	b.WriteString("  encoding.x:      {field, type?}   x channel\n")
 	b.WriteString("  encoding.y[]:    {field, type?, title?, axis?, domain?}   one or more y series\n")

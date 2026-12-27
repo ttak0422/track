@@ -85,6 +85,11 @@ func (SVG) Render(res viewspec.Resolved) (string, error) {
 	if err := validateAxisDomains(res); err != nil {
 		return "", err
 	}
+	if res.Spec.Figure != nil {
+		if err := res.Spec.Figure.Validate(res.Spec.Title); err != nil {
+			return "", err
+		}
+	}
 	switch res.Chart {
 	case viewspec.ChartBubble:
 		return renderBubble(res), nil
@@ -95,12 +100,12 @@ func (SVG) Render(res viewspec.Resolved) (string, error) {
 	case viewspec.ChartGauge:
 		return renderGauge(res), nil
 	}
-	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 56}
+	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 56}.sized(res.Spec.Figure)
 	g.top, g.bottom = markerBoxMargins(res)
 	lo, hi := valueRange(res)
 
 	var b strings.Builder
-	writeSVGHeader(&b, g, res.Spec.Title)
+	writeSVGHeader(&b, g, res.Spec)
 	writeAxes(&b, g, res, lo, hi)
 	if res.Chart == viewspec.ChartHBar {
 		writeHBars(&b, g, res, lo, hi)
@@ -989,11 +994,11 @@ func writeLegend(b *strings.Builder, g svgGeom, res viewspec.Resolved) {
 // line/bar/scatter charts). Each y series is a color; a point missing x or y is skipped and a
 // missing/non-positive radius falls back to a small default, mirroring the ECharts bubble renderer.
 func renderBubble(res viewspec.Resolved) string {
-	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 40}
+	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 40}.sized(res.Spec.Figure)
 	xlo, xhi, ylo, yhi := bubbleRange(res.Series)
 
 	var b strings.Builder
-	writeSVGHeader(&b, g, res.Spec.Title)
+	writeSVGHeader(&b, g, res.Spec)
 
 	// Plot border.
 	fmt.Fprintf(&b, `<rect x="%g" y="%g" width="%g" height="%g" fill="none" stroke="#cccccc"/>`+"\n",
@@ -1085,12 +1090,12 @@ func renderGauge(res viewspec.Resolved) string {
 	if g == nil {
 		g = &viewspec.Gauge{}
 	}
-	const (
-		w, h = 300.0, 220.0
-		cx   = 150.0
-		cy   = 150.0
-		r    = 96.0
-	)
+	canvas := svgGeom{w: 300, h: 220}.sized(res.Spec.Figure)
+	cx, cy, r := 150.0, 150.0, 96.0
+	if res.Spec.Figure != nil {
+		cx, cy = canvas.w/2, canvas.h-100
+		r = math.Min(cx-24, cy-20)
+	}
 	span := g.Max - g.Min
 	angle := func(v float64) float64 {
 		if span == 0 {
@@ -1114,7 +1119,7 @@ func renderGauge(res viewspec.Resolved) string {
 	}
 
 	var b strings.Builder
-	writeSVGHeader(&b, svgGeom{w: w, h: h}, res.Spec.Title)
+	writeSVGHeader(&b, canvas, res.Spec)
 
 	zones := append([]viewspec.VBand(nil), res.VBands...)
 	slices.SortFunc(zones, func(a, b viewspec.VBand) int {

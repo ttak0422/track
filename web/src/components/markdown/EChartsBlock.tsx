@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useThemeVersion } from "../../hooks/useThemeVersion";
 import { useVisible } from "../../hooks/useVisible";
+import { ChartFigure, chartFigure } from "./ChartFigure";
 import { CodeBlock } from "./CodeBlock";
 import { applyChartTheme, chartSeriesKey, chartThemeFromCSS } from "./echartsTheme";
 import { computeRailLayout, extractRail, MarkerRail, type RailAnchors } from "./MarkerRail";
@@ -31,7 +32,9 @@ interface EChartsBlockProps {
 // is kept across option updates (live re-renders apply in place via setOption) and disposed only on
 // unmount.
 export function EChartsBlock({ option }: EChartsBlockProps) {
- const [failed,setFailed]=useState(false);
+  const [failed, setFailed] = useState(false);
+  const figure = useMemo(() => chartFigure(option._trackFigure), [option]);
+  const interaction = figure?.interaction ?? "explore";
   const seriesKey = chartSeriesKey(option);
   const { ref: containerRef, visible } = useVisible<HTMLDivElement>();
   const navigate = useNavigate();
@@ -85,6 +88,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
       chart = echarts.getInstanceByDom(el) ?? echarts.init(el);
       const theme = chartThemeFromCSS();
       const themed = applyChartTheme(option, theme);
+      delete themed._trackFigure;
       attachDetailTooltip(themed);
       suppressBoxLabels(themed);
       applyRailChrome(themed, {
@@ -99,6 +103,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
       // handler must not stack.
       chart.off("click");
       chart.on("click", (params: unknown) => {
+        if (interaction === "static") return;
         const data = (params as { data?: { href?: unknown; note?: unknown } }).data;
         const href = typeof data?.href === "string" ? data.href : "";
         const note = typeof data?.note === "string" ? data.note : "";
@@ -146,7 +151,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
       disposed = true;
       observer?.disconnect();
     };
-  }, [option, visible, themeVersion, navigate, rail, layout, aboveHeight]);
+  }, [option, visible, themeVersion, navigate, rail, layout, aboveHeight, interaction]);
 
   // Dispose the ECharts instance only on unmount; the option effect above reuses it across updates.
   useEffect(() => {
@@ -168,7 +173,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
   // the original from the browser, whose default for ctrl+wheel is zooming the whole page.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    if (!el || interaction !== "explore") return;
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) {
         event.preventDefault();
@@ -193,15 +198,15 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
     };
     el.addEventListener("wheel", onWheel, { capture: true, passive: false });
     return () => el.removeEventListener("wheel", onWheel, { capture: true });
-  }, []);
+  }, [interaction]);
 
   const chartHost = (
     <div
       ref={containerRef}
       className="viewspec-chart"
       role="img"
-      aria-label={chartAriaLabel(option)}
-      style={aboveHeight > 0 ? { height: CHART_BASE_HEIGHT + aboveHeight } : undefined}
+      aria-label={figure?.title ?? chartAriaLabel(option)}
+      style={figure?.height || aboveHeight > 0 ? { height: (figure?.height ?? CHART_BASE_HEIGHT) + aboveHeight } : undefined}
     />
   );
   // The bands are siblings of the role="img" host (not children): their links stay visible to
@@ -209,7 +214,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
   // the above and below bands (railSide); the above band overlays the strip reserved between the
   // legend and the plot (offsetTop = the option's original grid top).
   return (
-    <figure className="viewspec-chart-wrap">
+    <ChartFigure figure={figure} seriesKey={seriesKey}>
       {failed ? <><p className="muted">Chart is unavailable. Showing its data.</p><CodeBlock lang="json" text={JSON.stringify(option,null,2)} /></> : null}
       {chartHost}
       {rail.boxes.length > 0 ? (
@@ -225,10 +230,7 @@ export function EChartsBlock({ option }: EChartsBlockProps) {
           <MarkerRail boxes={rail.boxes} layout={layout} anchors={anchors} side="below" width={width} />
         </>
       ) : null}
-      {seriesKey.length > 0 ? <figcaption className="chart-series-key" aria-label="Series styles">
-        {seriesKey.map((label, i) => <span key={i}>{label}</span>)}
-      </figcaption> : null}
-    </figure>
+    </ChartFigure>
   );
 }
 

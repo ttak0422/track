@@ -3518,6 +3518,39 @@ textarea.modal-input:focus-visible {
   padding-inline: 0;
 }
 
+.viewspec-chart-wrap[data-interaction] {
+  margin-inline: auto;
+}
+
+.chart-heading,
+.chart-caption {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.chart-heading {
+  margin-bottom: 12px;
+}
+
+.chart-heading strong {
+  font-size: 1.15em;
+}
+
+.chart-caption {
+  margin-top: 12px;
+  font-size: calc(14px * var(--font-scale, 1));
+}
+
+.chart-plot {
+  position: relative;
+}
+
+.viewspec-chart-wrap[data-interaction="static"] .viewspec-chart {
+  pointer-events: none;
+}
+
 .viewspec-chart-wrap .viewspec-chart {
   position: relative;
   z-index: 1;
