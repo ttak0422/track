@@ -58,7 +58,13 @@
               root = ./web;
               fileset = webFiles;
             };
-            npmDepsHash = "sha256-donvapIggUbccr3FCtSHknFUpeHPus8w4PGjz13gZak=";
+            # Use the lockfile's integrity hashes, but keep the original package.json.
+            # Rewriting direct dependencies to file: URLs breaks npm's version matching
+            # for the KaTeX overrides on mermaid and rehype-katex (EOVERRIDE).
+            npmDeps = (pkgs.importNpmLock { npmRoot = ./web; }).overrideAttrs {
+              package = builtins.readFile ./web/package.json;
+            };
+            npmConfigHook = pkgs.importNpmLock.npmConfigHook;
             installPhase = ''
               runHook preInstall
               cp -r dist $out
