@@ -25,7 +25,7 @@ import (
 // IndexSchemaVersion namespaces the disposable database filename as well as the
 // schema. Bump it when internal/track/store/schema.go changes incompatibly: an
 // older CLI must not replace the cache held open by a newer web/native server.
-const IndexSchemaVersion = 15
+const IndexSchemaVersion = 16
 
 func indexDBName() string { return fmt.Sprintf("index-v%d.db", IndexSchemaVersion) }
 
@@ -229,10 +229,10 @@ func LoadAt(vaultPath string) (*Config, error) {
 
 func load(fixedVault string) (*Config, error) { return loadPolicy(fixedVault, true) }
 
-// LoadForCachedSearch resolves the same registry and cache paths as Load.
-// The refresh process owns the vault-wide title audit. This provisional
-// configuration may only be used to read an already published index.
-func LoadForCachedSearch(fixedVault string) (*Config, error) {
+// LoadForInspection resolves the registry and cache paths without a vault-wide
+// title audit. The provisional configuration is only for inspecting the layout
+// or reading an already published index. Refreshes and writes require Load.
+func LoadForInspection(fixedVault string) (*Config, error) {
 	return readConfig(fixedVault, configChecks{canonicalRegistry: true})
 }
 

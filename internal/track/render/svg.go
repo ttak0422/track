@@ -32,14 +32,6 @@ type svgGeom struct {
 func (g svgGeom) plotW() float64 { return g.w - g.left - g.right }
 func (g svgGeom) plotH() float64 { return g.h - g.top - g.bottom }
 
-// seriesPalette cycles per series index and is shared by both renderers, so the same spec draws its
-// series (including a color-channel category split) in the same deterministic colors everywhere. Six
-// distinct hues are plenty for a readable chart; the heatmap's quantitative color ramp (heatColor) is
-// a separate scale and unaffected.
-var seriesPalette = []string{"#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948"}
-
-func seriesColor(i int) string { return seriesPalette[i%len(seriesPalette)] }
-
 // seriesStyle is a series' resolved visual style: its color (an encoding.color.colors override or
 // the shared palette), draw opacity, stroke width, and stroke pattern. It is computed once per
 // series from the same Resolved helpers the ECharts renderer reads, so a styled spec draws alike in
@@ -80,10 +72,37 @@ func (s seriesStyle) dashArray() string {
 	return ""
 }
 
+// chartGeometry also supplies the reference canvas for readability checks.
+func chartGeometry(res viewspec.Resolved) svgGeom {
+	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 56}
+	switch res.Chart {
+	case viewspec.ChartHeatmap:
+		g.left, g.right = 110, 72
+	case viewspec.ChartTimeline:
+		g.left = 110
+	case viewspec.ChartBubble:
+		g.bottom = 40
+	case viewspec.ChartGauge:
+		g = svgGeom{w: 300, h: 220}
+	default:
+		g.top, g.bottom = markerBoxMargins(res)
+	}
+	return g.sized(res.Spec.Figure)
+}
+
 // Render produces a complete SVG document for the resolved spec.
 func (SVG) Render(res viewspec.Resolved) (string, error) {
+	res, err := res.WithEmphasis()
+	if err != nil {
+		return "", err
+	}
 	if err := validateAxisDomains(res); err != nil {
 		return "", err
+	}
+	if res.Spec.Figure != nil {
+		if err := res.Spec.Figure.Validate(res.Spec.Title); err != nil {
+			return "", err
+		}
 	}
 	switch res.Chart {
 	case viewspec.ChartBubble:
@@ -95,12 +114,13 @@ func (SVG) Render(res viewspec.Resolved) (string, error) {
 	case viewspec.ChartGauge:
 		return renderGauge(res), nil
 	}
-	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 56}
-	g.top, g.bottom = markerBoxMargins(res)
+	g := chartGeometry(res)
 	lo, hi := valueRange(res)
 
-	var b strings.Builder
-	writeSVGHeader(&b, g, res.Spec.Title)
+	var b, annotations strings.Builder
+	canvas := g
+	canvas.h += writeCallouts(&annotations, g, res, lo, hi)
+	writeSVGHeader(&b, canvas, res.Spec)
 	writeAxes(&b, g, res, lo, hi)
 	if res.Chart == viewspec.ChartHBar {
 		writeHBars(&b, g, res, lo, hi)
@@ -110,7 +130,7 @@ func (SVG) Render(res viewspec.Resolved) (string, error) {
 		writeSeries(&b, g, res, lo, hi)
 		writeMarkers(&b, g, res)
 		writeRefLines(&b, g, res, lo, hi)
-		writeCallouts(&b, g, res, lo, hi)
+		b.WriteString(annotations.String())
 	}
 	writeLegend(&b, g, res)
 
@@ -325,20 +345,30 @@ func writeSeries(b *strings.Builder, g svgGeom, res viewspec.Resolved, lo, hi fl
 		st := svgSeriesStyle(res, si)
 		switch res.SeriesForm(si) {
 		case viewspec.ChartArea:
-			writeAreaFill(b, g, centers, s.Values, lo, hi, st)
+			fill := st
+			if s.Focus != nil && !s.Focus.Whole {
+				alpha := contextFill
+				fill.opacity = &alpha
+			}
+			writeAreaFill(b, g, centers, s.Values, lo, hi, fill)
 			writePolyline(b, g, centers, s.Values, lo, hi, st)
 		case viewspec.ChartScatter:
+			radius := "3.5"
+			if s.Focus != nil && s.Focus.Whole {
+				radius = "5"
+			}
 			for i, v := range s.Values {
 				if math.IsNaN(v) || i >= len(centers) {
 					continue
 				}
-				fmt.Fprintf(b, `<circle cx="%s" cy="%s" r="3.5" fill="%s"%s/>`+"\n",
-					num(centers[i]), num(yPixel(g, lo, hi, v)), st.color, opacityAttr(st.opacity))
+				fmt.Fprintf(b, `<circle cx="%s" cy="%s" r="%s" fill="%s"%s/>`+"\n",
+					num(centers[i]), num(yPixel(g, lo, hi, v)), radius, st.color, opacityAttr(st.opacity))
 			}
 		case viewspec.ChartLine:
 			writePolyline(b, g, centers, s.Values, lo, hi, st)
 		}
 	}
+	writeFocusedPoints(b, g, res, centers, lo, hi)
 }
 
 // opacityAttr renders an SVG opacity attribute ("" when the series draws fully opaque).
@@ -355,8 +385,8 @@ func writePolyline(b *strings.Builder, g svgGeom, centers, vals []float64, lo, h
 	var run []string
 	flush := func() {
 		if len(run) >= 2 {
-			fmt.Fprintf(b, `<polyline points="%s" fill="none" stroke="%s" stroke-width="%s"%s%s%s/>`+"\n",
-				strings.Join(run, " "), st.color, strokeWidth(st.width), dashAttr(st.dashArray()), opacityAttr(st.opacity), strokeOpacityAttr(st.opacity))
+			fmt.Fprintf(b, `<polyline points="%s" fill="none" stroke="%s" stroke-width="%s"%s%s/>`+"\n",
+				strings.Join(run, " "), st.color, strokeWidth(st.width), dashAttr(st.dashArray()), opacityAttr(st.opacity))
 		}
 		run = run[:0]
 	}
@@ -384,15 +414,6 @@ func dashAttr(d string) string {
 		return ""
 	}
 	return fmt.Sprintf(` stroke-dasharray="%s"`, d)
-}
-
-// strokeOpacityAttr applies the series opacity to a stroke (fill opacity is handled by the fill
-// element itself); a line drawn over a faded area should fade with it.
-func strokeOpacityAttr(op *float64) string {
-	if op == nil {
-		return ""
-	}
-	return fmt.Sprintf(` stroke-opacity="%g"`, *op)
 }
 
 // writeAreaFill shades the region between a series and the zero baseline (valueRange pins zero into
@@ -433,7 +454,7 @@ func writeAreaFill(b *strings.Builder, g svgGeom, centers, vals []float64, lo, h
 const (
 	candleUp       = "#59a14f"
 	candleDown     = "#e15759"
-	divergeNeutral = "#f5f5f5"
+	divergeNeutral = "#f3f2ee"
 )
 
 // candleExtraColor colors a candlestick's extra series (index si past the four OHLC components).
@@ -557,8 +578,7 @@ func writeBars(b *strings.Builder, g svgGeom, res viewspec.Resolved, centers []f
 				}
 				y0, y1 := yPixel(g, lo, hi, *base), yPixel(g, lo, hi, *base+v)
 				*base += v
-				fmt.Fprintf(b, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>`+"\n",
-					num(centers[i]-bw/2), num(math.Min(y0, y1)), num(bw), num(math.Abs(y0-y1)), st.color, opacityAttr(st.opacity))
+				writeBarRect(b, st, res.Series[si].Focus, i, centers[i]-bw/2, math.Min(y0, y1), bw, math.Abs(y0-y1))
 			}
 		}
 		return
@@ -574,8 +594,7 @@ func writeBars(b *strings.Builder, g svgGeom, res viewspec.Resolved, centers []f
 			x := centers[i] - band*0.4 + bw*float64(slot)
 			y := yPixel(g, lo, hi, v)
 			top, h := math.Min(y, baseY), math.Abs(baseY-y)
-			fmt.Fprintf(b, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>`+"\n",
-				num(x), num(top), num(bw), num(h), st.color, opacityAttr(st.opacity))
+			writeBarRect(b, st, res.Series[si].Focus, i, x, top, bw, h)
 		}
 	}
 }
@@ -620,8 +639,7 @@ func writeHBars(b *strings.Builder, g svgGeom, res viewspec.Resolved, lo, hi flo
 				}
 				x0, x1 := xPixel(g, lo, hi, *base), xPixel(g, lo, hi, *base+v)
 				*base += v
-				fmt.Fprintf(b, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>`+"\n",
-					num(math.Min(x0, x1)), num(centers[i]-bh/2), num(math.Abs(x0-x1)), num(bh), st.color, opacityAttr(st.opacity))
+				writeBarRect(b, st, res.Series[si].Focus, i, math.Min(x0, x1), centers[i]-bh/2, math.Abs(x0-x1), bh)
 			}
 		}
 		return
@@ -637,8 +655,7 @@ func writeHBars(b *strings.Builder, g svgGeom, res viewspec.Resolved, lo, hi flo
 			y := centers[i] - band*0.4 + bh*float64(si)
 			x := xPixel(g, lo, hi, v)
 			left, w := math.Min(x, baseX), math.Abs(x-baseX)
-			fmt.Fprintf(b, `<rect x="%s" y="%s" width="%s" height="%s" fill="%s"%s/>`+"\n",
-				num(left), num(y), num(w), num(bh), st.color, opacityAttr(st.opacity))
+			writeBarRect(b, st, res.Series[si].Focus, i, left, y, w, bh)
 		}
 	}
 }
@@ -899,48 +916,6 @@ func writeRefLines(b *strings.Builder, g svgGeom, res viewspec.Resolved, lo, hi 
 	}
 }
 
-// writeCallouts draws each callout overlay as a speech bubble: a dot on the point, a short leader
-// line up, and the text in a bordered box. The box is kept inside the plot horizontally; a callout
-// whose x matches no category label or whose y is off-scale is skipped, like the other overlays.
-func writeCallouts(b *strings.Builder, g svgGeom, res viewspec.Resolved, lo, hi float64) {
-	if len(res.Callouts) == 0 || len(res.Labels) == 0 {
-		return
-	}
-	idx := make(map[string]int, len(res.Labels))
-	for i, l := range res.Labels {
-		idx[l] = i
-	}
-	centers := bandCenters(g, len(res.Labels))
-	for _, c := range res.Callouts {
-		i, ok := idx[c.X]
-		if !ok || c.Y < lo || c.Y > hi {
-			continue
-		}
-		x, y := centers[i], yPixel(g, lo, hi, c.Y)
-		// The point and its leader up to the bubble.
-		fmt.Fprintf(b, `<circle cx="%s" cy="%s" r="3.5" fill="rgba(220,53,69,0.9)"/>`+"\n", num(x), num(y))
-		boxW := calloutTextWidth(c.Label) + 12
-		boxH := 18.0
-		boxY := y - 14 - boxH
-		if boxY < g.top {
-			boxY = g.top // keep the bubble inside the plot; the leader just gets shorter
-		}
-		boxX := x - boxW/2
-		if boxX < g.left {
-			boxX = g.left
-		}
-		if boxX+boxW > g.left+g.plotW() {
-			boxX = g.left + g.plotW() - boxW
-		}
-		fmt.Fprintf(b, `<line x1="%s" y1="%s" x2="%s" y2="%s" stroke="rgba(220,53,69,0.9)" stroke-width="1"/>`+"\n",
-			num(x), num(y-3.5), num(x), num(boxY+boxH))
-		fmt.Fprintf(b, `<rect x="%s" y="%s" width="%s" height="%s" rx="3" fill="#ffffff" stroke="rgba(220,53,69,0.9)"/>`+"\n",
-			num(boxX), num(boxY), num(boxW), num(boxH))
-		fmt.Fprintf(b, `<text x="%s" y="%s" font-size="11" text-anchor="middle" fill="#333333">%s</text>`+"\n",
-			num(boxX+boxW/2), num(boxY+boxH-5), html.EscapeString(c.Label))
-	}
-}
-
 // calloutTextWidth estimates the pixel width of bubble text at font-size 11: narrow for ASCII, wide
 // for CJK and other full-width runes.
 // ponytail: heuristic glyph widths; measure real text metrics if bubbles start clipping
@@ -989,11 +964,11 @@ func writeLegend(b *strings.Builder, g svgGeom, res viewspec.Resolved) {
 // line/bar/scatter charts). Each y series is a color; a point missing x or y is skipped and a
 // missing/non-positive radius falls back to a small default, mirroring the ECharts bubble renderer.
 func renderBubble(res viewspec.Resolved) string {
-	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 40}
+	g := chartGeometry(res)
 	xlo, xhi, ylo, yhi := bubbleRange(res.Series)
 
 	var b strings.Builder
-	writeSVGHeader(&b, g, res.Spec.Title)
+	writeSVGHeader(&b, g, res.Spec)
 
 	// Plot border.
 	fmt.Fprintf(&b, `<rect x="%g" y="%g" width="%g" height="%g" fill="none" stroke="#cccccc"/>`+"\n",
@@ -1085,12 +1060,12 @@ func renderGauge(res viewspec.Resolved) string {
 	if g == nil {
 		g = &viewspec.Gauge{}
 	}
-	const (
-		w, h = 300.0, 220.0
-		cx   = 150.0
-		cy   = 150.0
-		r    = 96.0
-	)
+	canvas := chartGeometry(res)
+	cx, cy, r := 150.0, 150.0, 96.0
+	if res.Spec.Figure != nil {
+		cx, cy = canvas.w/2, canvas.h-100
+		r = math.Min(cx-24, cy-20)
+	}
 	span := g.Max - g.Min
 	angle := func(v float64) float64 {
 		if span == 0 {
@@ -1114,7 +1089,7 @@ func renderGauge(res viewspec.Resolved) string {
 	}
 
 	var b strings.Builder
-	writeSVGHeader(&b, svgGeom{w: w, h: h}, res.Spec.Title)
+	writeSVGHeader(&b, canvas, res.Spec)
 
 	zones := append([]viewspec.VBand(nil), res.VBands...)
 	slices.SortFunc(zones, func(a, b viewspec.VBand) int {

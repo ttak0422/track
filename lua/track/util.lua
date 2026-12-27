@@ -30,8 +30,7 @@ function M.vault_of(buf)
    if name == "" then
       return nil
    end
-   local path = uv.fs_realpath(name) or vim.fn.fnamemodify(name, ":p")
-   path = vim.fn.fnamemodify(path, ":p")
+   local path = vim.fn.fnamemodify(name, ":p")
 
    -- The configured vault answers first, because it is the one case the marker cannot see: a vault
    -- that has no .track/ yet. Once it has one both branches return the same string — each resolves
@@ -49,6 +48,10 @@ function M.vault_of(buf)
    -- Otherwise the path itself says so: <root>/<note|journal>/<file>.
    local root, sub = path:match("^(.*)/([^/]+)/[^/]+$")
    if root and (sub == "note" or sub == "page" or sub == "record" or sub == "journal") then
+      -- An unsaved note can lack both the file and its kind directory. Match its
+      -- existing vault root through symlinked parents before requiring a marker.
+      root = uv.fs_realpath(root) or root
+      if root .. "/" == vault then return vault end
       local stat = uv.fs_stat(root .. "/.track")
       if stat and stat.type == "directory" then
          return root .. "/"

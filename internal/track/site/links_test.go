@@ -2,12 +2,64 @@ package site
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ttak0422/track/internal/track/link"
 	"github.com/ttak0422/track/internal/track/note"
 )
+
+func TestGraphEdgesUsePublishedSourceLines(t *testing.T) {
+	cfg, s := vaultStore(t)
+	cfg.LinkFormat = link.IDFormat
+	const source = "# Source\n\n[earlier](200.md#Section)\n" +
+		"[[id:200#Section|label]] [[Target]] [again](./200.md)\n" +
+		"`[[Target]]` ![image](200.md) [[Outside]]\n" +
+		"~~~md\n[[Target]] [example](200.md)\n~~~\n" +
+		"![[id:200#Section]]\n"
+	writeVaultNote(t, cfg, 100, "Source", source)
+	writeVaultNoteMeta(t, cfg, 200, "# Section\n\n[[Source]]\n", note.Metadata{Title: "Target", Slug: "target-page"})
+	writeVaultNote(t, cfg, 300, "Outside", "[[Source]]\n")
+	out := buildAll(t, cfg, s, 100, 200)
+	graph := readJSON[struct{ Graph jsonGraph }](t, filepath.Join(out, "data", "graph.json")).Graph
+	if len(graph.Edges) != 2 {
+		t.Fatalf("edges outside the selected graph: %+v", graph.Edges)
+	}
+	for _, e := range graph.Edges {
+		switch {
+		case e.SourceID == PublishID(100) && e.TargetID == "target-page":
+			if !slices.Equal(e.SourceLines, []int{3, 4, 9}) {
+				t.Errorf("forward links: %+v", e)
+			}
+		case e.SourceID == "target-page" && e.TargetID == PublishID(100):
+			if !slices.Equal(e.SourceLines, []int{3}) {
+				t.Errorf("reverse link: %+v", e)
+			}
+		default:
+			t.Errorf("unexpected edge: %+v", e)
+		}
+	}
+}
+
+func TestGraphEdgesFollowExpandedBodyWithoutAddingGeneratedEdges(t *testing.T) {
+	cfg, s := vaultStore(t)
+	const source = "```dashboard\ntitle: Shortcut\npinned: [Extra]\n```\n\nExplicit [[Target]].\n"
+	writeVaultNote(t, cfg, 100, "Source", source)
+	writeVaultNote(t, cfg, 200, "Target", "Target.\n")
+	writeVaultNote(t, cfg, 300, "Extra", "Extra.\n")
+	out := buildAll(t, cfg, s, 100, 200, 300)
+	body := readJSON[jsonNoteResponse](t, filepath.Join(out, "data", "note", PublishID(100)+".json")).Note.Body
+	line := slices.Index(strings.Split(body, "\n"), "Explicit [[Target]].") + 1
+	if line == 0 || line == 6 || !strings.Contains(body, "[[Extra]]") {
+		t.Fatalf("expected dashboard expansion to move the reference: %q", body)
+	}
+	graph := readJSON[struct{ Graph jsonGraph }](t, filepath.Join(out, "data", "graph.json")).Graph
+	if len(graph.Edges) != 1 || graph.Edges[0].TargetID != PublishID(200) ||
+		!slices.Equal(graph.Edges[0].SourceLines, []int{line}) {
+		t.Fatalf("expected only the existing edge on line %d: %+v", line, graph.Edges)
+	}
+}
 
 func TestBuildStableLinksPublishOpaqueIdentity(t *testing.T) {
 	cfg, s := vaultStore(t)

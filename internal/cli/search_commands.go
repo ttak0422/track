@@ -84,7 +84,7 @@ func cmdResolve(args []string) int {
 }
 
 type searchRequest struct {
-	query       string
+	query       store.SearchQuery
 	limit       int
 	scope       store.SearchScope
 	cached      bool
@@ -117,7 +117,7 @@ func (r searchRequest) response(page search.Page, active string, pending bool) m
 
 func (r searchRequest) config(path string) (*config.Config, error) {
 	if r.cached {
-		return config.LoadForCachedSearch(path)
+		return config.LoadForInspection(path)
 	}
 	if path == "" {
 		return config.Load()
@@ -154,6 +154,7 @@ func cmdSearch(args []string) int {
 	query := fs.String("query", "", "search query: space-separated terms are ANDed, an uppercase OR splits\nalternatives ('a b OR c' is (a AND b) OR c), and a lowercase and/or is an\nordinary term. There is no negation, no quoted phrase and no field: prefix.\nMatching is case-insensitive substring, so a short term over-matches -\nlengthen it rather than quoting. '#tag' filters tags (hierarchically: #a\nmatches a/b, never ab) on the title path only")
 	limit := fs.Int("limit", search.DefaultLimit, "max results, shared by title, body and path hits under --scope all.\nIf more matches exist, the response includes truncated=true.\nRaise --limit or narrow --scope to see more results.")
 	scope := fs.String("scope", string(store.SearchAll), "search scope: all, title, body, path. 'all' is the title hits, ranked, then the\nbody hits, ranked separately - one list, two scales - and last the note whose\nfile the query names, if it named one. 'path' asks only that: a whole note id,\nwith or without a directory and a .md suffix. A '#tag' term is a tag filter only\non the title path; under 'body' it is hunted as literal body text, and tags live\nin sidecars, so it matches nothing")
+	kind := fs.String("kind", "", "restrict matches to page (including legacy notes), record or journal. The default searches all three.")
 	cached := fs.Bool("cached", false, "query the last published index without refreshing it (interactive searches only)")
 	refreshOnly := fs.Bool("refresh-only", false, "check for external changes and publish the index without running a query")
 	if code, ok := parseArgs(fs, args); !ok {
@@ -165,7 +166,16 @@ func cmdSearch(args []string) int {
 	if !*refreshOnly && *query == "" {
 		return fail("--query is required")
 	}
-	req := searchRequest{query: *query, limit: *limit, scope: store.SearchScope(*scope), cached: *cached, refreshOnly: *refreshOnly}
+	switch *kind {
+	case "", config.PageDirName, config.RecordDirName, config.KindJournal:
+	default:
+		return fail("search: unknown document kind %q", *kind)
+	}
+	req := searchRequest{
+		query: store.SearchQuery{Text: *query, Kind: *kind},
+		limit: *limit, scope: store.SearchScope(*scope),
+		cached: *cached, refreshOnly: *refreshOnly,
+	}
 	switch req.scope {
 	case store.SearchTitle, store.SearchBody, store.SearchPath, store.SearchAll:
 	default:

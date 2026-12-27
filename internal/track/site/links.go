@@ -1,10 +1,49 @@
 package site
 
 import (
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ttak0422/track/internal/track/link"
 )
+
+// graphEdges annotates only existing in-set edges. A line belongs to the published
+// source, after dashboard expansion and link rewriting, just like a search hit.
+// Keep paths and lookup keys out of graph.json and scan each source only once.
+func graphEdges(edges []edge, docs map[int64]doc, keys map[string]doc, bodies map[int64]string) []jsonGraphEdge {
+	out := make([]jsonGraphEdge, len(edges))
+	sources := make(map[int64]bool)
+	paths := make(map[string]int64)
+	lookup := make(map[edge]*jsonGraphEdge, len(edges))
+	for i, e := range edges {
+		out[i].SourceID = slugOf(docPtr(docs, e.src))
+		out[i].TargetID = slugOf(docPtr(docs, e.dst))
+		lookup[e] = &out[i]
+		sources[e.src] = true
+		paths[docs[e.dst].path] = e.dst
+	}
+	for src := range sources {
+		add := func(dst int64, line int) {
+			if e := lookup[edge{src, dst}]; e != nil {
+				e.SourceLines = append(e.SourceLines, line+1)
+			}
+		}
+		for _, ref := range link.Refs(bodies[src]) {
+			add(keys[ref.Text].id, ref.Line)
+		}
+		dir := filepath.Dir(docs[src].path)
+		for _, ref := range link.ParseMarkdown(bodies[src]) {
+			add(paths[filepath.Join(dir, ref.Target)], ref.Line)
+		}
+	}
+	// Wiki links and Markdown links can share a line and are scanned separately.
+	for i := range out {
+		slices.Sort(out[i].SourceLines)
+		out[i].SourceLines = slices.Compact(out[i].SourceLines)
+	}
+	return out
+}
 
 // Published targets use the same opaque identity as published routes, not the
 // source vault's numeric IDs. Unpublished targets stay unresolved, but opaque.

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ttak0422/track/internal/track/dataset"
 )
 
 func TestOptionFromSpecInlineData(t *testing.T) {
@@ -37,6 +39,27 @@ func TestOptionFromSpecRequiresInlineData(t *testing.T) {
 		"encoding":{"x":{"field":"t"},"y":[{"field":"v"}]}}`
 	if _, err := EChartsOptionFromSpecDir([]byte(spec), ""); err == nil {
 		t.Fatal("expected error: embedded chart needs inline data")
+	}
+}
+
+func TestSnapshotKeepsEmbeddedSourceRestrictions(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "values.jsonl", `{"name":"A","time":"2026-01-01","value":3,"title":"Event"}`)
+	spec := `{"version":2,"mark":"line","data":{"kind":"metric","source":"values.jsonl"},
+		"encoding":{"x":{"field":"time"},"y":[{"field":"value"}]},
+		"overlays":[{"source":"values.jsonl","kind":"event","label":"title"}]}`
+	var files dataset.Snapshot
+	if _, err := ResolveSpecFromSnapshot([]byte(spec), dir, &files); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveSpecFromSnapshot([]byte(spec), "", &files); err == nil {
+		t.Fatal("isolated spec used a previously read file")
+	}
+	for _, source := range []string{"nested/../values.jsonl", filepath.Join(dir, "values.jsonl")} {
+		bad := strings.Replace(spec, `"source":"values.jsonl","kind":"event"`, `"source":"`+filepath.ToSlash(source)+`","kind":"event"`, 1)
+		if _, err := ResolveSpecFromSnapshot([]byte(bad), dir, &files); err == nil || !strings.Contains(err.Error(), "overlay[0]") {
+			t.Fatalf("source %q: %v", source, err)
+		}
 	}
 }
 

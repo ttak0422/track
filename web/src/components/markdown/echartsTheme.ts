@@ -28,10 +28,14 @@ const SYMBOL_LABELS: Record<string, string> = { circle: "circle", diamond: "diam
   triangle: "triangle", roundRect: "rounded rectangle", pin: "pin" };
 
 // Dashboard responses reserve slots using the full matched universe, including series outside
-// the selected period. Other options use stable IDs/names sorted independently of array order.
+// the selected period. View Specs keep the Go renderer's resolved order. Raw
+// options use stable IDs/names sorted independently of array order.
 // An unnamed series has no stable identity and retains its positional fallback.
 function seriesSlots(option: Record<string, unknown>): number[] {
   const series = asArray(option.series);
+  if (option._trackTheme === true && !Array.isArray(option._trackSeriesOrder)) {
+    return series.map((s, i) => paletteSlot(s?._trackPaletteSlot) ?? i);
+  }
   const identity = (s: any): string | undefined => {
     if (!s || typeof s !== "object") return undefined;
     if (typeof s.id === "string" && s.id) return `id:${s.id}`;
@@ -43,6 +47,10 @@ function seriesSlots(option: Record<string, unknown>): number[] {
     : [...new Set(series.map(identity).filter((id): id is string => id !== undefined))].sort();
   const slots = new Map(order.map((id, i) => [id, i]));
   return series.map((s, i) => slots.get(identity(s) ?? "") ?? i);
+}
+
+function paletteSlot(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 function lineEncoding(series: any, index: number, trackTheme: boolean) {
@@ -113,6 +121,8 @@ export function applyChartTheme(
   }
   for (const axis of [...asArray(opt.xAxis), ...asArray(opt.yAxis)]) {
     axis.axisLabel = { ...axis.axisLabel, color: t.muted };
+    // Otherwise ECharts inherits the faint axis line color for the unit.
+    if (axis.name) axis.nameTextStyle = { color: t.muted, ...axis.nameTextStyle };
     axis.axisLine = { ...axis.axisLine, lineStyle: { ...axis.axisLine?.lineStyle, color: t.line } };
     axis.splitLine = {
       ...axis.splitLine,
@@ -142,6 +152,18 @@ export function applyChartTheme(
 
   asArray(opt.series).forEach((s: any, i: number) => {
     if (!s || typeof s !== "object") return;
+    if (trackTheme && paletteSlot(s._trackPaletteSlot) !== undefined) {
+      s.color = t.palette[slots[i] % t.palette.length];
+      delete s._trackPaletteSlot;
+    }
+    if (trackTheme && s.type === "scatter" && Array.isArray(s.data)) {
+      for (const dot of s.data) {
+        const slot = paletteSlot(dot?._trackPaletteSlot);
+        if (slot === undefined) continue;
+        dot.itemStyle = { ...dot.itemStyle, color: t.palette[slot % t.palette.length] };
+        delete dot._trackPaletteSlot;
+      }
+    }
     if (s.type === "line") {
       const slot = slots[i];
       const encoding = lineEncoding(s, slot, trackTheme);

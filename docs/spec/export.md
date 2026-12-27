@@ -2,13 +2,13 @@
 
 This document describes how track writes a note out to a portable format. The current target is Markdown. The design rationale is [ADR 0011](../adr/0011-markdown-export-pipeline.md).
 
-Export is read-only with respect to the vault: it never rewrites the source note, its sidecar metadata, or the index.
+Export reads the source documents and metadata. Batch export refreshes the derived
+index before selecting documents and never edits vault files.
 
 ## Scope
 
-The current implementation exports a **single note** per invocation. Batch export (whole vault, a tag, or a search result) is future work; see [Future](#future).
-
-Because only one note is exported, cross-note link targets are not known, so links are not rewritten into paths. They are flattened to plain text (see [Wiki links](#wiki-links)).
+Single-note export flattens wiki links. [Batch export](#batch-export) knows its
+document set and renders links between the copies as relative Markdown paths.
 
 ## Pipeline
 
@@ -18,9 +18,9 @@ Export runs in five stages:
 2. **Scan** — recognize fenced code first, then extract wiki links and action links from prose.
 3. **Transform** — replace each scanned span with the renderer's output. Plain Markdown lines pass through unchanged.
 4. **Assemble** — optionally prepend a metadata frontmatter block, then the transformed body.
-5. **Emit** — write to stdout (default) or to a file (`--out`).
+5. **Emit** — write to stdout, a file, or a new directory for a batch.
 
-The Markdown renderer flattens wiki links. The Web renderer keeps them for navigation.
+The single-note Markdown renderer flattens wiki links. The Web renderer keeps them for navigation.
 
 ## Element Handling
 
@@ -30,7 +30,7 @@ ATX headings pass through unchanged. Body headings are content; the exported tit
 
 ### Wiki links
 
-`[[...]]` links are flattened to plain text. No dictionary resolution happens, so export does not depend on the index.
+The single-note renderer flattens `[[...]]` links to plain text without a dictionary lookup.
 
 | Source | Output |
 | --- | --- |
@@ -82,7 +82,7 @@ tags: [...]
 
 Only non-empty `title`, `created`, `tags`, `description` and `image` fields appear in frontmatter.
 
-## Options
+## Single-note options
 
 | Option | Default | Effect |
 | --- | --- | --- |
@@ -96,6 +96,110 @@ track export (--id <n> | --title <s> | --path <p>) [--out <file>] [--frontmatter
 ```
 
 The target note is given by `--id`, by `--title` (resolved through the keyword dictionary like other commands), or by `--path`. The rendered Markdown is written to stdout. With `--out`, it is written to the file instead and the command prints `{"path": <file>}` as JSON, matching the other commands.
+
+## Batch export
+
+```sh
+track export (--all | --tag TAG | --query TEXT [--scope S]) [--include-journals] --out NEW_DIR [--frontmatter]
+track export --id N --id M ... --out NEW_DIR [--frontmatter]
+```
+
+Batch mode considers indexed documents in the active vault only. `--all` selects
+pages and records (legacy notes included). `--tag` matches an exact sidecar or
+inline tag, optionally prefixed with `#`. `--query` uses the regular search
+engine with `all` (default), `title`, `body` or `path` scope and no interactive
+result cap. These three selections exclude journals by default. Add
+`--include-journals` to include matching journals, including day, month and
+year hubs. Explicit IDs are repeatable or comma-separated and may name
+journals directly. A single ID always selects single-note mode.
+
+The success object has `path` (the requested directory), `files` (an ID-ordered
+array of `{"id":101,"path":"101.md"}`), `linked` and `flattened` (document link
+counts). All filenames derive from IDs. The output contains only the selected
+Markdown files, with the same optional frontmatter as single-note export.
+
+The directory renderer resolves title and explicit ID links using the complete
+local dictionary and the vault's link format. It rewrites selected targets to
+`[label](ID.md)`. A wiki heading adds a lowercase, dash-separated fragment
+whose support depends on the reader. Block links open the document. Existing
+single-line relative Markdown links resolve from the physical source file and
+keep queries, fragments and titles. Missing, ambiguous, unselected and
+cross-vault document links become text. Includes never expand other documents.
+Images, ordinary external links, inline code and fences stay in the source.
+This is a local copy and offers no redaction of content, URLs or embedded paths.
+
+The command performs a strict full refresh and pins one index snapshot. It
+refuses indirect document or sidecar paths, duplicate IDs, an incomplete read,
+missing explicit IDs and empty selections. It checks document and sidecar
+versions again before publication. Pause editing and sync because these checks
+cannot provide an atomic source snapshot.
+
+The output parent must already exist outside the source vault. A private sibling
+directory holds the files while their saved bytes are verified. An exclusive
+rename on macOS or Linux publishes the directory without replacing a concurrent
+writer's result. Unsupported platforms fail closed. On failure, check the
+destination, resolve input or output conflicts and retry with an unused name.
+An interrupted process can leave a hidden `.track-*.partial` sibling containing
+private copies. Inspect and remove only the interrupted run's staging directory.
+
+## Directory import
+
+```sh
+track import-dir --src DIR --out NEW_DIR [--apply TOKEN]
+```
+
+This command creates a new v1 copy from plain Markdown, following the separate
+copy model of [ADR 0087](../adr/0087-v1-documents-and-workspace.md). It never
+writes to an active vault, changes registration or merges with an existing
+destination. It takes explicit source and output paths and refuses `--vault`.
+
+### Preview
+
+Without `--apply` the command only reads input. A successful JSON plan has
+`applied: false`, canonical `source` and `destination`, `files`, `rewritten_links`,
+`diff`, `skipped` and `token`. The diff contains complete before and after lines.
+Keep the plan private. Line numbers are one-based in the source files.
+
+- Enumerate visible regular UTF-8 `.md` files recursively, including uppercase
+  extensions. Ignore dot names and non-Markdown files. Refuse a `.track` marker,
+  a visible symbolic link, legacy footmatter, incomplete reads and empty input.
+- Assign pages in relative path order. The first ID is the preview's Unix
+  second multiplied by 1,000. Later IDs advance by one. Creation dates use the
+  preview day in UTC. A new preview can assign a new set of IDs.
+- Each file entry contains the relative `source` name, source `sha256`, page `id`
+  and `path`, `title` and `title_source`. Prefer the first ATX H1, then the
+  frontmatter title, then the filename stem. Headings and YAML remain in the
+  body. Duplicate titles and titles reserved by `id-v1` fail the plan.
+- For top-level files only, pin `slug` using the previous directory publisher's
+  one-based ordering of filename stems and the existing `site.PublishID`
+  formatter. Restoring those URLs requires the same set of top-level names.
+  Duplicate top-level stems are invalid. Nested pages use normal ID-based URLs.
+
+Relative inline Markdown links to imported files retain their labels, titles,
+queries and fragments. The new destination is the numeric file in `page/`.
+Wiki references and includes to unique local titles, basenames and relative
+paths become `id-v1` links with labels and anchors preserved. Bare ambiguous
+keys fail the plan. Use an explicit `./` or `../` path to disambiguate. Missing
+document targets, qualified wiki references and unsafe labels stay in place
+and appear in `skipped`. No link triggers a file read. Fences, inline code,
+images and external URLs stay intact. Reference definitions, assets and
+legacy site settings are outside the conversion scope.
+
+### Apply and recovery
+
+`--apply TOKEN` rebuilds the preview. The token binds both resolved directories,
+the input names and hashes, the assigned IDs, link conversions and all planned
+file bytes. An unmatched token fails without publishing. Pause concurrent
+edits and sync until the copy is verified.
+
+A private directory holds `page/<id>.md`, versioned sidecars,
+`link_format: id-v1` settings and a relative `.track/import-dir.json` array matching `files`.
+The command initializes the remaining v1 directories, builds a strict temporary
+index, reads the pages back, rescans the source and verifies the saved bytes.
+The same no-replace directory publication and recovery limits as
+[batch export](#batch-export) apply. A successful result has `applied: true`.
+Inspect the copy before switching clients. The original files remain available
+for rollback.
 
 ## Backup archives
 
@@ -125,9 +229,32 @@ Use repeated `--id` for a selection. The root is always included and `--all` exc
 The `--base-url` flag adds social metadata, sitemap and robots files. Vault apps are opt-in with
 `--app NAME`. `--frontend DIR` writes the data bundle and client shell. Only that mode supports `--calendar` and `--share`.
 
+### Publication scope and flag checks
+
+Publish from a vault containing material approved for one audience
+([ADR 0090](../adr/0090-publish-from-a-reviewed-vault.md)). Without `--all` or
+`--id`, the resolved root is the entire selection. An explicit ID or root may
+name a journal. `CONFIDENTIAL` does not change the selection. By default a
+marked note is published, including its body in interactive search data.
+
+`--reject-confidential` checks the loaded flags of every selected note, including
+the explicit `--root` or configured `web.home`. Invalid flags or a normalized
+`CONFIDENTIAL` value stop the build before creating the site directory. The CLI
+returns a nonzero status and a JSON error identifying the note by ID. Other
+notes in the same vault do not participate in the flag check. Normal indexing
+and validation still run.
+
+This option requires a previously absent `--out`. Reusing an older export can
+leave earlier pages, assets and data in place. With `SITE_REJECT_CONFIDENTIAL=true`,
+`make site` passes the option and leaves any existing `_site` in place. Set
+`SITE_OUT` to a new path for each build. A later rendering or copy failure can
+leave partial output. Deploy only a successful build as a complete replacement.
+
+The check applies to site export only. It does not inspect prose, link labels,
+images, attachment bytes, chart inputs, the frontend or app files for sensitive
+information. It does not control access to the host or remove previous releases.
+
 ## Future
 
-- **Batch export** of a whole vault, a tag, or a search result. With the export set known, wiki links can be rewritten as relative Markdown links (`[[a]]` → `[a](a.md)`) instead of being flattened — implemented as an alternative renderer rather than a change to the pipeline. The selection vocabulary already exists on the site exporter (`--all`, `--id`) and should be the same one here rather than a second spelling of it.
 - **Additional renderers** (e.g. HTML). Formats that need paragraph or list structure would require extending the Scan stage, not just the renderer (see [ADR 0011](../adr/0011-markdown-export-pipeline.md)).
 - **Per-note export exclusion** (an `org`-style `:noexport:` equivalent) so a note can opt out of batch export. This is no longer speculative: `export-site --all` already ships one exclusion, and it is hardcoded — journals, because indexing writes them without anyone asking and the set of them records which days their author worked. That is the right default and the wrong shape for a rule; a sidecar opt-out would state it once, per note, and let `--all` mean "every note that has not opted out" instead of "every note, except the kind we decided about in code".
-- **Directory import.** Publishing a directory of plain Markdown was directory mode's job, and removing it (ADR 0059) removed that path with no command in its place: turning a directory into a vault today means writing `note/<id>.md` files and sidecars by hand, which is how `docs/help` was migrated. A `track import-dir` would assign ids, take each file's first H1 as the title, and pin `slug:` so an already-published directory keeps its URLs — the three things that migration actually did.

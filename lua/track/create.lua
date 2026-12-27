@@ -4,12 +4,12 @@ local client = require("track.client")
 
 local M = {}
 
--- create opens the note titled `title`, creating it only when none exists. Titles are link keywords,
+-- Resolve the note titled `title`, creating it only when none exists. Titles are link keywords,
 -- so resolving an existing title instead of minting a duplicate keeps them unique. A freshly created
 -- note is indexed by the CLI. Run `track reindex --full` separately when older unresolved links to
 -- the new title should become backlinks. The LSP server reloads the keyword dictionary per request,
 -- so no client-side cache refresh is needed.
-function M.create(title, template, parent_path)
+local function resolve_title(title, template, parent_path)
    title = vim.trim(title or "")
    if title == "" then
       vim.notify("track: empty title", vim.log.levels.WARN)
@@ -32,7 +32,25 @@ function M.create(title, template, parent_path)
       return
    end
 
-   require("track.editor_view").open(data.path)
+   return data.path
+end
+
+function M.create(title, template, parent_path)
+   local path = resolve_title(title, template, parent_path)
+   if path then require("track.editor_view").open(path) end
+end
+
+-- A body search can miss an existing page with this exact title. Reuse it,
+-- but never open a record or journal hidden by the page picker.
+function M.open_page(title)
+   local path = resolve_title(title)
+   if not path then return end
+   local dir = vim.fn.fnamemodify(path, ":h:t")
+   if dir ~= "page" and dir ~= "note" then
+      vim.notify("track: this title is already in use. Choose another page title.", vim.log.levels.WARN)
+      return
+   end
+   require("track.editor_view").open(path)
 end
 
 -- prompt asks for a title (prefilled with `default`, e.g. the word under the cursor) and creates a note from it.

@@ -9,15 +9,18 @@ local views = {}
 local ns = api.nvim_create_namespace("track_passage_counts")
 
 -- The saved byte range disambiguates repeated text only in the original
--- version. After edits, require exactly one match with the saved context.
-local function locate(raw, etag, p)
+-- version. A unique survivor of two identical passages may be the wrong one.
+function M.locate(raw, etag, p)
+   if not p.start then return nil, "no source range" end
    if etag == p.etag then
       if raw:sub(p.start + 1, p["end"]) == p.quote then return p.start + 1 end
-      return
+      return nil, "missing"
    end
    local context = p.before .. p.quote .. p.after
    local pos = raw:find(context, 1, true)
-   if pos and not raw:find(context, pos + 1, true) then return pos + #p.before end
+   if not pos then return nil, "missing" end
+   if p.repeated_context or raw:find(context, pos + 1, true) then return nil, "ambiguous" end
+   return pos + #p.before
 end
 
 local function by_line(buf, raw, threads)
@@ -25,7 +28,7 @@ local function by_line(buf, raw, threads)
    local etag = vim.fn.sha256(raw):sub(1, 32)
    api.nvim_buf_call(buf, function()
       for _, thread in ipairs(threads) do
-         local pos = locate(raw, etag, thread.passage)
+         local pos = M.locate(raw, etag, thread.passage)
          if pos then
             local line = vim.fn.byte2line(pos)
             if line > 0 then

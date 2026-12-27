@@ -59,10 +59,11 @@ by changing what the code does.
 
 - Regressions in the previously fragile areas now fail loudly (a failed test or
   a type error) instead of reaching the UI, which is the main goal.
-- Adding a `vitest`/jsdom (and RTL) toolchain enlarges the npm dependency set;
-  `flake.nix`'s `npmDepsHash` must be updated whenever dependencies change, and
-  the nix flake only sees git-tracked files, so new files must be staged before
-  `nix build` will include them.
+- Vitest, jsdom and React Testing Library expand the npm dependency set.
+  Commit the updated `web/package-lock.json` when dependencies change.
+  Nix previously required a separate hash for the entire set. It now reads
+  each package's integrity hash from the lockfile through `importNpmLock`.
+  Stage new files before running `nix build` so the flake can see them.
 - The `WikiPreview` → `MarkdownView` recursion is a runtime-only import cycle,
   which React handles; module boundaries must keep such cycles out of
   top-level (module-initialization) code.

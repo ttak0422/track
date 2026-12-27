@@ -360,7 +360,7 @@ func TestValidateDetailAndHrefChannels(t *testing.T) {
 	if err := misplacedSort.Validate(); err == nil || !strings.Contains(err.Error(), "encoding.href") {
 		t.Fatalf("sort on href should be rejected, got %v", err)
 	}
-	// Grid forms reshape records instead of aligning them per label, so extras have no slot yet.
+	// Grid forms keep evidence on each cell, even when a renderer skips another row.
 	heat := Spec{
 		Version: Version, Mark: MarkRect,
 		Data: DataRef{Source: "x", Kind: dataset.KindMetric},
@@ -371,8 +371,8 @@ func TestValidateDetailAndHrefChannels(t *testing.T) {
 			Href:  &Channel{Field: "url"},
 		},
 	}
-	if err := heat.Validate(); err == nil || !strings.Contains(err.Error(), "not supported") {
-		t.Fatalf("href on a heatmap should be rejected, got %v", err)
+	if err := heat.Validate(); err != nil {
+		t.Fatalf("href on a heatmap should be accepted, got %v", err)
 	}
 }
 
@@ -1094,10 +1094,10 @@ func TestTreemapValidation(t *testing.T) {
 			`"encoding":{"x":{"field":"entity","type":"nominal"},"size":{"field":"cap"}}}`,
 		"sort on x": `{"version":2,"mark":"treemap","data":{"source":"x","kind":"metric"},` +
 			`"encoding":{"x":{"field":"entity","type":"nominal","sort":"ascending"},"y":[{"field":"sector","type":"nominal"}],"size":{"field":"cap"},"color":{"field":"value"}}}`,
-		"detail set": `{"version":2,"mark":"treemap","data":{"source":"x","kind":"metric"},` +
-			`"encoding":{` + enc + `,"detail":[{"field":"note"}]}}`,
-		"href set": `{"version":2,"mark":"treemap","data":{"source":"x","kind":"metric"},` +
-			`"encoding":{` + enc + `,"href":{"field":"url"}}}`,
+		"detail without a field": `{"version":2,"mark":"treemap","data":{"source":"x","kind":"metric"},` +
+			`"encoding":{` + enc + `,"detail":[{"title":"source"}]}}`,
+		"href without a field": `{"version":2,"mark":"treemap","data":{"source":"x","kind":"metric"},` +
+			`"encoding":{` + enc + `,"href":{}}}`,
 		"line overlay": `{"version":2,"mark":"treemap","data":{"source":"x","kind":"metric"},` +
 			`"encoding":{` + enc + `},"overlays":[{"y":1}]}`,
 		"marker overlay": `{"version":2,"mark":"treemap","data":{"source":"x","kind":"metric"},` +

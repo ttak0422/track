@@ -48,7 +48,7 @@ func (ECharts) Render(res viewspec.Resolved) (string, error) {
 	if title == "" {
 		title = "track chart"
 	}
-	return echartsPage(html.EscapeString(title), string(optJSON)), nil
+	return echartsPage(html.EscapeString(title), string(optJSON), res), nil
 }
 
 // EChartsOptionJSON builds the ECharts option object for a resolved spec, marshaled to JSON. It is
@@ -74,6 +74,10 @@ func EChartsOptionJSON(res viewspec.Resolved) (string, error) {
 
 // echartsOption maps a resolved drawing form onto the ECharts option shape.
 func echartsOption(res viewspec.Resolved) (map[string]any, error) {
+	res, err := res.WithEmphasis()
+	if err != nil {
+		return nil, err
+	}
 	if err := validateAxisDomains(res); err != nil {
 		return nil, err
 	}
@@ -81,7 +85,16 @@ func echartsOption(res viewspec.Resolved) (map[string]any, error) {
 		"color":   seriesPalette,
 		"tooltip": map[string]any{"trigger": tooltipTrigger(res.Chart)},
 	}
-	if res.Spec.Title != "" {
+	if res.Spec.Figure != nil {
+		if err := res.Spec.Figure.Validate(res.Spec.Title); err != nil {
+			return nil, err
+		}
+		// Figure titles are text above the plot, outside the canvas.
+		opt["_trackFigure"] = struct {
+			Title string `json:"title"`
+			*viewspec.Figure
+		}{res.Spec.Title, res.Spec.Figure}
+	} else if res.Spec.Title != "" {
 		opt["title"] = map[string]any{"text": res.Spec.Title, "left": echartsInset}
 	}
 
@@ -104,23 +117,25 @@ func echartsOption(res viewspec.Resolved) (map[string]any, error) {
 		buildSeriesChart(opt, res)
 	}
 
+	applyEmphasis(opt, res)
 	applyAxisPointer(opt, res.Chart)
 	applyGrid(opt, res.Chart)
 	applyDataZoom(opt, res)
 	applyOverlays(opt, res)
+	applyInteraction(opt, res.Spec.Figure)
 	return opt, nil
 }
 
-// applyGrid stretches the plot across the container so it lines up with the left-aligned title,
-// with containLabel keeping the axis labels inside the edges instead of ECharts' default 10%
-// side margins. The heatmap keeps right-hand room for its vertical visualMap ramp.
+// Keep the axes inside the space below the legend, even in narrow dashboard
+// panels. ECharts 6 includes axis names and end ticks in these bounds, while
+// the older containLabel layout can draw them over the legend or off canvas.
 func applyGrid(opt map[string]any, t viewspec.ChartType) {
 	if t == viewspec.ChartTreemap {
 		return // not a cartesian form: the treemap series carries its own placement
 	}
 	g := gridOf(opt)
 	g["left"] = echartsInset
-	g["containLabel"] = true
+	g["outerBoundsMode"] = "same"
 	if t == viewspec.ChartHeatmap {
 		g["right"] = 90
 		return
@@ -184,6 +199,9 @@ func applyDataZoom(opt map[string]any, res viewspec.Resolved) {
 	// ECharts' default leaves a disproportionately deep empty band under short category charts.
 	// Dense charts overwrite this below when the visible slider needs its own strip.
 	gridOf(opt)["bottom"] = 24
+	if f := res.Spec.Figure; f != nil && (f.Interaction == "inspect" || f.Interaction == "static") {
+		return
+	}
 	if len(res.Labels) > dataZoomSliderThreshold {
 		// The slider owns the bottom edge (the legend sits up top); the grid shrinks so the x labels
 		// keep their room.
@@ -238,9 +256,17 @@ func buildSeriesChart(opt map[string]any, res viewspec.Resolved) {
 	}
 	// Line/scatter-only category plots meet the edge of the category range. Bars and areas need the
 	// half-category padding so their first and last marks are not clipped.
-	opt["xAxis"] = map[string]any{
-		"type": "category", "data": res.Labels, "boundaryGap": axisHasBaselineForm[0] || axisHasBaselineForm[1] || axisHasBaselineForm[2],
+	boundaryGap := axisHasBaselineForm[0] || axisHasBaselineForm[1] || axisHasBaselineForm[2]
+	x := map[string]any{"type": "category", "data": res.Labels, "boundaryGap": boundaryGap}
+	if !boundaryGap && len(res.Labels) > 1 {
+		// Keep the first and last labels inside the plot when ECharts changes
+		// its tick interval in response to the available width.
+		x["axisLabel"] = map[string]any{
+			"alignMinLabel": "left", "alignMaxLabel": "right",
+			"showMinLabel": true, "showMaxLabel": true,
+		}
 	}
+	opt["xAxis"] = x
 
 	nAxes := 1
 	for _, s := range res.Series {
@@ -346,6 +372,10 @@ func applySeriesStyle(es map[string]any, res viewspec.Resolved, seriesIndex int,
 			es["color"] = color
 		}
 	}
+	if _, explicit := es["color"]; !explicit {
+		es["color"] = seriesColor(paletteIndex)
+		es["_trackPaletteSlot"] = paletteIndex
+	}
 	op := res.SeriesOpacity(seriesIndex)
 	if op != nil {
 		es["itemStyle"] = map[string]any{"opacity": *op}
@@ -404,20 +434,7 @@ func seriesData(s viewspec.Series) []any {
 	for i, v := range vals {
 		item := map[string]any{"value": v}
 		if i < len(s.Extras) {
-			ex := s.Extras[i]
-			if ex.Href != "" {
-				item["href"] = ex.Href
-			}
-			if ex.Note != "" {
-				item["note"] = ex.Note
-			}
-			if len(ex.Detail) > 0 {
-				rows := make([]any, 0, len(ex.Detail))
-				for _, kv := range ex.Detail {
-					rows = append(rows, map[string]any{"label": kv.Label, "value": kv.Value})
-				}
-				item["detail"] = rows
-			}
+			addPointExtra(item, &s.Extras[i])
 		}
 		out[i] = item
 	}
@@ -499,7 +516,9 @@ func buildBubble(opt map[string]any, res viewspec.Resolved) {
 				r = 4
 			}
 			// symbolSize is a diameter; the resolved radius matches the SVG renderer's pixels.
-			data = append(data, map[string]any{"value": []any{p.X, p.Y}, "symbolSize": 2 * r})
+			item := map[string]any{"value": []any{p.X, p.Y}, "symbolSize": 2 * r}
+			addPointExtra(item, p.Extra)
+			data = append(data, item)
 		}
 		es := map[string]any{"name": s.Label, "type": "scatter", "data": data}
 		applySeriesStyle(es, res, i, viewspec.ChartScatter, i)
@@ -564,7 +583,11 @@ func buildCandlestick(opt map[string]any, res viewspec.Resolved) {
 				data = append(data, nil)
 				continue
 			}
-			data = append(data, []any{open[i], close[i], low[i], high[i]})
+			var extra *viewspec.PointExtra
+			if i < len(res.Series[0].Extras) {
+				extra = &res.Series[0].Extras[i]
+			}
+			data = append(data, evidenceValue([]any{open[i], close[i], low[i], high[i]}, extra))
 		}
 	}
 	series := []any{map[string]any{
@@ -628,25 +651,28 @@ func candleY2(extras []viewspec.Series) (usesY2 bool, y2max float64) {
 
 // candleExtraData emits an extra series' data, coloring each bar datum by its rise hint (green
 // rising, red falling — the same colors as the candles) and leaving unknown datums to the series
-// color. Line series carry no hints and emit bare values.
+// color. Preserve the same record's evidence when adding the color.
 func candleExtraData(s viewspec.Series) []any {
-	vals := floatsToJSON(s.Values)
+	vals := seriesData(s)
 	if len(s.Rise) == 0 {
 		return vals
 	}
-	out := make([]any, len(vals))
 	for i, v := range vals {
 		if i >= len(s.Rise) || s.Rise[i] == 0 {
-			out[i] = v
 			continue
 		}
 		c := candleUp
 		if s.Rise[i] < 0 {
 			c = candleDown
 		}
-		out[i] = map[string]any{"value": v, "itemStyle": map[string]any{"color": c}}
+		item, ok := v.(map[string]any)
+		if !ok {
+			item = map[string]any{"value": v}
+		}
+		item["itemStyle"] = map[string]any{"color": c}
+		vals[i] = item
 	}
-	return out
+	return vals
 }
 
 // buildTimeline plots one dot per grid cell over a category x (time) and category y (lane) axis, the
@@ -660,7 +686,7 @@ func buildTimeline(opt map[string]any, res viewspec.Resolved) {
 	opt["xAxis"] = map[string]any{"type": "category", "data": grid.Cols}
 	opt["yAxis"] = map[string]any{"type": "category", "data": grid.Rows, "inverse": true}
 	lo, hi := gridValueRange(grid.Cells)
-	palette := gridColorPalette(res)
+	slots := timelineSlots(res)
 	var data []any
 	for _, c := range grid.Cells {
 		if c.Col >= len(grid.Cols) || c.Row >= len(grid.Rows) {
@@ -668,27 +694,24 @@ func buildTimeline(opt map[string]any, res viewspec.Resolved) {
 		}
 		r := 4.0
 		item := map[string]any{"value": []any{grid.Cols[c.Col], grid.Rows[c.Row]}}
+		addPointExtra(item, c.Extra)
 		if !math.IsNaN(c.Value) {
 			r = 3 + 7*(c.Value-lo)/(hi-lo)
 			item["value"] = []any{grid.Cols[c.Col], grid.Rows[c.Row], c.Value}
 		}
 		item["symbolSize"] = 2 * r
-		if color, ok := palette[c.Color]; ok {
-			// Per-point category color: the spec's explicit map or the shared palette in first-seen
-			// order, so buy/sell-style categories stay distinguishable without lane splitting.
-			style := map[string]any{"color": color}
-			if op := res.Spec.Encoding.Color.Opacity; op != nil {
-				style["opacity"] = *op
-			}
-			item["itemStyle"] = style
+		color, slot, opacity := timelineStyle(res, slots, c)
+		if slot >= 0 {
+			item["_trackPaletteSlot"] = slot
 		}
+		item["itemStyle"] = map[string]any{"color": color, "opacity": opacity}
 		data = append(data, item)
 	}
 	opt["series"] = []any{map[string]any{"type": "scatter", "data": data}}
 }
 
 // buildHeatmap fills the grid cells colored by value through a visualMap using the same light→dark
-// blue ramp as the SVG renderer. A cell without a value is simply absent (the background shows).
+// teal ramp as the SVG renderer. A cell without a value is simply absent (the background shows).
 func buildHeatmap(opt map[string]any, res viewspec.Resolved) {
 	grid := res.Grid
 	if grid == nil {
@@ -702,7 +725,7 @@ func buildHeatmap(opt map[string]any, res viewspec.Resolved) {
 		if c.Col >= len(grid.Cols) || c.Row >= len(grid.Rows) || math.IsNaN(c.Value) {
 			continue
 		}
-		data = append(data, []any{grid.Cols[c.Col], grid.Rows[c.Row], c.Value})
+		data = append(data, evidenceValue([]any{grid.Cols[c.Col], grid.Rows[c.Row], c.Value}, c.Extra))
 	}
 	opt["visualMap"] = valueVisualMap(res, 0, lo, hi)
 	opt["series"] = []any{map[string]any{
@@ -731,11 +754,7 @@ func valueVisualMap(res viewspec.Resolved, dimension int, lo, hi float64) map[st
 		vm["dimension"] = dimension
 	}
 	if res.DivergingColor() {
-		m := math.Max(math.Abs(lo), math.Abs(hi))
-		if m == 0 { // all-zero values: keep a non-degenerate domain
-			m = 1
-		}
-		vm["min"], vm["max"] = -m, m
+		vm["min"], vm["max"] = divergingRange(lo, hi)
 		vm["inRange"] = map[string]any{"color": []string{candleDown, divergeNeutral, candleUp}}
 	}
 	return vm
@@ -763,6 +782,7 @@ func buildTreemap(opt map[string]any, res viewspec.Resolved) {
 		}
 		lo, hi = math.Min(lo, n.Value), math.Max(hi, n.Value)
 		item := map[string]any{"name": n.Label, "value": []any{n.Size, n.Value}}
+		addPointExtra(item, n.Extra)
 		if n.Group == "" {
 			data = append(data, item)
 			continue
@@ -780,12 +800,12 @@ func buildTreemap(opt map[string]any, res viewspec.Resolved) {
 	if math.IsInf(lo, 1) { // no drawable node at all
 		lo, hi = 0, 1
 	}
-	if lo == hi {
+	if lo == hi && !res.DivergingColor() {
 		lo, hi = lo-1, hi+1
 	}
 	opt["visualMap"] = valueVisualMap(res, 1, lo, hi)
 	top := 10
-	if res.Spec.Title != "" {
+	if res.Spec.Title != "" && res.Spec.Figure == nil {
 		top = 44 // clear the title row, like the cartesian forms' grid top
 	}
 	series := map[string]any{
@@ -1003,34 +1023,7 @@ func applyOverlays(opt map[string]any, res viewspec.Resolved) {
 		}
 	}
 
-	// Callouts: a small dot on the point plus its text in a bordered bubble above — markPoint with a
-	// boxed label reads as a speech bubble without needing free-form drawing primitives.
-	if len(res.Callouts) > 0 && first != nil {
-		var points []any
-		for _, c := range res.Callouts {
-			points = append(points, map[string]any{
-				"coord": []any{c.X, c.Y},
-				"label": map[string]any{"formatter": c.Label},
-			})
-		}
-		first["markPoint"] = map[string]any{
-			"silent":     true,
-			"symbol":     "circle",
-			"symbolSize": 7,
-			"itemStyle":  map[string]any{"color": "rgba(220,53,69,0.9)"},
-			"data":       points,
-			"label": map[string]any{
-				"position":        "top",
-				"distance":        10,
-				"color":           "#333333",
-				"backgroundColor": "#ffffff",
-				"borderColor":     "rgba(220,53,69,0.9)",
-				"borderWidth":     1,
-				"borderRadius":    3,
-				"padding":         []int{4, 6},
-			},
-		}
-	}
+	applyCallouts(series, res)
 }
 
 // seriesOnAxis finds a series bound to the given axis (0 = y, 1 = y2, 2 = y3) to carry that axis'
@@ -1125,7 +1118,8 @@ func floatsToJSON(vs []float64) []any {
 // echartsPage wraps a marshaled ECharts option in a minimal, self-contained HTML document.
 // escapedTitle must already be HTML-escaped; optionJSON must be valid JSON safe to inline in a
 // <script>. The chart fills the viewport and follows window resizes.
-func echartsPage(escapedTitle, optionJSON string) string {
+func echartsPage(escapedTitle, optionJSON string, res viewspec.Resolved) string {
+	spec := res.Spec
 	var b strings.Builder
 	b.WriteString("<!DOCTYPE html>\n")
 	b.WriteString(`<html lang="en">` + "\n")
@@ -1133,17 +1127,28 @@ func echartsPage(escapedTitle, optionJSON string) string {
 	b.WriteString(`<meta charset="utf-8">` + "\n")
 	b.WriteString(`<meta name="viewport" content="width=device-width, initial-scale=1">` + "\n")
 	b.WriteString("<title>" + escapedTitle + "</title>\n")
+	if spec.Figure != nil {
+		b.WriteString(figureCSS)
+	}
 	b.WriteString(`<script src="` + echartsCDN + `"></script>` + "\n")
 	// The chart fills the page; the padding lives on body so convertToPixel coordinates (relative
 	// to the chart element) match the absolutely positioned annotation cards below.
 	b.WriteString("<style>html,body{margin:0;height:100%}body{box-sizing:border-box;padding:16px}#chart{width:100%;height:100%}</style>\n")
 	b.WriteString("</head>\n")
 	b.WriteString("<body>\n")
-	b.WriteString(`<div id="chart"></div>` + "\n")
+	if spec.Figure == nil {
+		b.WriteString(`<div id="chart"></div>` + "\n")
+		writeCalloutIndex(&b, res.Callouts)
+	} else {
+		writeFigure(&b, "chart", res)
+	}
 	b.WriteString("<script>\n")
 	b.WriteString("const option = " + optionJSON + ";\n")
 	b.WriteString(`const chart = echarts.init(document.getElementById("chart"));` + "\n")
 	b.WriteString("chart.setOption(option);\n")
+	if len(res.Callouts) > 0 {
+		b.WriteString(pointCalloutScript + "trackPointAnnotations(chart, option);\n")
+	}
 	b.WriteString("</script>\n")
 	b.WriteString(`<script>
 // Box-mode markers (markLine items carrying a "box" payload, ADR 0028) draw as always-visible
@@ -1236,34 +1241,6 @@ addEventListener("resize", () => { chart.resize(); boxedAnnotations(chart, optio
 	return b.String()
 }
 
-// gridColorPalette maps a grid's color categories to colors: explicit encoding.color.colors entries
-// win, everything else takes the shared palette in first-seen cell order (an explicit entry never
-// shifts the other categories' palette slots, matching the series split). It returns nil when the
-// spec carries no color channel.
-func gridColorPalette(res viewspec.Resolved) map[string]string {
-	c := res.Spec.Encoding.Color
-	if c == nil || res.Grid == nil {
-		return nil
-	}
-	out := map[string]string{}
-	slot := 0
-	for _, cell := range res.Grid.Cells {
-		if cell.Color == "" {
-			continue
-		}
-		if _, ok := out[cell.Color]; ok {
-			continue
-		}
-		if v, ok := c.Colors[cell.Color]; ok {
-			out[cell.Color] = v
-			continue
-		}
-		out[cell.Color] = seriesColor(slot)
-		slot++
-	}
-	return out
-}
-
 // gaugeZoneColors paint a gauge's dial zones bottom-up (green → yellow → orange → red, the market
 // convention for "comfortable → pressured"). They cycle when a spec declares more than four zones;
 // the spans between declared zones stay neutral.
@@ -1321,6 +1298,16 @@ func buildGauge(opt map[string]any, res viewspec.Resolved) {
 	if len(segments) == 0 {
 		segments = append(segments, []any{1, "#e0e0e0"})
 	}
+	reading := map[string]any{"value": value}
+	if value != nil && g.Extra != nil {
+		addPointExtra(reading, g.Extra)
+		// ECharts reserves gauge item.detail for the dial's numeric label.
+		if rows, ok := reading["detail"]; ok {
+			reading["_trackDetail"] = rows
+			delete(reading, "detail")
+		}
+		opt["tooltip"] = map[string]any{"trigger": "item"}
+	}
 	series := map[string]any{
 		"type": "gauge",
 		"min":  g.Min,
@@ -1342,7 +1329,7 @@ func buildGauge(opt map[string]any, res viewspec.Resolved) {
 			"offsetCenter": []any{0, "38%"},
 		},
 		"title": map[string]any{"show": false},
-		"data":  []any{map[string]any{"value": value}},
+		"data":  []any{reading},
 	}
 	opt["series"] = []any{series}
 }

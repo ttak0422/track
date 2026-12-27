@@ -2,6 +2,30 @@
   "_comment": "Shared fixture: the engine's body scan (internal/track/search: bodyMatchesAnyGroup + bodyLineMatchGroups) and its browser port (web/src/staticSearch.ts: matchesAnyGroup + lineMatch) must answer every case identically. Read by web/src/staticSearch.test.ts and internal/track/search/search_test.go. line/snippet are what the line lookup returns for the query, whether or not the body matched.",
   "cases": [
     {
+      "name": "first literal character hit keeps the original line and spelling",
+      "query": "京",
+      "body": "first\n\n  東京 Station  \r\n京都\n",
+      "match": true,
+      "line": 3,
+      "snippet": "東京 Station"
+    },
+    {
+      "name": "uncased supplementary character on the last unterminated line",
+      "query": "😺",
+      "body": "前文\n😺",
+      "match": true,
+      "line": 2,
+      "snippet": "😺"
+    },
+    {
+      "name": "an underscore is a literal and cannot match any other character",
+      "query": "_",
+      "body": "abc\n",
+      "match": false,
+      "line": 0,
+      "snippet": ""
+    },
+    {
       "name": "implicit AND needs every term",
       "query": "quick fox",
       "body": "the quick brown fox\n",

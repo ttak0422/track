@@ -3,7 +3,8 @@
 vim.opt.rtp:prepend(vim.fn.getcwd())
 vim.o.hidden = true
 local uv = vim.uv or vim.loop
-local root = vim.fn.tempname()
+-- The CLI stub must return physical paths, just like the real manifest service.
+local root = vim.fn.resolve(vim.fn.tempname())
 local vault = root .. "/vault"
 local view = root .. "/view"
 vim.fn.mkdir(vault .. "/.track", "p")

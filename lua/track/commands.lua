@@ -16,6 +16,16 @@ local function command_names()
    return names
 end
 
+local function help_topics(lead)
+   local topics = vim.tbl_keys(subcommands)
+   vim.list_extend(topics, { "commands", "options", "setup", "on_attach" })
+   vim.list_extend(topics, vim.tbl_keys(require("track.config").defaults))
+   table.sort(topics)
+   return vim.tbl_filter(function(topic)
+      return vim.startswith(topic, lead)
+   end, topics)
+end
+
 local function register(name, fn, opts)
    opts = opts or {}
    subcommands[name] = {
@@ -97,6 +107,19 @@ local function complete_track(arg_lead, cmdline, cursor_pos)
 end
 
 function M.setup()
+   register("help", function(opts)
+      local topic = opts.fargs[1]
+      if topic and not vim.tbl_contains(help_topics(topic), topic) then
+         vim.notify("track: unknown help topic " .. topic .. ". Use :Track help <Tab> to list topics.", vim.log.levels.WARN)
+         return
+      end
+      local tag = topic and ("track-" .. topic) or "track.nvim"
+      local ok, err = pcall(vim.cmd.help, tag)
+      if not ok then
+         vim.notify("track: " .. tostring(err) .. "\nFor a manual install, run :helptags on Track's doc directory.", vim.log.levels.ERROR)
+      end
+   end, { nargs = "?", complete = help_topics, desc = "Read the local Track manual or jump to a command or setup option" })
+
    register("backup", function(opts)
       require("track.backup").run(opts.fargs)
    end, { nargs = "*", complete = function(lead, line, cursor)
@@ -115,9 +138,14 @@ function M.setup()
       require("track.web").stop()
    end, { desc = "Stop the Web reader started by this editor" })
 
-   register("dump", function()
-      util.open_scratch("track://dump", "json", client.run({ "dump" }))
-   end, { desc = "Open a diagnostic dump of track state" })
+   register("dump", function(opts)
+      util.open_scratch("track://dump", "json", require("track").dump(unpack(opts.fargs)))
+   end, { nargs = "*", complete = function(lead, line, cursor)
+      local used = vim.split(line:sub(1, cursor), "%s+", { trimempty = true })
+      return vim.tbl_filter(function(name)
+         return vim.startswith(name, lead) and not vim.tbl_contains(used, name)
+      end, { "runtime", "vault", "cache" })
+   end, desc = "Show selected runtime, vault or cache diagnostics without note data" })
 
    register("open", function(opts)
       local create = require("track.create")
@@ -174,13 +202,17 @@ function M.setup()
       require("track.telescope").search_templates()
    end, { desc = "Search templates with Telescope and open one for editing" })
 
-   register("search_title", function(opts)
-      require("track.telescope").search_title({ query = opts.args })
-   end, { nargs = "*", desc = "Search note titles with Telescope" })
-
-   register("search_body", function(opts)
-      require("track.telescope").search_body({ query = opts.args })
-   end, { nargs = "*", desc = "Search note bodies with Telescope" })
+   for _, scope in ipairs({ "title", "body" }) do
+      local name = "search_" .. scope
+      register(name, function(opts)
+         local query, kind = opts.args, nil
+         if opts.fargs[1] == "--kind" then
+            kind = opts.fargs[2] or ""
+            query = table.concat(opts.fargs, " ", 3)
+         end
+         require("track.telescope")[name]({ query = query, kind = kind })
+      end, { nargs = "*", desc = "Search pages by " .. scope .. " with Telescope (--kind record or journal)" })
+   end
 
    register("files", function()
       require("track.telescope").files()

@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ttak0422/track/internal/track/config"
@@ -48,11 +50,22 @@ type vaultKey struct {
 	id    int64
 }
 
+// Keep the path on the same snapshot as the match. Looking for a record
+// on disk here could turn a cached page hit into a newly moved record.
+func resultPath(cfg *config.Config, hit store.SearchResult) string {
+	switch hit.BodyDir {
+	case config.KindNote, config.PageDirName, config.RecordDirName:
+		return filepath.Join(cfg.VaultDir, hit.BodyDir, strconv.FormatInt(hit.NoteID, 10)+cfg.PrimaryExt())
+	default:
+		return cfg.PathForKind(hit.FileKind, hit.NoteID)
+	}
+}
+
 // AddPaths fills each result's file path, which the store leaves empty (a path is a serving-layer
 // concern, derived from the vault config).
 func AddPaths(cfg *config.Config, results []store.SearchResult) {
 	for i := range results {
-		results[i].Path = cfg.PathForKind(results[i].FileKind, results[i].NoteID)
+		results[i].Path = resultPath(cfg, results[i])
 	}
 }
 
@@ -85,14 +98,14 @@ func page(results []store.SearchResult, limit int) Page {
 }
 
 // Scoped counts one extra match after deduplicating across scopes.
-func Scoped(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) (Page, error) {
+func Scoped(cfg *config.Config, s *store.Store, query store.SearchQuery, limit int, scope store.SearchScope) (Page, error) {
 	visible, fetch := pageLimits(limit)
 	rows, err := scopedCandidates(cfg, s, query, fetch, scope)
 	return page(rows, visible), err
 }
 
 // Candidate limits include one extra slot to detect truncation.
-func scopedCandidates(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) ([]store.SearchResult, error) {
+func scopedCandidates(cfg *config.Config, s *store.Store, query store.SearchQuery, limit int, scope store.SearchScope) ([]store.SearchResult, error) {
 	switch scope {
 	case store.SearchTitle:
 		results, err := s.SearchScoped(query, limit, scope)
@@ -176,15 +189,15 @@ func NoteIDFromFileName(query string) (int64, bool) {
 
 // pathSearchResults returns the note whose file the query names, or nothing. skip drops a note the
 // title or body groups already listed, so one note never appears twice in a composed list.
-func pathSearchResults(cfg *config.Config, s *store.Store, query string, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
+func pathSearchResults(cfg *config.Config, s *store.Store, query store.SearchQuery, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	id, ok := NoteIDFromFileName(query)
+	id, ok := NoteIDFromFileName(query.Text)
 	if !ok || skip[id] {
 		return nil, nil
 	}
-	results, err := s.SearchByID(id)
+	results, err := s.SearchByID(id, query)
 	if err != nil {
 		return nil, err
 	}
@@ -199,11 +212,26 @@ func mark(results []store.SearchResult, match string) {
 	}
 }
 
-func bodySearchResults(cfg *config.Config, s *store.Store, query string, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
+// An uncased character can be matched literally in SQLite without copying
+// every body into Go. Keep the existing lowercase semantics for letters with
+// case variants, including U+0130, and for malformed UTF-8 and compound queries.
+func literalBodyRune(groups [][]string) string {
+	if len(groups) != 1 || len(groups[0]) != 1 {
+		return ""
+	}
+	term := groups[0][0]
+	r, width := utf8.DecodeRuneInString(term)
+	if width != len(term) || r == utf8.RuneError || unicode.ToLower(r) != r || unicode.SimpleFold(r) != r {
+		return ""
+	}
+	return term
+}
+
+func bodySearchResults(cfg *config.Config, s *store.Store, query store.SearchQuery, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
 	if limit <= 0 {
 		return []store.SearchResult{}, nil
 	}
-	groups := store.BodyGroups(query)
+	groups := store.BodyGroups(query.Text)
 	if len(groups) == 0 {
 		return []store.SearchResult{}, nil
 	}
@@ -211,11 +239,13 @@ func bodySearchResults(cfg *config.Config, s *store.Store, query string, limit i
 	fetch := limit + len(skip)
 	var hits []store.SearchResult
 	var err error
-	indexed := store.BodyQueryUsesFTS(query)
+	indexed := store.BodyQueryUsesFTS(query.Text)
 	if indexed {
 		hits, err = s.SearchBodyFTS(query, fetch)
+	} else if literal := literalBodyRune(groups); literal != "" {
+		hits, err = s.ScanCachedLiteral(store.SearchQuery{Text: literal, Kind: query.Kind}, fetch)
 	} else {
-		hits, err = s.ScanCachedBodies(fetch, func(body string) bool { return bodyMatchesAnyGroup(body, groups) })
+		hits, err = s.ScanCachedBodies(query, fetch, func(body string) bool { return bodyMatchesAnyGroup(body, groups) })
 	}
 	if err != nil {
 		return nil, err
@@ -231,7 +261,7 @@ func bodySearchResults(cfg *config.Config, s *store.Store, query string, limit i
 			out = append(out, hit)
 			break
 		}
-		hit.Path = cfg.PathForKind(hit.FileKind, hit.NoteID)
+		hit.Path = resultPath(cfg, hit)
 		if s.IsSearchSnapshot() || !indexed {
 			body, err := s.CachedBody(hit.NoteID)
 			if err != nil {
@@ -277,36 +307,37 @@ func cmpDesc[T ~int64](a, b T) int {
 	}
 }
 
-// bodyContainsAll reports whether body contains every term as a case-insensitive substring (implicit
-// AND), matching the substring semantics of the indexed path.
-func bodyContainsAll(body string, terms []string) bool {
-	lowerBody := strings.ToLower(body)
-	for _, term := range terms {
-		if !strings.Contains(lowerBody, strings.ToLower(term)) {
-			return false
-		}
-	}
-	return true
-}
-
 // bodyMatchesAnyGroup reports whether body satisfies any one OR group (all of that group's terms
 // present), mirroring the FTS "(a AND b) OR (c)" semantics for the scan fallback.
 func bodyMatchesAnyGroup(body string, groups [][]string) bool {
+	lowerBody := strings.ToLower(body)
+nextGroup:
 	for _, terms := range groups {
-		if bodyContainsAll(body, terms) {
-			return true
+		for _, term := range terms {
+			if !strings.Contains(lowerBody, strings.ToLower(term)) {
+				continue nextGroup
+			}
 		}
+		return true
 	}
 	return false
 }
 
 // bodyLineMatchGroups returns the 1-based line and snippet best representing the match: the first line
 // that contains every term of some satisfied OR group (the tightest match), else the first line
-// containing any query term. It returns (0, "") when no line holds a term — the title-only sentinel,
-// reached only when a group's terms straddle line breaks.
+// containing any query term. It returns (0, "") when no line holds a term.
 func bodyLineMatchGroups(body string, groups [][]string) (int, string) {
-	anyLine, anyText := 0, ""
-	for i, line := range strings.Split(body, "\n") {
+	if term := literalBodyRune(groups); term != "" {
+		before, _, found := strings.Cut(body, term)
+		if !found {
+			return 0, ""
+		}
+		line, _, _ := strings.Cut(body[strings.LastIndexByte(before, '\n')+1:], "\n")
+		return strings.Count(before, "\n") + 1, truncateSearchSnippet(strings.TrimSpace(line), 120)
+	}
+	lineNo, anyLine, anyText := 0, 0, ""
+	for line := range strings.SplitSeq(body, "\n") {
+		lineNo++
 		lowerLine := strings.ToLower(line)
 		for _, terms := range groups {
 			all, any := len(terms) > 0, false
@@ -318,10 +349,10 @@ func bodyLineMatchGroups(body string, groups [][]string) (int, string) {
 				}
 			}
 			if all {
-				return i + 1, truncateSearchSnippet(strings.TrimSpace(line), 120)
+				return lineNo, truncateSearchSnippet(strings.TrimSpace(line), 120)
 			}
 			if any && anyLine == 0 {
-				anyLine, anyText = i+1, truncateSearchSnippet(strings.TrimSpace(line), 120)
+				anyLine, anyText = lineNo, truncateSearchSnippet(strings.TrimSpace(line), 120)
 			}
 		}
 	}
@@ -358,13 +389,13 @@ func truncateSearchSnippet(s string, max int) string {
 //
 // A vault whose own query fails comes back in the second value rather than sinking the search; the
 // error return is reserved for a caller mistake — an unknown scope — that no vault can degrade.
-func Federated(vaults []Vault, query string, limit int, scope store.SearchScope) (Page, []Failed, error) {
+func Federated(vaults []Vault, query store.SearchQuery, limit int, scope store.SearchScope) (Page, []Failed, error) {
 	visible, fetch := pageLimits(limit)
 	rows, failed, err := federatedCandidates(vaults, query, fetch, scope)
 	return page(rows, visible), failed, err
 }
 
-func federatedCandidates(vaults []Vault, query string, limit int, scope store.SearchScope) ([]store.SearchResult, []Failed, error) {
+func federatedCandidates(vaults []Vault, query store.SearchQuery, limit int, scope store.SearchScope) ([]store.SearchResult, []Failed, error) {
 	switch scope {
 	case store.SearchTitle:
 		results, failed := federatedTitle(vaults, query, limit)
@@ -412,7 +443,7 @@ func without(vaults []Vault, failed []Failed) []Vault {
 
 // federatedTitleResults runs the single-vault title query in every vault, labels and resolves each
 // hit against the vault it came from, and merges the pages into the global top-k.
-func federatedTitle(vaults []Vault, query string, limit int) ([]store.SearchResult, []Failed) {
+func federatedTitle(vaults []Vault, query store.SearchQuery, limit int) ([]store.SearchResult, []Failed) {
 	pages := make([][]store.SearchResult, 0, len(vaults))
 	var failed []Failed
 	for _, v := range vaults {
@@ -423,7 +454,7 @@ func federatedTitle(vaults []Vault, query string, limit int) ([]store.SearchResu
 		}
 		for i := range page {
 			page[i].Vault = v.Name
-			page[i].Path = v.Cfg.PathForKind(page[i].FileKind, page[i].NoteID)
+			page[i].Path = resultPath(v.Cfg, page[i])
 		}
 		mark(page, MatchTitle)
 		pages = append(pages, page)
@@ -434,11 +465,11 @@ func federatedTitle(vaults []Vault, query string, limit int) ([]store.SearchResu
 // federatedBodyResults is the cross-vault counterpart of bodySearchResults, and runs exactly that per
 // vault — so the FTS path, the short-term scan fallback, and the line/snippet lookup all stay in one
 // place. Already-returned title hits are skipped per vault, since ids only mean anything inside one.
-func federatedPath(vaults []Vault, query string, limit int, seen map[vaultKey]bool) ([]store.SearchResult, []Failed) {
+func federatedPath(vaults []Vault, query store.SearchQuery, limit int, seen map[vaultKey]bool) ([]store.SearchResult, []Failed) {
 	if limit <= 0 {
 		return []store.SearchResult{}, nil
 	}
-	if _, ok := NoteIDFromFileName(query); !ok {
+	if _, ok := NoteIDFromFileName(query.Text); !ok {
 		return []store.SearchResult{}, nil
 	}
 	pages := make([][]store.SearchResult, 0, len(vaults))
@@ -463,11 +494,11 @@ func federatedPath(vaults []Vault, query string, limit int, seen map[vaultKey]bo
 	return store.MergeSearchResults(pages, limit), failed
 }
 
-func federatedBody(vaults []Vault, query string, limit int, seen map[vaultKey]bool) ([]store.SearchResult, []Failed) {
+func federatedBody(vaults []Vault, query store.SearchQuery, limit int, seen map[vaultKey]bool) ([]store.SearchResult, []Failed) {
 	if limit <= 0 {
 		return []store.SearchResult{}, nil
 	}
-	if len(store.BodyGroups(query)) == 0 {
+	if len(store.BodyGroups(query.Text)) == 0 {
 		return []store.SearchResult{}, nil
 	}
 	pages := make([][]store.SearchResult, 0, len(vaults))

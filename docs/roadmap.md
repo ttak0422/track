@@ -23,8 +23,10 @@ local title aliases and keep the same ID across title changes. See
 [LSP navigation](spec/lsp-navigation.md). Use `track migrate-links` to preview
 a conversion to stable IDs. Old titles have no permanent redirect.
 
-The Web reader opens matching passages from search results. Further range
-comment work, search engine experiments, and chart extensions are deferred.
+The Web reader opens matching passages from search results. Track keeps
+indexed body search and a cached scan for short terms after the
+[search comparison](adr/0089-search-comparison.md). Further range comment
+work and chart extensions are deferred.
 
 ## Rejected Scope (Decided)
 
@@ -62,7 +64,7 @@ marked `Done` with any remaining follow-up called out.
 - Scoped search picker with preview (Telescope): `search_title` and `search_body`
   extensions backed by `track search --scope title|body`. Title search lists just the
   title; body search lists the matched line and positions the previewer and cursor on
-  it. Remaining: create-on-empty, optional ripgrep-backed body search.
+  it. A complete empty page search can create a page with Enter.
 - Markdown export: `track export` renders a single note to Markdown — flattening wiki
   links to plain text, removing template action links and optionally adding metadata
   as frontmatter. Code fences retain their source. See [export](spec/export.md).
@@ -88,7 +90,7 @@ For each item, answer:
 | Workspace | Dynamic workspace for markdown outside a vault | Reject | Decided out of scope. No workspace concept beyond configured vaults. |
 | Picker UX | Quick switch note picker | TBD | Engine already has notes/search primitives. Neovim can use quickfix first, picker adapters later. |
 | Picker UX | Dailies picker | Done | `:Track journals` lists existing journals over an optional inclusive date range. |
-| Picker UX | Search picker with preview and create-on-empty | Done | Shipped: Telescope `search_title`/`search_body` pickers with file preview; body search jumps to the matched line via `search --scope`. Remaining: create-on-empty, optional ripgrep-backed body search. |
+| Picker UX | Search picker with preview and create-on-empty | Done | Telescope title and body pickers preview the file. Body search jumps to the matching line. Enter creates a page after a complete empty page search. See [ADR 0089](adr/0089-search-comparison.md) for the backend decision. |
 | Obsidian app | Open note in Obsidian app / advanced URI | Reject | Decided out of scope. track does not target Obsidian compatibility, so no app integration. |
 | Sync | Obsidian Sync / obsidian-headless integration | Reject | Decided out of scope. No app sync/integration. |
 | Bookmarks | Read `.obsidian/bookmarks.json` | Reject | Decided out of scope. No bookmarks feature. |

@@ -47,15 +47,18 @@ func TestSearchSnapshotPinsBodiesRanksAndReadState(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{"検索", "検索ノート"} {
-		hits, err := old.SearchBodyFTS(q, 5)
+		hits, err := old.SearchBodyFTS(SearchQuery{Text: q}, 5)
 		if err != nil || len(hits) != 1 || hits[0].Title != "検索ノート" {
 			t.Fatalf("mixed FTS generations: %+v %v", hits, err)
 		}
 	}
-	if hits, err := old.SearchScoped("検索", 1, SearchTitle); err != nil || len(hits) != 1 {
+	if hits, err := old.ScanCachedLiteral(SearchQuery{Text: "検"}, 1); err != nil || len(hits) != 1 || hits[0].Title != "検索ノート" {
+		t.Fatalf("mixed literal search generations: %+v %v", hits, err)
+	}
+	if hits, err := old.SearchScoped(SearchQuery{Text: "検索"}, 1, SearchTitle); err != nil || len(hits) != 1 {
 		t.Fatalf("mixed titles: %+v %v", hits, err)
 	}
-	if results, err := old.SearchByID(123); err != nil || len(results) != 1 || results[0].Title != "検索ノート" {
+	if results, err := old.SearchByID(123, SearchQuery{}); err != nil || len(results) != 1 || results[0].Title != "検索ノート" {
 		t.Fatalf("mixed paths: %+v %v", results, err)
 	}
 	if body, err := old.CachedBody(123); err != nil || body != "検索ノート" {
@@ -70,6 +73,9 @@ func TestSearchSnapshotPinsBodiesRanksAndReadState(t *testing.T) {
 	}
 	if body, err := next.CachedBody(123); err != nil || body != "設定ガイド" {
 		t.Fatalf("old snippet: %q %v", body, err)
+	}
+	if hits, err := next.ScanCachedLiteral(SearchQuery{Text: "検"}, 1); err != nil || len(hits) != 0 {
+		t.Fatalf("old literal search results: %+v %v", hits, err)
 	}
 	if state, err := next.ReadState(); err != nil || !state.Partial {
 		t.Fatalf("old verification state: %+v %v", state, err)
@@ -89,7 +95,7 @@ func TestCachedBodyScanOrderAndLimit(t *testing.T) {
 		}
 	}
 	seen := 0
-	hits, err := s.ScanCachedBodies(2, func(body string) bool { seen++; return body == "x" })
+	hits, err := s.ScanCachedBodies(SearchQuery{}, 2, func(body string) bool { seen++; return body == "x" })
 	if err != nil || seen != 2 || len(hits) != 2 || hits[0].NoteID != 4 || hits[1].NoteID != 1 || len(hits[0].Tags) != 1 {
 		t.Fatalf("scan results %+v seen=%v err=%v", hits, seen, err)
 	}

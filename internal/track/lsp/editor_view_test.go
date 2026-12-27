@@ -276,6 +276,24 @@ func TestEditorViewPreservesRawClientURIEscapes(t *testing.T) {
 	}
 }
 
+func TestDocumentLinksUseCurrentOwnerForEveryOccurrence(t *testing.T) {
+	s, canonical, _, alias, source := aliasFixture(t)
+	s.docs[source] = "[[Go]]\n[[Go##Part|alias]]\n[reference](100.md#Part)"
+	for _, owner := range []string{alias, canonical} {
+		s.docs[owner] = "## Part"
+		links, err := s.documentLinks(source)
+		if err != nil || len(links) != 3 {
+			t.Fatalf("links %+v, err %v", links, err)
+		}
+		for i, link := range links {
+			if targetString(link) != owner || link.Range.Start.Line != uint32(i) {
+				t.Fatalf("link %d = %+v, want owner %s on line %d", i, link, owner, i)
+			}
+		}
+		delete(s.docs, owner)
+	}
+}
+
 func TestMarkdownLinksFromOpenAlias(t *testing.T) {
 	s, _, _, a, b := aliasFixture(t)
 	s.docs[a] = "text\n## Part"

@@ -201,7 +201,7 @@ local function detach(buf)
    release(buf, note)
 end
 
-function M.attach(buf, saved)
+local function load(buf, saved, background)
    if not api.nvim_buf_is_loaded(buf) then return end
    local path = api.nvim_buf_get_name(buf)
    if path == "" then return end
@@ -224,18 +224,32 @@ function M.attach(buf, saved)
       backlinks(buf)
    end
    local args = { "meta", "--path", path }
-   if saved or not config.nagi() then
+   if saved or not background then
       note.queued = false
       apply(saved or client.run_json(args))
    elseif not note.queued then
-      -- Initial FileType and setup can both attach the same buffer in one turn.
       note.queued = true
       vim.schedule(function()
-         if not note.queued or not current(buf, note) then return end
+         if not note.queued then return end
          note.queued = false
+         if not current(buf, note) then return end
          note.cancel = client.run_json_async(args, apply)
       end)
    end
+end
+
+-- FileType and the initial buffer scan can attach the same note while the
+-- CLI is initializing a cold index. Share the read and let editing start.
+function M.prefetch(buf)
+   local note = notes[buf]
+   if note and current(buf, note) and (note.queued or note.cancel) then return end
+   load(buf, nil, true)
+end
+
+-- Explicit changes supersede any queued read. A metadata save already has
+-- the current result, and terminal writes and renames refresh immediately.
+function M.attach(buf, saved)
+   load(buf, saved, config.nagi())
 end
 
 -- Return values only. Statusline consumers cannot mutate the header cache.

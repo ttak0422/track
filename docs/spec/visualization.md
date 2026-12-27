@@ -23,6 +23,44 @@ live anywhere a spec can reach.
 Blank lines are skipped. A malformed line fails the whole read with its line number; data is never
 silently dropped.
 
+### Preparing observations
+
+Use [Track Lab's converters](https://github.com/ttak0422/track-lab/blob/main/docs/spec/fetch.md)
+to turn external sources into records. Use a producer script or a Lab workflow to
+prepare the series that Track will draw. Each converter writes a snapshot of its
+input. The producer owns history and any reconciliation between snapshots.
+[ADR 0091](../adr/0091-prepare-chart-data-before-rendering.md) defines this boundary.
+
+| Operation | Prepare and save in the producer | Choose in the View Spec |
+| --- | --- | --- |
+| Aggregation | Count distinct items, total by group, choose a denominator and calculate a rate. | Filter rows, order or limit categories, split series and stack bars. |
+| Joins | Match observations and reference data by stable keys. Save the resulting fields or series. | Plot fields side by side or mark events with an overlay. An overlay adds markers without joining rows. |
+| Time periods | Choose period boundaries, convert hourly readings to daily totals or select a closing observation. | Label the supplied dates or show a trailing mean over ordered records. |
+| Units | Convert units, calculate percentages and store reusable derived columns with their definitions. | Set `axisName`, series titles, axis ranges and assignments such as `y2`. Labels leave values unchanged. |
+
+Before writing JSONL, define the following rules for the source.
+
+1. **Identity and revisions.** Choose keys for an observation and its series.
+   Collapse exact duplicates only when the source defines them as the same item.
+   Reject conflicting versions or choose a revision explicitly. Check join
+   cardinality so repeated lookup keys cannot silently multiply totals. For a
+   historical report, use only information available at its cutoff.
+2. **Time and order.** Normalize instants to the reporting zone before grouping.
+   State the week start and interval bounds, for example `[start, end)`. Keep
+   date-only observations on their reporting date. Emit rows in chronological
+   order with a deterministic rule for ties.
+3. **Coverage.** Start from the expected periods. Decide what incomplete data,
+   unmatched rows and zero denominators mean. For an unavailable metric use
+   `value: null` and a nonblank `missing_reason`. A zero count requires evidence
+   that the source was complete. Track does not insert absent periods.
+
+On supported quantitative y channels, `window: N` averages the last N **rows**
+after filtering and before category sorting. It needs N consecutive numeric
+values and cannot be combined with a color split. Two rows may be weeks apart.
+Compute a calendar-based average or a series shared with a table or alert in the
+producer. The [daily bulletin example](../../examples/prepare-chart-data/README.md)
+shows both the saved counts and a display-only rolling mean.
+
 ### Kinds
 
 | Kind         | Required fields            | Optional fields                  | Meaning                                   |
@@ -116,9 +154,9 @@ fields onto *visual channels* (x, y series, color, size), orthogonally. Unknown 
 | `encoding.y`     | yes*     | One or more y series; each `{ field, type?, title?, axis?, domain? }`. (*optional on `candlestick` — its OHLC fields are implied, and explicit y channels are extra series over the candles; at most one nominal group channel on `treemap`.) |
 | `encoding.color` | rect, treemap | On `rect`/`treemap`: the (quantitative) cell value, with an optional `scale: "diverging"` (see below). On every other mark: a **nominal** category that splits records into one colored series per value (see below). |
 | `encoding.size`  | no*      | Radius channel for a `point` (bubble radius / timeline dot); the rectangle area for a `treemap` (*required there). |
-| `encoding.detail`| no       | Provenance channel: `[{ field, title? }]` — extra fields carried per datum; the web reader lists them in the tooltip. Series forms only (line/area/bar/scatter/hbar). |
-| `encoding.href`  | no       | Provenance channel: `{ field }` — the field holding a datum's source URL; the web reader opens it on click (`http(s)` only) and shows a pointer cursor. Series forms only. |
-| `encoding.note`  | no       | Provenance channel: `{ field }` — the field holding a vault note id the datum references; the web reader navigates to it on click (`href` wins when both are set). Series forms only. |
+| `encoding.detail`| no       | `[{ field, title? }]` supplies extra text rows for the web reader's tooltip on any mark. |
+| `encoding.href`  | no       | `{ field }` supplies the record's HTTP or HTTPS source URL to open on click. |
+| `encoding.note`  | no       | `{ field }` supplies a vault note ID to preview on hover and open on click when there is no usable `href`. |
 | `filter`         | no       | Keep matching records. Shorthand `{field, equals}` or `{all: [{field, op, value}]}` (AND). |
 | `overlays`       | no       | Reference geometry drawn over the chart: markers, lines, bands (see below). |
 
@@ -197,6 +235,27 @@ The SVG renderer accepts the same schema but keeps all value series on one share
 draw separate right-hand axes for `y2`/`y3`. Its candlestick renderer skips `y2`/`y3` extras because
 mixing their magnitude into the price scale would flatten the candles.
 
+### Figure metadata
+
+An optional `figure` object uses the nonblank top-level `title` as its one
+heading. All fields in the object are optional. `subtitle` and `guide` are
+plain text above the plot. `caption`, `author`, an ordered list of `sources`
+and a text `hint` follow it. Each source has a nonblank `label` and an
+optional absolute HTTP(S) `href` with a host and no credentials.
+
+`width` (320–2400 px) caps the HTML figure and sets the SVG canvas width.
+`height` (300–1600 px) sets the plot height. Zero or omission uses the
+renderer default. Explanatory text and the Web reader's extra annotation
+rail take additional space. The option carries the metadata as
+`_trackFigure` for the reader. The ECharts canvas title is then omitted.
+
+`interaction` defaults to `explore`. `inspect` retains tooltips and data
+links but freezes the visible range and series selection. `static` also
+disables plot events and animation and rejects nonempty `hint`. Source
+links outside the plot are independent of this setting. SVG omits `hint`
+and uses a larger viewBox to accommodate wrapped text. Existing specs
+without `figure` keep the renderer's own title and layout.
+
 ### Color (series split by category)
 
 On every mark except `rect`, `encoding.color` names a **nominal** field whose values split the records
@@ -221,10 +280,12 @@ group:
   slot (an override never shifts the other series' colors).
 - `color.opacity` (0..1) fades every split series — the "show the data, de-emphasize it" knob for
   charts whose emphasis rides on an overlay line.
-- Categories and x labels accumulate in **first-seen order**, so the same input always produces the
-  same series order — and therefore the same colors. Both renderers assign colors from the same
-  fixed palette by series index, so a spec is colored identically in HTML and SVG output. The
-  heatmap's light→dark value ramp is a separate scale and is unaffected.
+- Categories and x labels accumulate in **first-seen order**. Each series
+  reserves a palette position even if it has an explicit color. The six
+  positions repeat. SVG and standalone HTML use the reader's light colors.
+  The dark reader takes the corresponding dark-theme token. Specify
+  `color.colors` for a category whose position can change across inputs.
+  The reader preserves explicit colors in both themes.
 - A category with no record at some x label contributes `NaN` there (a gap, not a zero). A repeated
   `(x, category)` pair keeps the later record's value (and the overlay series' value at that label
   likewise keeps the later record's).
@@ -258,6 +319,25 @@ renderers apply the same values, so a styled spec reads alike in HTML and SVG:
 `y[].axisName` titles a quantitative value axis independently of its series (a chart with three
 series on one axis can name that axis `"score"` while the legend keeps the series names); two
 channels naming the same axis differently are a validation error.
+
+### Emphasis
+
+The optional top-level `emphasis` list accepts `{"series":"Actual"}` for
+a whole series or `{"series":"Actual","x":"W2"}` for one point. Both may
+occur in the same chart or on the same series. Both names match the final
+display labels exactly, including case. `x` denotes the category even for
+horizontal bars. Selections are evaluated after split, filter, sort and
+limit. A missing or ambiguous series, missing or ambiguous category or
+nonfinite selected value fails rendering. A numeric zero is selectable.
+
+Category-axis lines, areas, bars (including stacked bars) and scatter
+charts support this setting. A nonempty list controls opacity, preserving
+category colors and dash styles. Whole series draw at full opacity, with
+a heavier line, larger scatter point or outlined bar. Other series use
+35% opacity and a 12% area fill. A selected point gets a diamond on
+lines, areas or scatter plots and an outline on bars. Within a highlighted
+bar series an extra marker or value distinguishes the selected bar.
+Without `emphasis` the channel styles apply on their own.
 
 ### Sort, top-N, and stacking
 
@@ -319,6 +399,71 @@ filtering use `all` with comparison operators:
 compare numerically when both the record value and `value` parse as numbers, otherwise lexically — so
 ISO timestamps and numeric fields both order correctly. Shorthand and `all` combine.
 
+### Cross-filtering category charts
+
+Set `figure.crossFilter` to `{"group":"week","role":"source"}` on one
+overview figure and `{"group":"week","role":"target"}` on each linked
+detail figure. A group name is a nonblank, trimmed single line. Names and
+category labels are case-sensitive. The resolved option carries this same
+object inside `_trackFigure`. Participation is explicit and requires the
+default `explore` interaction.
+
+Supported forms are line, area, bar, horizontal bar and category scatter.
+Multiple aligned series, stacks and color splits keep their per-category
+values. Rolling windows span categories and cannot participate. Source
+figures reject `encoding.href` and `encoding.note` because clicking a point
+selects its category. Targets keep their links but reject overlays anchored
+to the full chart. A chart without `crossFilter` retains its usual behavior.
+
+Each web reader Markdown view owns its groups. Other notes, panes, included
+documents and previews never share selections. A source keeps its full
+axis. Selecting a drawn point or using the keyboard-accessible selector
+chooses an exact label. Blank labels and categories without any finite
+reading cannot start a selection. Selecting the same point again, choosing
+all categories or clearing the filter restores the original options.
+Multiple sources in one group disable filtering and display a diagnostic.
+
+An HTML article rendered by `track render` has the same selection behavior
+within its own page. Controls appear for groups with a source and at least
+one target. The selection lives only in the open page, and the original
+options are retained for reset. An individual figure or SVG remains complete.
+Source-note previews and navigation between notes belong to the Web reader.
+
+A target looks up matching labels on its own category axis (y for horizontal
+bars, x otherwise), after its own filters, ordering and limits. It keeps
+all matching positions in order across every series, including gaps and
+per-record evidence. It never recomputes totals. No matching category and
+an all-missing match are distinct empty states. Zero is a valid match.
+The reduced view drops the original zoom offsets and shows symbols even for
+an isolated line or area value.
+
+### Evidence on data points
+
+All marks accept `detail`, `href` and `note` on their encoding. The resolver
+keeps provenance on the source record through filtering, color splits,
+sorting, limits and grouping. A later record replacing a category slot
+replaces its evidence too. A rolling mean over multiple records carries no
+single-record link or detail. Its raw companion series can still cite a source.
+
+- Bubble, heatmap and timeline items carry their own record. Skipping an
+  incomplete point does not shift the next point's evidence. A timeline dot
+  without an optional size still represents its record.
+- Treemap leaves carry evidence. Group headings have no source record.
+- The four OHLC values form one candle with one source. Unsmoothed additional
+  measures, such as volume, keep the evidence of the same row.
+- A gauge cites the displayed reading. An explicit null clears both the
+  reading and its evidence. Gauge items use `_trackDetail` for tooltip rows
+  because ECharts uses `detail` for the numeric label on a dial.
+
+In the web reader, `explore` and `inspect` figures display escaped text in
+tooltips. Static figures disable point previews and clicks. Resting a hover-capable
+pointer on a mark with a `note` opens the same transient note window as a
+wiki link, scoped to the chart's vault. Clicking the mark opens its HTTP(S)
+source in a separate tab, or navigates to its note when there is no valid URL.
+The static site rewrites note IDs to public slugs and drops out-of-scope
+references. Explicit detail fields remain public data. Standalone HTML and
+SVG exports do not provide the web reader's note preview or navigation.
+
 ### Grid charts (heatmap, timeline)
 
 Two drawing forms map records onto a 2D grid of `x` columns × `y[0]` rows (both **nominal**,
@@ -366,8 +511,7 @@ change, grouped by sector). It reuses the existing channels; no new encoding voc
   sizes place largest-first.
 - A record without a **positive, finite size** or a **finite color value** is skipped by both
   renderers: a leaf with no area cannot be drawn, and one with no value has no color.
-- The form is axis-less, so `sort`/`limit`, the provenance channels (`detail`/`href`/`note`), and
-  **all overlays** are rejected.
+- The form is axis-less, so `sort`/`limit` and **all overlays** are rejected.
 
 **`scale: "diverging"`** on `encoding.color` selects a zero-centered color ramp for a quantitative
 cell value — most-negative red, neutral at zero, most-positive green (the international market
@@ -399,8 +543,8 @@ a single reading, not a series:
 - **Vband overlays become the dial's colored zones**: each `{yfrom, yto, label}` span maps onto the
   range and is painted green → yellow → orange → red bottom-up (cycling for more than four zones),
   with neutral gaps between unclaimed spans.
-- The gauge takes exactly one quantitative `y` channel on the primary axis, no `x`/`color`/`size`/
-  `detail`/`href`/`note`, no `y2`/`y3` zone axes, and only non-overlapping vband overlays — the strict-schema stance.
+- The gauge takes one quantitative `y` channel on the primary axis and optional provenance.
+  It rejects `x`/`color`/`size`, `y2`/`y3` zone axes and overlapping or non-vband overlays.
 - ECharts draws the zone axis line, pointer, and the value under the dial; the SVG renderer draws
   the zone arcs, the needle, and the value with its active zone's label.
 
@@ -451,8 +595,8 @@ marker rendering.
 A marker record's provenance fields ride along automatically — no extra vocabulary: an event's `url`
 becomes the marker's click-through source (the web reader opens it; the SVG renderer wraps the marker
 in an `<a>`), and its `note` (a vault note id) makes the marker navigate to that note. When a datum or
-marker carries both, the click opens the URL (the external source); the note reference is the hover
-target for a future preview. The static export rewrites `note` ids to published slugs and drops
+marker carries both, a click opens the URL and hovering previews the note.
+The static export rewrites `note` IDs to published slugs and drops
 references to unpublished notes (see ADR 0027).
 
 **Reference line** — a dashed horizontal line at a literal value (a threshold):
@@ -490,12 +634,28 @@ marking a single value, so stacked zones — high / medium / low — can be draw
 | Field   | Required | Notes                                                               |
 |---------|----------|---------------------------------------------------------------------|
 | `x`     | yes      | The point's x category (should match an x label). Its presence is what distinguishes a callout from a reference line. |
-| `y`     | yes      | The point's value on the primary axis.                              |
+| `series` | one of the two | Exact displayed series name. Read the value and axis from the selected datum. |
+| `y`     | one of the two | A fixed coordinate on the primary axis.                       |
 | `label` | yes      | Literal bubble text.                                                |
+| `href`  | no       | HTTP(S) URL without credentials. Overrides the selected reading's source. |
 
-The ECharts renderer draws it as a dot on the point with the text in a bordered box above (a
-`markPoint`); the SVG renderer draws the dot, a leader line, and the box. A callout whose `x` matches
-no category label, or whose `y` is outside the value range (SVG), is skipped like the other overlays.
+An annotation on a rolling mean over multiple records has no single input
+link to inherit. Set its own `href` to cite a source for the aggregate.
+
+Series callouts work on category-x line, area, vertical bar, scatter and candlestick
+charts. The selector runs after filtering, windows, category splitting, sorting and
+limiting. A missing or ambiguous series or category, a gap, or a non-finite reading
+is a render error. A stacked bar's label reports the segment value at its cumulative
+endpoint. An explicit `href` wins over the datum's `encoding.href`. Links in the
+source list must use HTTP(S) without credentials. Literal `x` and `y` coordinates
+keep their existing behavior, including skipping unplaceable coordinates in SVG.
+
+The Web reader groups colliding labels in plot pixels. The first label follows
+overlay order and `+N` counts the others. Resize, zoom and legend selection update
+the groups. A button outside the chart's image role opens the readings, labels and
+sources. Static figures expose the list without opening a dialog. Standalone HTML,
+composed articles and SVG retain the full text and links below the plot. SVG keeps
+secondary candle-axis annotations in the list when that axis is omitted.
 
 Source marker overlays need file IO, so they resolve in the CLI; line/band/vband/callout overlays
 (literal values) and inline marker records travel with the spec and resolve in `Spec.Resolve`, which
@@ -566,6 +726,22 @@ the source as a JSON code block. The rest of the page remains readable.
 
 ### Resolution semantics
 
+Each `track render` invocation reads and decodes a JSONL path on first use. A
+chart, its source overlays and every chart and table in the same article share
+the decoded rows. Each use still validates the rows against its own declared
+kind. Inline records remain local to their spec.
+
+An interactive site build shares these reads across all notes, including
+[metrics dashboards](metrics-dashboards.md). Standalone file paths and
+vault-relative paths use separate scopes. Embedded sources stay under their
+data directory, including when following symlinks. Dashboard targets still
+require bare filenames. Equivalent spellings such as `values.jsonl` and
+`./values.jsonl` share a normalized path where both are allowed.
+
+The first open or decode error for a path is retained for that operation.
+Rerendering or rebuilding starts with no stored reads. Different files are
+loaded independently, so there is no common timestamp across paths.
+
 Applying a spec to records (`Spec.Resolve`) first derives the drawing form from the mark and channel
 types, then produces the aligned data that form needs (category-axis series, horizontal bars, linear
 bubble points, or a grid), recorded on `Resolved.Chart` so a renderer switches over one concrete shape:
@@ -581,6 +757,53 @@ bubble points, or a grid), recorded on `Resolved.Chart` so a renderer switches o
 
 Renderers live in `internal/track/render` behind a `Renderer` interface and a name registry, so new
 output formats can be added without changing the model or the spec.
+
+### Readability checks
+
+`track render --spec chart.json --lint [--renderer echarts|svg]` checks a
+single chart. It resolves the data and overlays as for rendering, validates
+explicit domains and writes no files. Supplying `--out` or an article is an
+error. Invalid input and unknown renderers retain the usual JSON error and
+exit status 1. A completed check exits 0 even when it finds warnings.
+
+The JSON report includes `renderer`, resolved `chart`, reference `width` and
+`height` in pixels, `background` and a `warnings` array. An empty array means
+the checks found no issues within their scope. Each warning has a `code`,
+`location`, `evidence` and `suggestion`. Locations such as `series[1]` and
+`x.labels[2]` index the resolved chart from zero after filtering, splitting
+and sorting, so an index can differ from the source row or encoding channel.
+
+| Warning | What to inspect |
+| --- | --- |
+| `low-contrast` | The series color has less than 3:1 contrast against white. |
+| `duplicate-color` | Two series have the same visible RGB value, including palette wraparound. |
+| `unchecked-color` | The color is outside the supported hex syntax. Check it manually. |
+| `label-overlap`, `label-overflow` | Estimated category labels collide or extend past the canvas. |
+| `legend-overflow`, `legend-scroll` | The SVG legend may extend beyond the plot or the HTML legend may need scrolling. |
+| `narrow-data-range` | A nonconstant range uses less than 10% of an explicit primary domain. Keep a shared scale if needed for comparison. |
+| `unchecked-chart` | Gauges and treemaps require manual inspection. |
+
+Color checks cover line, area, bar (including horizontal), scatter and bubble
+series. They use the series palette or category overrides with configured
+opacity applied once in both SVG and ECharts. Areas and bubbles
+use their outlines. `#RGB`, `#RGBA`, `#RRGGBB` and `#RRGGBBAA` are composited
+on white, rounded to 8-bit channels and compared using linear sRGB luminance.
+The 3:1 threshold is a review prompt. The check does not simulate a different
+reader theme, marks on top of other marks or color vision differences.
+
+Layout estimates use the figure dimensions when present and an 800 × 480
+reference for ordinary charts. An HTML figure without an explicit height uses
+360 px. SVG checks respect its tick interval and fixed legend rows. HTML
+checks estimate the demand before ECharts can hide ticks or scroll the legend.
+The browser may fit a chart to a smaller container. Candlesticks get category
+and legend checks. Heatmaps and timelines get category checks only. The check
+does not measure fonts, numeric ticks, annotations or surrounding figure text.
+
+The range check covers category-x series with one explicit value axis and
+includes zero for bars and areas. It skips gaps, stacks, extra scales,
+reference lines, value bands and callouts. See the
+[weekly issues example](../../examples/chart-readability/README.md) for a
+reproducible check before and after changing a spec.
 
 ### `echarts` (default)
 
@@ -605,7 +828,7 @@ articles and the Web snapshot builder all use it.
   linear axes with a **per-item `symbolSize`** (2× the resolved radius), so the option stays pure JSON
   — no size callbacks; a nominal y (timeline) is a category-lane scatter sized the same way.
 - A `rect` (heatmap) uses the native heatmap series with a `visualMap` spanning the same light→dark
-  blue ramp as the SVG renderer; with `scale: "diverging"` the map runs the market red→neutral→green
+  teal ramp as the SVG renderer. With `scale: "diverging"` the map runs the market red→neutral→green
   over a zero-symmetric domain instead.
 - A `treemap` uses the native treemap series: leaves carry `[size, value]` items (nested under
   first-seen-order group items, which label their band via `upperLabel`) and a continuous
@@ -614,8 +837,12 @@ articles and the Web snapshot builder all use it.
   not a drill-down.
 - A series with `axis: "y2"` is bound to a right-hand secondary value axis (its gridlines kept off the
   chart area); single-axis charts define one axis.
-- Every chart carries the fixed palette shared with the `svg` renderer, so colors are deterministic
-  and identical across renderers. `NaN`/`Inf` values are emitted as JSON `null` (a gap).
+- Generated series and timeline dots carry `_trackPaletteSlot` for default colors.
+  The reader uses this index in the active theme. A timeline uses lane order
+  or first-seen category order. Dashboard IDs reserve positions across periods.
+  Raw ECharts inputs keep their existing ID/name ordering. Heatmaps and
+  treemaps share quantitative scales. Negative and positive endpoints match
+  the candle colors. `NaN`/`Inf` values are emitted as JSON `null` (a gap).
 - **Interactions are derived mechanically** from the drawing form — no spec vocabulary: every
   category-x chart gets an inside (wheel/pinch/drag) x zoom, one with more than 30 categories also
   gets a range slider, and the axis tooltip's pointer is a band shadow on bar-shaped charts and a
@@ -665,9 +892,20 @@ Select it with `track render --renderer svg --out chart.svg`.
 
 ## Article (composed document)
 
-An article composes prose, multiple charts, and tables into one HTML page — the "data + layout +
-rendering" unit. It is defined in `internal/track/article`: a spec whose top-level has a `blocks`
-array.
+Write an article as Markdown with top-level `viewspec` fences. The first
+level-one heading supplies the page title. The renderer parses the whole
+document so reference links can cross figures. Each run of prose and
+each complete chart becomes one item in `render.Document`. Quoted, nested
+and incomplete fences remain code. A malformed chart fails the command
+with the chart number before the destination is written.
+
+By default Markdown uses inline records only. `--data-dir DIR` enables
+relative chart and overlay paths confined to DIR. One dataset snapshot
+serves all charts in the article. Only the chart fences have special
+meaning here. Use site export for note navigation and vault embeds.
+
+The JSON article form in `internal/track/article` supplies the same items
+from a `blocks` array and also supports filterable data tables.
 
 ```json
 {
@@ -694,22 +932,29 @@ array.
 - A **table** projects its source records onto the named `columns` (one row per record; a missing
   cell renders empty so rows stay aligned). `filter: true` adds a client-side text filter box that
   hides non-matching rows. Tables render as server-side HTML and need no CDN, so they work offline.
-- Output is one HTML page: prose is rendered by **marked.js** (CDN) at view time so track keeps no Go
-  Markdown dependency; charts reuse the ECharts option builder (ECharts draws every form, including
-  candlestick and the grid forms, so nothing needs a fallback). Scripts load conditionally: ECharts
-  only if there is a chart, marked only if there is prose, and the table-filter script only if a table
-  is filterable.
+- Both forms produce the same HTML page. Goldmark with GFM extensions
+  renders prose during export and discards raw HTML. Only charts load
+  ECharts. Only filterable tables include the filter script.
+- `--layout flow` preserves document order in a single column. With
+  `--layout beside`, a prose item immediately followed by a chart shares
+  a row at viewport widths of 56 rem and up. Source order stays intact.
 
 ## CLI
 
+For a read-only report, use the [readability check](#readability-checks).
+To write a document, use the following form.
+
 ```
 track render --spec <spec.json> --out <file> [--renderer echarts]
+track render --spec <article.md> --out <file.html> [--data-dir DIR] [--layout beside]
 ```
 
-- Loads and validates the spec, resolves its data source relative to the spec file, reads the JSONL,
-  renders, and **writes the result to `--out`** (both `--spec` and `--out` are required).
-- A spec with a top-level `blocks` array is rendered as an **article** (see above); otherwise as a
-  single chart.
+- Writing a document requires `--spec` and `--out`. Rendering resolves JSON
+  chart sources relative to the spec file. Markdown uses the explicit data
+  directory described above.
+- `.md` and `.markdown` files and JSON with a top-level `blocks` array
+  produce an **article**. Other JSON describes a single chart. The output
+  must be a different file from the input.
 - Independent of the note index/store — works on any canonical JSONL, in a vault or not.
 - On success prints JSON: `{"path": "...", "renderer": "echarts", "records": N}` for a chart, or
   `{"path": "...", "renderer": "echarts", "blocks": N}` for an article.
@@ -724,7 +969,7 @@ track render --spec article.json --out article.html
 
 ## Map fences
 
-A `map` fence uses body lines, not info-string arguments. `lat` and `long` are required center coordinates; `zoom` defaults to 10 (0–19), and `type` defaults to `roadmap`. Repeated `marker` lines carry type, latitude, longitude, a wiki link, and description (which may contain commas).
+A `map` fence takes body lines and an empty info-string tail. Specify the center with both `lat` and `long` or with `center: @name`. Coordinates are finite numbers in the inclusive ranges −90 to 90 and −180 to 180. `zoom` defaults to 10 (integers 0–19) and `type` defaults to `roadmap`. Repeated `marker` lines carry an icon name, a coordinate pair or `@name`, a wiki link and a plain-text description that may contain commas.
 
 ```map
 lat: 29.245
@@ -734,6 +979,17 @@ type: satellite
 marker: default, 29.245, 50.31, [[カーグ島]], 石油積出港
 ```
 
-Leaflet loads on demand. `roadmap` uses OpenStreetMap, `satellite` Esri World Imagery, `hybrid` imagery plus reference labels, and `terrain` Esri World Topo Map. Attribution remains visible. Markers use the shared wiki-link component in their popups, including display aliases; marker types currently share one accessible marker shape. Descriptions render as text, never HTML. Invalid input remains a code block; map initialization or tile failure offers an OpenStreetMap link.
+A `place` names a pair of coordinates. The name is trimmed, case-sensitive, nonempty, comma-free and cannot begin with `@`. References work before or after the declaration, within the same rendered note. Only actual map fences contribute places. Examples in other code blocks, included notes and previews have separate scopes. A local definition takes priority. Repeating a name in one map is invalid. Across maps, equal definitions agree and differing definitions make the name unavailable to maps with no local definition.
 
-Geocoding, query-driven markers, and custom marker icons are not implemented. Old `:lat`/`:lon` arguments are not accepted.
+```map
+place: City Hall, 35.6896, 139.6917
+place: Meeting point, 35.6903, 139.6941
+marker: building, @City Hall, [[Embeds##Google Maps|City Hall]], Main building
+marker: flag, @Meeting point, [[Maps]], Example meeting point
+```
+
+Without an explicit center, at least one marker is required. A single marker or an explicit zoom selects the first marker as the center. Otherwise Leaflet fits all markers with padding and a maximum zoom of 16. The first marker supplies the fallback OpenStreetMap link in this case.
+
+Marker icons come from a fixed set of bundled Tabler glyphs. `building`, `cafe`, `camera`, `flag`, `park` and `train` have distinct shapes. `default` and unknown types use the generic pin. Each marker has a keyboard-accessible name including its display label and icon type. Popups use the shared wiki-link component, including display aliases. Descriptions render as text. Marker input never supplies an icon URL, CSS class or HTML.
+
+Leaflet loads on demand. `roadmap` uses OpenStreetMap, `satellite` Esri World Imagery, `hybrid` imagery plus reference labels, and `terrain` Esri World Topo Map. Attribution remains visible. Place resolution stays local. Tile requests disclose the visible area to the tile provider. Invalid input and unresolved references remain code. Initialization or tile failure offers an OpenStreetMap link. External geocoding, query-driven markers, arbitrary icon assets and old `:lat`/`:lon` arguments are unsupported.

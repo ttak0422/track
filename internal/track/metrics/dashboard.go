@@ -90,6 +90,7 @@ func ResolveDashboard(data []byte, dataDir string) (string, int, error) {
 	}
 	var b strings.Builder
 	b.WriteString("# " + strings.TrimSpace(d.Title) + "\n")
+	var files dataset.Snapshot
 	count := 0
 	for i, p := range d.Panels {
 		if p.Type != PanelTimeseries && p.Type != PanelStat {
@@ -98,7 +99,7 @@ func ResolveDashboard(data []byte, dataDir string) (string, int, error) {
 		if len(p.Targets) == 0 {
 			return "", 0, fmt.Errorf("panel %d %q: no targets", i, p.Title)
 		}
-		fence, err := resolvePanel(p, dataDir)
+		fence, err := resolvePanelSpec(p, dataDir, false, &files)
 		if err != nil {
 			return "", 0, fmt.Errorf("panel %d %q: %w", i, p.Title, err)
 		}
@@ -112,11 +113,7 @@ func ResolveDashboard(data []byte, dataDir string) (string, int, error) {
 	return b.String(), count, nil
 }
 
-func resolvePanel(p grafanaPanel, dataDir string) (string, error) {
-	return resolvePanelSpec(p, dataDir, false)
-}
-
-func resolvePanelSpec(p grafanaPanel, dataDir string, live bool) (string, error) {
+func resolvePanelSpec(p grafanaPanel, dataDir string, live bool, files *dataset.Snapshot) (string, error) {
 	type ySeries struct {
 		Field string `json:"field"`
 		Title string `json:"title,omitempty"`
@@ -151,14 +148,16 @@ func resolvePanelSpec(p grafanaPanel, dataDir string, live bool) (string, error)
 			return "", fmt.Errorf("one spec reads one file: panel %q targets reference different files", p.Title)
 		}
 		sourceFile = ds.UID
-		if _, err := loadMetricFile(dataDir, ds.UID); err != nil {
-			return "", err
-		}
+	}
+	// Every target names the same file. Discover series and exclusions from
+	// one sorted view without reordering the original records used by charts.
+	rows, err := loadMetricFile(dataDir, sourceFile, files)
+	if err != nil {
+		return "", err
 	}
 	// Re-resolve per target to build series titles: legendFormat with {{label}} substitution
 	// against each matched series' labels, else entity + family or the series name.
 	type series struct {
-		file   string
 		name   string
 		entity string
 		title  string
@@ -167,11 +166,6 @@ func resolvePanelSpec(p grafanaPanel, dataDir string, live bool) (string, error)
 	seriesSeen := map[string]bool{}
 	for _, t := range p.Targets {
 		q, _ := ParseQuery(t.Expr)
-		ds := t.Datasource
-		if ds == nil {
-			ds = p.Datasource
-		}
-		rows, _ := loadMetricFile(dataDir, ds.UID)
 		for _, r := range rows {
 			nm, _ := r.String("name")
 			ent, _ := r.String("entity")
@@ -195,10 +189,10 @@ func resolvePanelSpec(p grafanaPanel, dataDir string, live bool) (string, error)
 			if p.FieldConfig.Defaults.Unit != "" && strings.TrimSpace(t.LegendFormat) == "" {
 				title += " (" + p.FieldConfig.Defaults.Unit + ")"
 			}
-			key := ds.UID + "\x00" + nm + "\x00" + ent + "\x00" + title
+			key := nm + "\x00" + ent + "\x00" + title
 			if !seriesSeen[key] {
 				seriesSeen[key] = true
-				seriesList = append(seriesList, series{file: ds.UID, name: nm, entity: ent, title: title})
+				seriesList = append(seriesList, series{name: nm, entity: ent, title: title})
 			}
 		}
 	}
@@ -214,17 +208,12 @@ func resolvePanelSpec(p grafanaPanel, dataDir string, live bool) (string, error)
 	if len(folded) > 1 && !live {
 		return "", fmt.Errorf("panel %q matches %d series names; split the targets across panels", p.Title, len(folded))
 	}
-	file := seriesList[0].file
 	family := seriesList[0].name
 	multi := len(entities) > 1
 	ys := []ySeries{{Field: "value", Title: seriesList[0].title}}
 	filters := []filterCond{{Field: "name", Op: "eq", Value: family}}
 	if !multi {
 		filters = append(filters, filterCond{Field: "entity", Op: "eq", Value: seriesList[0].entity})
-	}
-	rows, err := loadMetricFile(dataDir, file)
-	if err != nil {
-		return "", err
 	}
 	excluded := map[string]bool{}
 	for _, row := range rows {
@@ -238,7 +227,7 @@ func resolvePanelSpec(p grafanaPanel, dataDir string, live bool) (string, error)
 		"version": 2,
 		"title":   strings.TrimSpace(p.Title),
 		"mark":    "line",
-		"data":    map[string]any{"source": file, "kind": "metric"},
+		"data":    map[string]any{"source": sourceFile, "kind": "metric"},
 		"filter":  map[string]any{"all": filters},
 		"encoding": map[string]any{
 			"x": map[string]any{"field": "time"},
@@ -282,33 +271,15 @@ func isBareFilename(s string) bool {
 	return s != "" && s != "." && s != ".." && s == filepath.Base(s) && !strings.Contains(s, `\`)
 }
 
-func readMetricRecords(dataDir, file string) ([]dataset.Record, os.FileInfo, error) {
+func readMetricRecords(dataDir, file string, files *dataset.Snapshot) ([]dataset.Record, os.FileInfo, error) {
 	if !isBareFilename(file) {
 		return nil, nil, fmt.Errorf("data source must be a bare filename")
 	}
-	root, err := os.OpenRoot(dataDir)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer root.Close()
-	f, err := root.Open(file)
-	if err != nil {
-		return nil, nil, fmt.Errorf("open %s: %w", file, err)
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, nil, err
-	}
-	rows, err := dataset.ReadJSONL(f)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read %s: %w", file, err)
-	}
-	return rows, info, nil
+	return files.ReadIn(dataDir, file)
 }
 
-func loadMetricFile(dataDir, file string) ([]dataset.Record, error) {
-	rows, _, err := readMetricRecords(dataDir, file)
+func loadMetricFile(dataDir, file string, files *dataset.Snapshot) ([]dataset.Record, error) {
+	rows, _, err := readMetricRecords(dataDir, file, files)
 	if err != nil {
 		return nil, err
 	}

@@ -88,6 +88,11 @@ Indexing creates daily journals by default. Use `journal: false` when a vault sh
 daily journals, for example a public documentation repository.
 
 `.track/notes/` contains versioned sidecar metadata. Passage threads live in `.track/comments/`.
+New source selections record `repeated_context: true` when the quote and its bounded context
+occur more than once in the saved body. Original offsets still identify the selected copy in
+that version. After an edit, a single surviving copy cannot prove which copy it was. Older
+selections lack this evidence and keep the previous unique-match behavior until reattached.
+
 Source versions have their own immutable records in `.track/sources/`. Only an explicit deletion
 with `track rm` moves a document to `.track/trash/`. Index reconciliation leaves a missing body's
 sidecar in place so `track doctor` can report it as an orphan.
@@ -98,7 +103,7 @@ The rebuildable SQLite index is a cache outside the vault. By default it lives u
 <user-cache>/track/<vault-key>/index-v<schema>.db
 ```
 
-`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: the Neovim plugin delegates the database location to the CLI, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v15.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a newer CLI's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
+`TRACK_CACHE_DIR` overrides the `track` cache directory for tests and one-off runs. The CLI is the only resolver of the cache location: the Neovim plugin delegates the database location to the CLI, so processes with the same index schema share one physical database. The filename includes the SQLite schema version (currently `index-v16.db`): an older CLI rebuilding its unversioned `index.db` or another schema version cannot replace a newer CLI's cache. Older cache files are left untouched; the new version builds its own index from the authoritative vault files.
 
 Environment overrides use the `TRACK_` prefix. `TRACK_CACHE_DIR` sets `cache_dir`, `TRACK_CAPTURE_INBOX` sets `capture_inbox`, and `TRACK_VAULTS_<NAME>` sets one entry of the `vaults:` registry. Each variable sets exactly the thing it names — a `TRACK_VAULTS_` entry adds one vault, or replaces the same-named one, and never displaces the rest of the registry. The rule spans both config files, which works because their key namespaces are disjoint by construction: a key in the wrong file is a hard error (ADR 0050).
 
@@ -180,7 +185,7 @@ Fields:
 - `created`: creation date string. The current format is `YYYY-MM-DD`.
 - `slug`: pins this note's published address. The static export normally derives a slug from the note id, so a note that already has a public URL under a different id — one imported from a published directory — would move; setting `slug` freezes the address it is already reachable at. Empty (the usual case) derives it as before.
 - `days`: sorted, deduplicated set of local calendar days the note was created or updated on (`YYYY-MM-DD`). A day is stamped whenever the note is touched: a track mutation command stamps it via single-note reindex, and a direct editor/external edit is stamped during the mtime-divergence scan in `RefreshIfStale`. This is the authoritative activity record used by `track agenda` to answer "which notes were worked on that day". Sidecars predating the field have no `days`; the index then falls back to `created` so the note still appears on the day it was made.
-- `flags`: author-assigned markers from the implementation-defined closed set (ADR 0074), stored normalized — trimmed, uppercased, deduplicated, and sorted. The set is strictly closed; an unknown value is rejected at write time. The two v1 flags are `DEPRECATED` (red stamp, list badge, and a search-rank demotion) and `CONFIDENTIAL` (red stamp and list badge; display-only).
+- `flags`: author-assigned markers from the implementation-defined closed set (ADR 0074), stored normalized — trimmed, uppercased, deduplicated, and sorted. The set is strictly closed; an unknown value is rejected at write time. `DEPRECATED` adds a stamp, a list badge and a search-rank demotion. `CONFIDENTIAL` labels a note without changing its publication scope. The [optional site export check](export.md#publication-scope-and-flag-checks) can reject a selection containing that label.
 
 Readers reject unsupported metadata versions.
 If a sidecar is missing, the current parser can still read the legacy trailing `<!--track ... -->` metadata block for compatibility, but new writes must use sidecar metadata.

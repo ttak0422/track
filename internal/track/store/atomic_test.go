@@ -29,7 +29,7 @@ func TestAtomicRebuildRollsBackRowsLinksAndStatus(t *testing.T) {
 		t.Fatalf("row escaped rollback: %v %v", found, err)
 	}
 	for q, want := range map[string]int{"old": 1, "検索": 1, "new": 0, "設定": 0} {
-		hits, err := s.SearchBodyFTS(q, 10)
+		hits, err := s.SearchBodyFTS(SearchQuery{Text: q}, 10)
 		if err != nil || len(hits) != want {
 			t.Fatalf("index escaped rollback for %q: hits=%+v err=%v", q, hits, err)
 		}

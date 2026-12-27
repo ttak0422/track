@@ -16,7 +16,7 @@ import (
 	protocol "typefox.dev/lsp"
 )
 
-func setupServer(t *testing.T) (*Server, string) {
+func setupServer(t testing.TB) (*Server, string) {
 	t.Helper()
 	vault := t.TempDir()
 	cfg := &config.Config{
@@ -194,6 +194,42 @@ func TestDocumentLinks(t *testing.T) {
 	}
 	if targetString(links[0]) != uriFromPath(filepath.Join(vault, "note", "100.md")) {
 		t.Fatalf("unexpected target: %q", targetString(links[0]))
+	}
+}
+
+func BenchmarkDocumentLinksRepeatedTarget(b *testing.B) {
+	srv, _ := setupServer(b)
+	uri := uriFromPath(srv.cfg.NotePath(200))
+	srv.docs[uri] = strings.Repeat("[[Go]] [[Go|Alias]] [[Go##Section]]\n", 2000)
+	b.ReportAllocs()
+	for b.Loop() {
+		links, err := srv.documentLinks(uri)
+		if err != nil || len(links) != 6000 {
+			b.Fatalf("got %d document links, err %v", len(links), err)
+		}
+	}
+}
+
+func BenchmarkCompletionProse(b *testing.B) {
+	srv, _ := setupServer(b)
+	srv.cfg.Properties = map[string]config.PropSpec{"status": {Type: "string"}}
+	uri := uriFromPath(srv.cfg.NotePath(200))
+	const line = "Ordinary prose with 日本語 and more text"
+	srv.docs[uri] = strings.Repeat(line+"\n", 8000)
+	for _, tc := range []struct {
+		name string
+		row  int
+	}{{"first", 0}, {"middle", 4000}, {"last", 7999}} {
+		b.Run(tc.name, func(b *testing.B) {
+			pos := newPosition(tc.row, len(line))
+			b.ReportAllocs()
+			for b.Loop() {
+				items, err := srv.completion(uri, pos)
+				if err != nil || len(items) != 0 {
+					b.Fatalf("got %d items, err %v", len(items), err)
+				}
+			}
+		})
 	}
 }
 
@@ -624,6 +660,48 @@ func TestDisplayAliasResolves(t *testing.T) {
 	}
 	if targetString(links[0]) != uriFromPath(filepath.Join(vault, "note", "100.md")) {
 		t.Fatalf("unexpected target: %q", targetString(links[0]))
+	}
+}
+
+func TestCompletionUsesOnlyCursorLineAndPreservesFenceContext(t *testing.T) {
+	srv, _ := setupPropServer(t)
+	uri := uriFromPath(srv.cfg.NotePath(200))
+	srv.docs[uriFromPath(srv.cfg.NotePath(300))] = "#project/go"
+	for _, tc := range []struct {
+		name, text string
+		row, col   int
+		label      string
+		start, end int
+	}{
+		{"link", "first\r\n日本 [[Go]]\r\n[[Other", 1, len("日本 [[Go"), "Go", len("日本 [["), len("日本 [[Go")},
+		{"action", "[[open\n[x](<\n", 1, 5, "journal", 5, 5},
+		{"property after fence", "~~~\nstatus:: d\n~~~\n- sta", 3, 5, "status", 2, 5},
+		{"tag in middle", "text\n日本 #project/gxx\n#other", 1, len("日本 #project/g"), "#project/go", len("日本 "), len("日本 #project/gxx")},
+		{"tag in fence", "```\n#project/g\n```", 1, 10, "", 0, 0},
+		{"key in fence", "~~~\nsta\n~~~", 1, 3, "", 0, 0},
+		{"value in fence", "~~~\nstatus:: d\n~~~", 1, 10, "", 0, 0},
+		{"empty last line", "[[Go\n", 1, 0, "", 0, 0},
+		{"missing line", "[[Go", 1, 2, "", 0, 0},
+		{"clamped link", "\n[[Go", 1, 900, "Go", 2, 4},
+		{"tag past end", "\n#project/g", 1, 900, "", 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv.docs[uri] = tc.text
+			items, err := srv.completion(uri, newPosition(tc.row, tc.col))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.label == "" {
+				if len(items) != 0 {
+					t.Fatalf("unexpected completions: %+v", items)
+				}
+				return
+			}
+			edit := completionEdit(completionItemByLabel(items, tc.label))
+			if edit == nil || edit.Range != newRange(tc.row, tc.start, tc.row, tc.end) {
+				t.Fatalf("bad edit for %q: %+v", tc.label, edit)
+			}
+		})
 	}
 }
 
