@@ -630,7 +630,7 @@ and sorting, so an index can differ from the source row or encoding channel.
 
 Color checks cover line, area, bar (including horizontal), scatter and bubble
 series. They use the series palette or category overrides with configured
-opacity, including both opacity attributes on SVG lines. Areas and bubbles
+opacity applied once in both SVG and ECharts. Areas and bubbles
 use their outlines. `#RGB`, `#RGBA`, `#RRGGBB` and `#RRGGBBAA` are composited
 on white, rounded to 8-bit channels and compared using linear sRGB luminance.
 The 3:1 threshold is a review prompt. The check does not simulate a different

@@ -19,10 +19,6 @@ func (r *ReadabilityReport) seriesColors(res viewspec.Resolved) {
 		opacity := 1.0
 		if op := res.SeriesOpacity(i); op != nil {
 			opacity = *op
-			if form := res.SeriesForm(i); r.Renderer == (SVG{}).Name() && (form == viewspec.ChartLine || form == viewspec.ChartArea) {
-				// writePolyline sets both opacity and stroke-opacity.
-				opacity *= *op
-			}
 		}
 		color, ok := compositeOnWhite(ink, opacity)
 		if !ok {

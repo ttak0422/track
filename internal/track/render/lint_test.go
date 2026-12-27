@@ -74,15 +74,21 @@ func TestLintCompositesHexAndRendererOpacity(t *testing.T) {
 	res := resolvedChart(viewspec.ChartLine, "A", []float64{1, 2})
 	res.ColorSeries = 1
 	res.Spec.Encoding.Color = &viewspec.Channel{Field: "team", Opacity: &opacity, Colors: map[string]string{"A": "#000"}}
-	// The SVG line has both opacity and stroke-opacity. ECharts sets only
-	// lineStyle.opacity on the line. Check the emitted attributes as well.
+	// A series with 60% opacity must not fade twice in SVG. Both
+	// renderers should flag the same line when it drops below 3:1.
 	doc, err := (SVG{}).Render(res)
-	if err != nil || !strings.Contains(doc, `opacity="0.6" stroke-opacity="0.6"`) {
+	if err != nil || !strings.Contains(doc, `opacity="0.6"`) || strings.Contains(doc, `stroke-opacity=`) {
 		t.Fatalf("unexpected line style: %v %s", err, doc)
 	}
-	if !warningAt(lintForTest(t, res, SVG{}), "low-contrast", "series[0]") ||
-		warningAt(lintForTest(t, res, ECharts{}), "low-contrast", "series[0]") {
-		t.Fatal("expected only the SVG stroke to fall below 3:1")
+	for _, renderer := range []Renderer{SVG{}, ECharts{}} {
+		opacity = 0.6
+		if warningAt(lintForTest(t, res, renderer), "low-contrast", "series[0]") {
+			t.Errorf("%s: a 60%% black line should pass", renderer.Name())
+		}
+		opacity = 0.36
+		if !warningAt(lintForTest(t, res, renderer), "low-contrast", "series[0]") {
+			t.Errorf("%s: a 36%% black line should be flagged", renderer.Name())
+		}
 	}
 }
 

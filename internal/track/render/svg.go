@@ -377,8 +377,8 @@ func writePolyline(b *strings.Builder, g svgGeom, centers, vals []float64, lo, h
 	var run []string
 	flush := func() {
 		if len(run) >= 2 {
-			fmt.Fprintf(b, `<polyline points="%s" fill="none" stroke="%s" stroke-width="%s"%s%s%s/>`+"\n",
-				strings.Join(run, " "), st.color, strokeWidth(st.width), dashAttr(st.dashArray()), opacityAttr(st.opacity), strokeOpacityAttr(st.opacity))
+			fmt.Fprintf(b, `<polyline points="%s" fill="none" stroke="%s" stroke-width="%s"%s%s/>`+"\n",
+				strings.Join(run, " "), st.color, strokeWidth(st.width), dashAttr(st.dashArray()), opacityAttr(st.opacity))
 		}
 		run = run[:0]
 	}
@@ -406,15 +406,6 @@ func dashAttr(d string) string {
 		return ""
 	}
 	return fmt.Sprintf(` stroke-dasharray="%s"`, d)
-}
-
-// strokeOpacityAttr applies the series opacity to a stroke (fill opacity is handled by the fill
-// element itself); a line drawn over a faded area should fade with it.
-func strokeOpacityAttr(op *float64) string {
-	if op == nil {
-		return ""
-	}
-	return fmt.Sprintf(` stroke-opacity="%g"`, *op)
 }
 
 // writeAreaFill shades the region between a series and the zero baseline (valueRange pins zero into
