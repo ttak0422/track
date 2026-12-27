@@ -170,7 +170,10 @@ Use titles for user-facing workflows and ids/paths for exact targets:
   duplicate to lost text.
 - `track meta (--id N | --title X | --path P) [--description S] [--image assets/F] [--icon S] [--flag F] [--unflag F] [--set key=value ...] [--unset key ...] [--edit (FILE|-)]`: print a note's metadata (including its typed properties under `props`, its flags under `flags`, and its editable YAML document under `doc`), or set it: the page summary (published as `og:description`), the cover image (`og:image`; must be an existing vault asset), the per-note icon (a single-line emoji shown beside the title; overrides the config tag/kind mapping), author-assigned flags (`--flag`/`--unflag`, repeatable; the implementation-defined closed set `DEPRECATED`/`CONFIDENTIAL`, ADR 0074 — an unknown value is a hard error), and typed key-value properties (`--set`/`--unset`; a comma-separated value makes a list). An explicitly empty description/image/icon clears that field. Property values are typed from their text — boolean, number, `YYYY-MM-DD` date, `[[link]]`, else string — and validated against the optional `properties:` schema in the vault config (`<vault>/.track/config.yml`); schema violations also surface in `track doctor`.
 - `track meta ... --edit (FILE|-)`: apply a full metadata document — the `doc` YAML with keys `title`, `tags`, `description`, `image`, `icon`, `flags`, `props` — from a file or stdin, validated as a whole before anything is written (a rejected document changes nothing). The document is whole-state: omitting `icon` (or any non-title key) clears the stored value, so always start from the current `doc`. A changed title is a rename with `track rename` semantics: uniqueness against the index, backlink rewrite; an empty `title:` leaves the title unchanged. Empty fields render as bare `key:` lines (both bare and `[]`/`{}` forms parse). `--edit` cannot be combined with the field flags. This is the round-trip the editor frontends use: read `doc`, edit it, pipe it back.
-- `track backlinks` and `track graph`: inspect incoming links and local graph around a target.
+- `track backlinks` and `track graph` inspect indexed edges. A source written before
+  its target can be missing from the result even after the new title resolves.
+  Use `cite` to verify a known source. For a complete list, follow the
+  [indexing rules](links.md) and check the full reindex result in the source vault.
 - `track nav (--id N | --path P)`: print hierarchy navigation derived from the `up` relation property (`up:: [[Parent]]`): the ancestor `trail` (root first) and the `children` whose `up` points at the target.
 - `track agenda [--date YYYY-MM-DD] [--mode activity]` lists notes created or updated on that day. The default is today.
 
@@ -290,6 +293,18 @@ Finish syncing and pause edits before making a recovery copy with `track backup 
 removed title simply stop resolving.
 
 ## Maintenance
+
+### Read-only clients
+
+An agent with CLI access can combine exact title resolution, scoped search,
+backlinks, current or pinned citations and comment listing without writing a
+document. Keep vault selection explicit and distinguish an incomplete index from
+an absent reference. Requesting the same snapshot through a second transport
+would have the same limitation. Keep index maintenance separate from a read-only
+request. Revisit a read-only stdio MCP adapter if a client needs these operations
+but cannot run the CLI or use the exported skills.
+
+### Reindexing
 
 `track reindex --full` updates accessible files without deleting the prior cache first.
 Normal rebuilds and read-triggered refreshes retain cached rows, metadata, and links for
