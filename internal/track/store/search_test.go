@@ -3,6 +3,7 @@ package store
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ttak0422/track/internal/track/note"
@@ -742,5 +743,82 @@ func TestBodyFTSCarriesItsRankForMerging(t *testing.T) {
 	merged := MergeSearchResults(pages, 10)
 	if len(merged) != 2 || merged[0].NoteID != 100 {
 		t.Fatalf("merged body hits should be bm25-ordered, got %+v", merged)
+	}
+}
+
+func TestTitleAndTagSearchTreatLikeCharactersLiterally(t *testing.T) {
+	s := seedStore(t,
+		&note.Note{ID: 1, Meta: note.Metadata{Title: "a_b", Tags: []string{"a_b", "dev"}}},
+		&note.Note{ID: 2, Meta: note.Metadata{Title: "A_b prefix", Tags: []string{"a_b/doc", "dev"}}},
+		&note.Note{ID: 3, Meta: note.Metadata{Title: "aXb before a_b", Tags: []string{"aXb/doc", "dev"}}},
+		&note.Note{ID: 4, Meta: note.Metadata{Title: "aXb", Tags: []string{"dev"}}},
+		&note.Note{ID: 5, Meta: note.Metadata{Title: "50% complete", Tags: []string{"50%/doc"}}},
+		&note.Note{ID: 6, Meta: note.Metadata{Title: "500 complete", Tags: []string{"500/doc"}}},
+		&note.Note{ID: 7, Meta: note.Metadata{Title: `dir\_name`}},
+		&note.Note{ID: 8, Meta: note.Metadata{Title: `dir\Xname`}},
+	)
+	// Higher IDs win ties. A false prefix on 3 would outrank the real prefix on 2.
+	for _, tc := range []struct {
+		query string
+		want  []int64
+	}{
+		{"a_b", []int64{1, 2, 3}},
+		{"#dev a_b", []int64{1, 2, 3}},
+		{"#a_b", []int64{1, 2}},
+		{"#50%", []int64{5}},
+		{"50% complete", []int64{5}},
+		{"a_b OR 50%", []int64{5, 3, 2, 1}},
+		{"%", []int64{5}},
+		{`dir\_name`, []int64{7}},
+		{`dir\`, []int64{8, 7}},
+	} {
+		hits, err := s.SearchScoped(SearchQuery{Text: tc.query}, 10, SearchTitle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for _, hit := range hits {
+			got = append(got, hit.NoteID)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %v, want %v", tc.query, got, tc.want)
+		}
+	}
+}
+
+func TestSearchTaggedBeyondRankBudget(t *testing.T) {
+	tags := make([]string, 55)
+	for i := range tags {
+		tags[i] = fmt.Sprintf("topic%d", i)
+	}
+	s := seedStore(t,
+		&note.Note{ID: 1, Meta: note.Metadata{Title: "a_b reference", Tags: tags}},
+		&note.Note{ID: 2, Meta: note.Metadata{Title: "a_b missing tag", Tags: tags[:53]}},
+		&note.Note{ID: 3, Meta: note.Metadata{Title: "aXb other", Tags: tags}},
+	)
+	for _, tc := range []struct {
+		n    int
+		text string
+		want []int64
+	}{
+		{51, " a_b", []int64{2, 1}},
+		{52, " a_b", []int64{2, 1}},
+		{53, " a_b", []int64{2, 1}},
+		{54, "", []int64{3, 1}},
+		{55, " a_b", []int64{1}},
+	} {
+		query := "#" + strings.Join(tags[:tc.n], " #") + tc.text
+		hits, err := s.SearchScoped(SearchQuery{Text: query}, 10, SearchTitle)
+		if err != nil {
+			t.Errorf("%d tags with %q: %v", tc.n, tc.text, err)
+			continue
+		}
+		var got []int64
+		for _, hit := range hits {
+			got = append(got, hit.NoteID)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%d tags with %q: got %v, want %v", tc.n, tc.text, got, tc.want)
+		}
 	}
 }

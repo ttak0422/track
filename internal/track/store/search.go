@@ -102,8 +102,8 @@ type SearchResult struct {
 	// Rank is the sort key the vault's own query gave this hit: the packed title/tag rank vector for a
 	// title search, bm25 for a body search, 0 for an unranked listing. It exists so results from
 	// several vaults can be merged (MergeSearchResults) on exactly the key SQLite ranked them by —
-	// recomputing it in Go would diverge from SQLite's LIKE and COLLATE NOCASE on non-ASCII titles and
-	// on a query containing % or _. It never goes on the wire.
+	// recomputing it in Go would diverge from SQLite's LIKE and COLLATE NOCASE on non-ASCII titles.
+	// It never goes on the wire.
 	Rank float64 `json:"-"`
 }
 
@@ -153,12 +153,6 @@ func compareSearchResults(a, b SearchResult) int {
 func rankExpr(cases []string) string {
 	if len(cases) == 0 {
 		return "0"
-	}
-	// One bit per term, so the key stays exact in the float64 it is scanned into up to 53 terms. Past
-	// that the surplus terms only break ties far down the ranking, so drop them rather than lose the
-	// key to rounding — it takes 52 #tags in one query to get there.
-	if len(cases) > 53 {
-		cases = cases[:53]
 	}
 	parts := make([]string, len(cases))
 	for i, expr := range cases {
@@ -218,6 +212,12 @@ func scanSearchRows(rows *gosql.Rows) ([]SearchResult, error) {
 	return out, rows.Err()
 }
 
+// Only the wildcards added by the query builder have special meaning. Use
+// the same literal text for candidate selection and prefix ranking.
+var likeLiteral = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+const titlePrefixRank = `CASE WHEN n.title LIKE ? ESCAPE '\' THEN 0 ELSE 1 END`
+
 func searchQuery(scope SearchScope, q SearchQuery, limit int) (string, []any, error) {
 	switch scope {
 	case SearchAll, SearchTitle:
@@ -249,7 +249,7 @@ func searchQuery(scope SearchScope, q SearchQuery, limit int) (string, []any, er
 	// single-vault one (see flagPenaltyExpr).
 	rank := "(" + rankExpr([]string{
 		"CASE WHEN n.title = ? COLLATE NOCASE THEN 0 ELSE 1 END",
-		"CASE WHEN n.title LIKE ? THEN 0 ELSE 1 END",
+		titlePrefixRank,
 	}) + ")" + flagPenaltyExpr()
 	sql := `SELECT ` + searchColumns + `,
 	   ` + rank + ` AS rank_key
@@ -260,7 +260,7 @@ func searchQuery(scope SearchScope, q SearchQuery, limit int) (string, []any, er
 	   n.mtime DESC,
 	   n.id DESC
 	 LIMIT ?`
-	args := []any{query, query + "%"}
+	args := []any{query, likeLiteral.Replace(query) + "%"}
 	args = append(args, titleArgs...)
 	args = append(args, limit)
 	return sql, args, nil
@@ -268,8 +268,8 @@ func searchQuery(scope SearchScope, q SearchQuery, limit int) (string, []any, er
 
 // titleMatchClause builds a WHERE fragment matching n.title against a text query that supports
 // space-separated implicit-AND terms with an uppercase OR between alternative groups. It returns
-// ("", nil) for an empty query, so the caller matches every title. Example: "a b OR c" yields
-// "(n.title LIKE ? AND n.title LIKE ?) OR (n.title LIKE ?)" with args ["%a%", "%b%", "%c%"].
+// ("", nil) for an empty query, so the caller matches every title. Each term
+// is a bound substring pattern with literal user punctuation.
 func titleMatchClause(text string) (string, []any) {
 	groups := splitOrGroups(text)
 	var ors []string
@@ -277,8 +277,8 @@ func titleMatchClause(text string) (string, []any) {
 	for _, terms := range groups {
 		var ands []string
 		for _, term := range terms {
-			ands = append(ands, "n.title LIKE ?")
-			args = append(args, "%"+term+"%")
+			ands = append(ands, `n.title LIKE ? ESCAPE '\'`)
+			args = append(args, "%"+likeLiteral.Replace(term)+"%")
 		}
 		ors = append(ors, "("+strings.Join(ands, " AND ")+")")
 	}
@@ -349,8 +349,8 @@ func searchTagged(parsed parsedTaggedQuery, limit int, filter string) (string, [
 	where := []string{filter}
 	var whereArgs []any
 	for _, tag := range parsed.Tags {
-		where = append(where, "EXISTS (SELECT 1 FROM tags t WHERE t.note_id = n.id AND (t.tag = ? COLLATE NOCASE OR t.tag LIKE ? || '/%'))")
-		whereArgs = append(whereArgs, tag, tag)
+		where = append(where, `EXISTS (SELECT 1 FROM tags t WHERE t.note_id = n.id AND (t.tag = ? COLLATE NOCASE OR t.tag LIKE ? ESCAPE '\'))`)
+		whereArgs = append(whereArgs, tag, likeLiteral.Replace(tag)+"/%")
 	}
 	if titleClause, titleArgs := titleMatchClause(parsed.Text); titleClause != "" {
 		where = append(where, "("+titleClause+")")
@@ -370,9 +370,17 @@ func searchTagged(parsed parsedTaggedQuery, limit int, filter string) (string, [
 	if parsed.Text != "" {
 		rankCases = append(rankCases,
 			"CASE WHEN n.title = ? COLLATE NOCASE THEN 0 ELSE 1 END",
-			"CASE WHEN n.title LIKE ? THEN 0 ELSE 1 END",
+			titlePrefixRank,
 		)
-		rankArgs = append(rankArgs, parsed.Text, parsed.Text+"%")
+		rankArgs = append(rankArgs, parsed.Text, likeLiteral.Replace(parsed.Text)+"%")
+	}
+
+	// The packed integer has 53 exact bits in a float64. Each ranking
+	// expression binds one argument. Drop both together so the remaining
+	// filters and LIMIT keep their bindings, even with 52 tags plus text.
+	const rankBits = 53
+	if len(rankCases) > rankBits {
+		rankCases, rankArgs = rankCases[:rankBits], rankArgs[:rankBits]
 	}
 
 	sql := `SELECT ` + searchColumns + `,

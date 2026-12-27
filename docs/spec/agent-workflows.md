@@ -225,6 +225,20 @@ beyond that limit. Title hits can fill the entire page. To find more body hits,
 try `track search --scope body --query "storage" --limit 500`. Independently
 check `read_state`, `partial` and `unavailable` for incomplete reads.
 
+Treat `%`, `_` and backslashes literally in titles and tags, including title
+prefix ranking and descendant tag matching. For example, `#api_v1` matches
+`api_v1/docs` and excludes `apiXv1/docs`.
+
+Prefer an explicit vault and ID over a ranked hit. Use `--scope path` for
+a filename and `resolve --term` for a known, case-sensitive title. Verify the
+selected passage with `cite`, preserving any supplied version and heading.
+The limit counts documents. A title hit suppresses that document's body hit
+and a body hit shows at most one snippet. Retry with the relevant scope or
+kind when a passage is missing. To verify an exhaustive claim, increase
+`--limit` until the response is complete or report the remaining uncertainty.
+Each retry returns a new prefix of the ranked results. Filtering a capped
+page for exact lines can discard every relevant document.
+
 With a `vaults:` registry (and no `--vault` selection), `track search` crosses the active vault and
 every registered one: each vault's index self-heals, each runs the ordinary single-vault query, and
 the per-vault pages merge in Go on the rank their own SQL assigned (ADR 0062), so no attach limit
