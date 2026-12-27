@@ -207,6 +207,8 @@ export interface GraphNode {
 export interface GraphEdge {
   source_id: NoteID;
   target_id: NoteID;
+  // Distinct one-based lines in the published source note, in reading order.
+  source_lines?: number[];
 }
 
 export interface Graph {

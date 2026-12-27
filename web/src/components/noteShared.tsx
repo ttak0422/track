@@ -1,10 +1,11 @@
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { type CSSProperties, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgendaQuery, useLocalGraphQuery } from "../queries";
 import { dateKey } from "./activityDates";
 import { useActiveHeading } from "./useActiveHeading";
 import { applyListCaps } from "./asideSpace";
 import { GraphCanvas } from "./GraphCanvasLazy";
+import { useGraphNavigation } from "./GraphNavigation";
 import { headingElementID, tocEntries } from "./markdown/toc";
 import { WikiLink } from "./preview/WikiLink";
 import type { ExternalRef, FileKind, NoteID, NoteProp, NoteRef, UnavailableVault } from "../types";
@@ -198,10 +199,10 @@ export function NoteAside({
   const [lightboxResetToken, setLightboxResetToken] = useState(0);
   const [showGraphTitles, setShowGraphTitles] = useState(true);
   const graphDialogRef = useRef<HTMLDialogElement>(null);
-  const navigate = useNavigate();
   const railRef = useRef<HTMLDivElement>(null);
   useAsideSpace(railRef);
   const graph = graphQuery.data?.graph;
+  const navigation = useGraphNavigation(graph, () => setGraphEnlarged(false));
   // A single heading is not an outline — it is the note's own title restated — so the section only
   // appears once there is somewhere to navigate between.
   const toc = useMemo(() => tocEntries(markdown), [markdown]);
@@ -364,10 +365,11 @@ export function NoteAside({
         <section className="backlinks note-aside-graph" aria-labelledby="local-graph-heading">
           <div className="aside-graph-heading">
             <h3 id="local-graph-heading">Graph</h3>
-            {/* Both controls end the heading row, where the other sections carry their count — over the
+            {/* The controls end the heading row, where the other sections carry their count — over the
                 canvas they were glyphs floating on nothing. They remain siblings of the heading so
                 the heading a screen reader announces stays "Graph". */}
             <div className="aside-graph-controls">
+              {!graphEnlarged ? navigation.control : null}
               <button
                 className="graph-reset aside-graph-reset"
                 type="button"
@@ -393,9 +395,8 @@ export function NoteAside({
             <GraphCanvas
               graph={graph}
               resetToken={graphResetToken}
-              onSelect={(selected) =>
-                void navigate({ to: "/notes/$noteId", params: { noteId: String(selected) } })
-              }
+              onSelect={navigation.onSelect}
+              onEdge={navigation.onEdge}
             />
           </div>
           {graphEnlarged ? (
@@ -417,10 +418,8 @@ export function NoteAside({
                 graph={graph}
                 resetToken={lightboxResetToken}
                 showTitles={showGraphTitles}
-                onSelect={(selected) => {
-                  setGraphEnlarged(false);
-                  void navigate({ to: "/notes/$noteId", params: { noteId: String(selected) } });
-                }}
+                onSelect={navigation.onSelect}
+                onEdge={navigation.onEdge}
               />
               <button
                 className="graph-reset graph-lightbox-title-toggle"
@@ -444,6 +443,7 @@ export function NoteAside({
                 <CloseIcon />
               </button>
               <div className="graph-controls">
+                {navigation.control}
                 <button
                   className="graph-reset"
                   type="button"

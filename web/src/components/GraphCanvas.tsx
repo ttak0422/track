@@ -17,6 +17,7 @@ import { radiusForNode } from "./nodeRadius";
 export interface GraphCanvasProps {
   graph: Graph;
   onSelect: (noteID: NoteID, point: Point) => void;
+  onEdge?: (edge: GraphEdge) => void;
   // Fires when the hovered node changes (null when the pointer leaves all nodes). The point is in
   // viewport coordinates so callers can anchor a preview beside the cursor. Optional: only the full
   // graph view drives a hover preview.
@@ -67,6 +68,7 @@ interface SimNode extends GraphNode, SimulationNodeDatum {
 interface SimEdge extends SimulationLinkDatum<SimNode> {
   source: SimNode;
   target: SimNode;
+  link: GraphEdge;
 }
 
 interface GraphView {
@@ -101,6 +103,7 @@ interface DragState {
 export function GraphCanvas({
   graph,
   onSelect,
+  onEdge,
   onHover,
   resetToken,
   decorative = false,
@@ -113,6 +116,7 @@ export function GraphCanvas({
   const edgesRef = useRef<SimEdge[]>([]);
   const viewRef = useRef<GraphView>({ x: 0, y: 0, scale: 1 });
   const dragRef = useRef<DragState | null>(null);
+  const pendingEdgeRef = useRef<GraphEdge | undefined>(undefined);
   // Active pointers by id (canvas coords): two make a touch pinch, which zooms instead of dragging.
   const pointersRef = useRef(new Map<number, Point>());
   // The node currently held under the cursor. The simulation keeps it fixed while still letting it
@@ -128,6 +132,7 @@ export function GraphCanvas({
   // window does not strobe.
   const firstLayoutRef = useRef(true);
   const hoverRef = useRef<NoteID | null>(null);
+  const hoverEdgeRef = useRef<SimEdge | undefined>(undefined);
   const userAdjustedRef = useRef(false);
   const graphRef = useRef(graph);
   const onSelectRef = useRef(onSelect);
@@ -187,6 +192,8 @@ export function GraphCanvas({
   }, [highlightIds, showTitles]);
 
   function initializeGraph(nextGraph: Graph) {
+    hoverEdgeRef.current = undefined;
+    pendingEdgeRef.current = undefined;
     const graphNodes = nextGraph.nodes || [];
     const nodes = graphNodes.map((node, index) => {
       const isolated = graphNodes.length === 1;
@@ -205,7 +212,7 @@ export function GraphCanvas({
       .map((edge: GraphEdge) => {
         const source = byID.get(edge.source_id);
         const target = byID.get(edge.target_id);
-        return source && target ? { source, target } : undefined;
+        return source && target ? { source, target, link: edge } : undefined;
       })
       .filter((edge): edge is SimEdge => edge !== undefined);
     edges.forEach((edge) => {
@@ -406,8 +413,11 @@ export function GraphCanvas({
     // dim in place instead of being removed from the graph.
     const searchHighlight = highlightRef.current;
     const hoverID = decorative ? null : hoverRef.current;
-    const hoverHighlight = hoverID === null ? null : new Set<NoteID>([hoverID]);
-    if (hoverHighlight) {
+    const hoveredEdge = hoverEdgeRef.current;
+    const hoverHighlight = hoveredEdge
+      ? new Set([hoveredEdge.source.note_id, hoveredEdge.target.note_id])
+      : hoverID === null ? null : new Set([hoverID]);
+    if (hoverHighlight && hoverID !== null) {
       edgesRef.current.forEach((edge) => {
         if (edge.source.note_id === hoverID || edge.target.note_id === hoverID) {
           hoverHighlight.add(edge.source.note_id);
@@ -421,6 +431,7 @@ export function GraphCanvas({
     const edgeIsActive = (edge: SimEdge): boolean =>
       Boolean(
         (searchHighlight?.has(edge.source.note_id) && searchHighlight.has(edge.target.note_id)) ||
+          edge === hoveredEdge ||
           edge.source.note_id === hoverID ||
           edge.target.note_id === hoverID,
       );
@@ -582,8 +593,36 @@ export function GraphCanvas({
     return best;
   }
 
+  // Use the same view transform as node picking. The hit area stays six CSS pixels
+  // on either side at any zoom. A node always wins over its incident lines.
+  function graphEdgeAt(point: Point): SimEdge | undefined {
+    if (!onEdge || decorative) return;
+    const world = worldPoint(point);
+    let best: SimEdge | undefined;
+    let distance = (6 / viewRef.current.scale) ** 2;
+    for (const edge of edgesRef.current) {
+      if (!edge.link.source_lines?.length) continue;
+      const { source, target } = edge;
+      const dx = target.x - source.x;
+      const dy = target.y - source.y;
+      const lengthSquared = dx * dx + dy * dy;
+      if (!lengthSquared) continue;
+      const x = world.x - source.x;
+      const y = world.y - source.y;
+      const t = (x * dx + y * dy) / lengthSquared;
+      if (t <= 0 || t >= 1) continue;
+      const d = (x - t * dx) ** 2 + (y - t * dy) ** 2;
+      if (d < distance) {
+        best = edge;
+        distance = d;
+      }
+    }
+    return best;
+  }
+
   function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
     event.preventDefault();
+    pendingEdgeRef.current = undefined;
     const point = canvasPoint(event);
     pointersRef.current.set(event.pointerId, point);
     if (pointersRef.current.size >= 2) {
@@ -615,14 +654,18 @@ export function GraphCanvas({
   }
 
   function updateHover(event: PointerEvent<HTMLCanvasElement>) {
-    const node = graphNodeAt(canvasPoint(event));
-    const hoverID = node ? node.note_id : null;
+    if (decorative) return;
+    const point = canvasPoint(event);
+    const hoverID = graphNodeAt(point)?.note_id ?? null;
+    const edge = hoverID === null ? graphEdgeAt(point) : undefined;
+    if (hoverID === hoverRef.current && edge === hoverEdgeRef.current) return;
     if (hoverID !== hoverRef.current) {
       hoverRef.current = hoverID;
-      event.currentTarget.style.cursor = hoverID !== null ? "pointer" : "";
-      if (!decorative) onHoverRef.current?.(hoverID, { x: event.clientX, y: event.clientY });
-      drawGraph(size);
+      onHoverRef.current?.(hoverID, { x: event.clientX, y: event.clientY });
     }
+    hoverEdgeRef.current = edge;
+    event.currentTarget.style.cursor = hoverID !== null || edge ? "pointer" : "";
+    drawGraph(size);
   }
 
   function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
@@ -705,13 +748,22 @@ export function GraphCanvas({
     event.currentTarget.classList.remove("dragging");
     if (!drag || drag.pointerId !== event.pointerId) return;
     event.currentTarget.releasePointerCapture(event.pointerId);
-    if (drag.moved) return;
-    // A click without a drag selects the node under the pointer (navigation).
+    if (drag.moved || decorative || event.button !== 0) return;
     const node = drag.node ?? graphNodeAt(point);
-    if (node) onSelectRef.current(node.note_id, point);
+    if (node) return onSelectRef.current(node.note_id, point);
+    // A touch tap synthesizes a click after pointerup. Opening a modal now lets
+    // that click land on its backdrop or a line button. Consume it on the canvas.
+    pendingEdgeRef.current = graphEdgeAt(point)?.link;
+  }
+
+  function click() {
+    const edge = pendingEdgeRef.current;
+    pendingEdgeRef.current = undefined;
+    if (edge) onEdge?.(edge);
   }
 
   function pointerCancel(event: PointerEvent<HTMLCanvasElement>) {
+    pendingEdgeRef.current = undefined;
     pointersRef.current.delete(event.pointerId);
     dragRef.current = null;
     if (pinnedRef.current) {
@@ -724,10 +776,11 @@ export function GraphCanvas({
   }
 
   function clearHover(point: Point) {
-    if (hoverRef.current === null) return;
+    if (hoverRef.current === null && !hoverEdgeRef.current) return;
+    if (hoverRef.current !== null) onHoverRef.current?.(null, point);
     hoverRef.current = null;
+    hoverEdgeRef.current = undefined;
     if (canvasRef.current) canvasRef.current.style.cursor = "";
-    if (!decorative) onHoverRef.current?.(null, point);
     drawGraph(size);
   }
 
@@ -771,6 +824,7 @@ export function GraphCanvas({
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
       onPointerUp={pointerUp}
+      onClick={click}
       onPointerCancel={pointerCancel}
       onPointerLeave={pointerLeave}
     />

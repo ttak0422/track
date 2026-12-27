@@ -1298,6 +1298,82 @@ img.theme-asset-dark {
   color: var(--text);
 }
 
+.modal-card.graph-references {
+  width: min(560px, 92vw);
+  max-width: none;
+  max-height: 75dvh;
+  color: var(--text);
+  font: calc(14px * var(--font-scale, 1))/1.5 var(--font-sans);
+}
+
+.graph-references::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.graph-references header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.graph-references h2 {
+  margin: 0;
+  font-size: calc(18px * var(--font-scale, 1));
+}
+
+.graph-reference-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.graph-references .graph-reference-list h3 {
+  margin: 8px 0 4px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+.graph-reference-row,
+.graph-reference-back {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.graph-reference-row:is(:hover, :focus-visible),
+.graph-reference-back:is(:hover, :focus-visible) {
+  color: var(--text);
+}
+
+.graph-references button:focus-visible {
+  outline: 2px solid var(--mark);
+  outline-offset: -2px;
+}
+
+.graph-reference-row > span:last-child {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.graph-reference-excerpt {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* The calendar view: a month grid of note activity spanning the full reader width (unlike the day
    page's narrow text column, a grid earns the space). A day cell lists the top notes active that day
    and links to its /day page; empty days are inert, matching the activity grid's no-creation-path
