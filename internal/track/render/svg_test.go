@@ -103,7 +103,11 @@ func goldenCases() map[string]viewspec.Resolved {
 			},
 		},
 		"line-overlay": {
-			Spec: viewspec.Spec{Title: "Overlaid"}, Chart: viewspec.ChartLine,
+			// Pin the series color to check that overlays leave the custom
+			// line and its legend swatch in sync across palette changes.
+			Spec: viewspec.Spec{Title: "Overlaid", Encoding: viewspec.Encoding{
+				Color: &viewspec.Channel{Field: "name", Colors: map[string]string{"Index": "#4e79a7"}},
+			}}, Chart: viewspec.ChartLine, ColorSeries: 1,
 			Labels:  xy,
 			Series:  []viewspec.Series{{Label: "Index", Values: []float64{1, 2, 3}}},
 			Markers: []viewspec.Marker{{At: "b", Label: "event"}},
