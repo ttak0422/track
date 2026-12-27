@@ -72,6 +72,24 @@ func (s seriesStyle) dashArray() string {
 	return ""
 }
 
+// chartGeometry also supplies the reference canvas for readability checks.
+func chartGeometry(res viewspec.Resolved) svgGeom {
+	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 56}
+	switch res.Chart {
+	case viewspec.ChartHeatmap:
+		g.left, g.right = 110, 72
+	case viewspec.ChartTimeline:
+		g.left = 110
+	case viewspec.ChartBubble:
+		g.bottom = 40
+	case viewspec.ChartGauge:
+		g = svgGeom{w: 300, h: 220}
+	default:
+		g.top, g.bottom = markerBoxMargins(res)
+	}
+	return g.sized(res.Spec.Figure)
+}
+
 // Render produces a complete SVG document for the resolved spec.
 func (SVG) Render(res viewspec.Resolved) (string, error) {
 	res, err := res.WithEmphasis()
@@ -96,8 +114,7 @@ func (SVG) Render(res viewspec.Resolved) (string, error) {
 	case viewspec.ChartGauge:
 		return renderGauge(res), nil
 	}
-	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 56}.sized(res.Spec.Figure)
-	g.top, g.bottom = markerBoxMargins(res)
+	g := chartGeometry(res)
 	lo, hi := valueRange(res)
 
 	var b strings.Builder
@@ -987,7 +1004,7 @@ func writeLegend(b *strings.Builder, g svgGeom, res viewspec.Resolved) {
 // line/bar/scatter charts). Each y series is a color; a point missing x or y is skipped and a
 // missing/non-positive radius falls back to a small default, mirroring the ECharts bubble renderer.
 func renderBubble(res viewspec.Resolved) string {
-	g := svgGeom{w: 800, h: 480, left: 56, right: 16, top: 40, bottom: 40}.sized(res.Spec.Figure)
+	g := chartGeometry(res)
 	xlo, xhi, ylo, yhi := bubbleRange(res.Series)
 
 	var b strings.Builder
@@ -1083,7 +1100,7 @@ func renderGauge(res viewspec.Resolved) string {
 	if g == nil {
 		g = &viewspec.Gauge{}
 	}
-	canvas := svgGeom{w: 300, h: 220}.sized(res.Spec.Figure)
+	canvas := chartGeometry(res)
 	cx, cy, r := 150.0, 150.0, 96.0
 	if res.Spec.Figure != nil {
 		cx, cy = canvas.w/2, canvas.h-100

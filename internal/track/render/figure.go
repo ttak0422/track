@@ -49,6 +49,13 @@ const figureCSS = `<style>
 </style>
 `
 
+func htmlFigureHeight(f *viewspec.Figure) int {
+	if f.Height != 0 {
+		return f.Height
+	}
+	return 360
+}
+
 // writeFigure is shared by single-chart pages and composed articles. The
 // option has already validated the source URLs. All other fields are text.
 func writeFigure(b *strings.Builder, id string, spec viewspec.Spec) {
@@ -67,10 +74,7 @@ func writeFigure(b *strings.Builder, id string, spec viewspec.Spec) {
 	line(f.Subtitle)
 	line(f.Guide)
 	b.WriteString("</header>\n")
-	height := f.Height
-	if height == 0 {
-		height = 360
-	}
+	height := htmlFigureHeight(f)
 	fmt.Fprintf(b, `<div class="chart-wrap" id="%s" role="img" aria-label="%s" style="height:%dpx"></div>`+"\n",
 		id, title, height)
 	if f.Caption != "" || f.Author != "" || len(f.Sources) > 0 || f.Hint != "" {
