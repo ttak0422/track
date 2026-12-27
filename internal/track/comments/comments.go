@@ -1,6 +1,7 @@
 package comments
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -24,6 +25,9 @@ type Passage struct {
 	After  string `json:"after"`
 	Offset int    `json:"offset"`
 	ETag   string `json:"etag"`
+	// If the saved source already had indistinguishable copies, a lone
+	// survivor after an edit need not be the one the author selected.
+	RepeatedContext bool `json:"repeated_context,omitempty"`
 }
 
 type Message struct {
@@ -248,9 +252,19 @@ func Access(vault, path string, id int64, req *Change) (File, error) {
 			return File{}, fmt.Errorf("%w: note changed, select again", ErrConflict)
 		}
 		if p.Start != nil {
-			if _, err := Select(raw, *p.Start, p.End); err != nil {
+			selection, err := Select(raw, *p.Start, p.End)
+			if err != nil {
 				return File{}, err
 			}
+			if selection.Quote != p.Quote {
+				return File{}, ErrInvalid
+			}
+			// Derive evidence from the saved bytes, after hashing the request
+			// for retries. Search one byte past the first hit to include overlaps.
+			context := raw[*p.Start-len(selection.Before) : p.End+len(selection.After)]
+			first := bytes.Index(raw, context)
+			selection.RepeatedContext = bytes.Contains(raw[first+1:], context)
+			change.Passage = &selection
 		}
 	}
 	if err := c.apply(change); err != nil {

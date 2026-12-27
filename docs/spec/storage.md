@@ -88,6 +88,11 @@ Indexing creates daily journals by default. Use `journal: false` when a vault sh
 daily journals, for example a public documentation repository.
 
 `.track/notes/` contains versioned sidecar metadata. Passage threads live in `.track/comments/`.
+New source selections record `repeated_context: true` when the quote and its bounded context
+occur more than once in the saved body. Original offsets still identify the selected copy in
+that version. After an edit, a single surviving copy cannot prove which copy it was. Older
+selections lack this evidence and keep the previous unique-match behavior until reattached.
+
 Source versions have their own immutable records in `.track/sources/`. Only an explicit deletion
 with `track rm` moves a document to `.track/trash/`. Index reconciliation leaves a missing body's
 sidecar in place so `track doctor` can report it as an orphan.

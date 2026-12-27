@@ -66,6 +66,9 @@ Editing notes ~
                     Comment on a characterwise selection. Without a selection,
                     open the thread list. Use retry for a pending comment or
                     reattach to choose a new passage for an existing thread.
+                    A reattach label flags a missing or ambiguous passage or
+                    one without a source range. The original quote and replies
+                    stay available even when no line count can be shown.
 
 Links and navigation ~
                                                                *track-follow*

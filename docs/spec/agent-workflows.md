@@ -305,6 +305,14 @@ track metrics dashboard --dashboard grafana.json --out monitor.md
 track metrics alert --rules rules.yaml --capture "Monitor#Signals"
 ```
 
+### Locating an existing comment
+
+`track comment list` returns the original selection in `passage`. Use its UTF-8 byte
+offsets only when the saved body matches its `etag`. On a different version,
+`passage.repeated_context: true` means the original quote with its surrounding text
+matched more than once. Require an explicit new selection even if only one copy remains.
+Do not infer location from the independent `resolved` flag.
+
 ## Backup and deletion
 
 Finish syncing and pause edits before making a recovery copy with `track backup --out /independent-backup/notes.tar.gz`. The archive includes note bodies, metadata, assets, comments and saved sources. See [backup](backup.md) for validation and recovery.
