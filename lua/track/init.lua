@@ -5,8 +5,8 @@ local client = require("track.client")
 
 local M = {}
 
-function M.dump()
-   return client.run({ "dump" })
+function M.dump(...)
+   return client.run({ "dump", ... })
 end
 
 function M.setup(opts)

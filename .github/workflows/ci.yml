@@ -206,6 +206,12 @@ jobs:
           export TRACK_CACHE_DIR="$(mktemp -d)"
           nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_link_completion_retrigger.lua'
 
+      - name: Neovim packaged help and topic completion
+        run: |
+          export TRACK_VAULT="$(mktemp -d)"
+          export TRACK_CACHE_DIR="$(mktemp -d)"
+          nix run .#test-nvim -- --headless '+luafile scripts/e2e/nvim_help.lua'
+
       - name: Neovim include <CR> E2E
         run: |
           export TRACK_VAULT="$(mktemp -d)"

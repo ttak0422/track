@@ -229,10 +229,10 @@ func LoadAt(vaultPath string) (*Config, error) {
 
 func load(fixedVault string) (*Config, error) { return loadPolicy(fixedVault, true) }
 
-// LoadForCachedSearch resolves the same registry and cache paths as Load.
-// The refresh process owns the vault-wide title audit. This provisional
-// configuration may only be used to read an already published index.
-func LoadForCachedSearch(fixedVault string) (*Config, error) {
+// LoadForInspection resolves the registry and cache paths without a vault-wide
+// title audit. The provisional configuration is only for inspecting the layout
+// or reading an already published index. Refreshes and writes require Load.
+func LoadForInspection(fixedVault string) (*Config, error) {
 	return readConfig(fixedVault, configChecks{canonicalRegistry: true})
 }
 
