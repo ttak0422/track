@@ -142,6 +142,65 @@ destination, resolve input or output conflicts and retry with an unused name.
 An interrupted process can leave a hidden `.track-*.partial` sibling containing
 private copies. Inspect and remove only the interrupted run's staging directory.
 
+## Directory import
+
+```sh
+track import-dir --src DIR --out NEW_DIR [--apply TOKEN]
+```
+
+This command creates a new v1 copy from plain Markdown, following the separate
+copy model of [ADR 0087](../adr/0087-v1-documents-and-workspace.md). It never
+writes to an active vault, changes registration or merges with an existing
+destination. It takes explicit source and output paths and refuses `--vault`.
+
+### Preview
+
+Without `--apply` the command only reads input. A successful JSON plan has
+`applied: false`, canonical `source` and `destination`, `files`, `rewritten_links`,
+`diff`, `skipped` and `token`. The diff contains complete before and after lines.
+Keep the plan private. Line numbers are one-based in the source files.
+
+- Enumerate visible regular UTF-8 `.md` files recursively, including uppercase
+  extensions. Ignore dot names and non-Markdown files. Refuse a `.track` marker,
+  a visible symbolic link, legacy footmatter, incomplete reads and empty input.
+- Assign pages in relative path order. The first ID is the preview's Unix
+  second multiplied by 1,000. Later IDs advance by one. Creation dates use the
+  preview day in UTC. A new preview can assign a new set of IDs.
+- Each file entry contains the relative `source` name, source `sha256`, page `id`
+  and `path`, `title` and `title_source`. Prefer the first ATX H1, then the
+  frontmatter title, then the filename stem. Headings and YAML remain in the
+  body. Duplicate titles and titles reserved by `id-v1` fail the plan.
+- For top-level files only, pin `slug` using the previous directory publisher's
+  one-based ordering of filename stems and the existing `site.PublishID`
+  formatter. Restoring those URLs requires the same set of top-level names.
+  Duplicate top-level stems are invalid. Nested pages use normal ID-based URLs.
+
+Relative inline Markdown links to imported files retain their labels, titles,
+queries and fragments. The new destination is the numeric file in `page/`.
+Wiki references and includes to unique local titles, basenames and relative
+paths become `id-v1` links with labels and anchors preserved. Bare ambiguous
+keys fail the plan. Use an explicit `./` or `../` path to disambiguate. Missing
+document targets, qualified wiki references and unsafe labels stay in place
+and appear in `skipped`. No link triggers a file read. Fences, inline code,
+images and external URLs stay intact. Reference definitions, assets and
+legacy site settings are outside the conversion scope.
+
+### Apply and recovery
+
+`--apply TOKEN` rebuilds the preview. The token binds both resolved directories,
+the input names and hashes, the assigned IDs, link conversions and all planned
+file bytes. An unmatched token fails without publishing. Pause concurrent
+edits and sync until the copy is verified.
+
+A private directory holds `page/<id>.md`, versioned sidecars,
+`link_format: id-v1` settings and a relative `.track/import-dir.json` array matching `files`.
+The command initializes the remaining v1 directories, builds a strict temporary
+index, reads the pages back, rescans the source and verifies the saved bytes.
+The same no-replace directory publication and recovery limits as
+[batch export](#batch-export) apply. A successful result has `applied: true`.
+Inspect the copy before switching clients. The original files remain available
+for rollback.
+
 ## Backup archives
 
 Use [`track backup`](backup.md) for recovery. Its checksummed archive includes bodies, sidecars,
@@ -174,4 +233,3 @@ The `--base-url` flag adds social metadata, sitemap and robots files. Vault apps
 
 - **Additional renderers** (e.g. HTML). Formats that need paragraph or list structure would require extending the Scan stage, not just the renderer (see [ADR 0011](../adr/0011-markdown-export-pipeline.md)).
 - **Per-note export exclusion** (an `org`-style `:noexport:` equivalent) so a note can opt out of batch export. This is no longer speculative: `export-site --all` already ships one exclusion, and it is hardcoded — journals, because indexing writes them without anyone asking and the set of them records which days their author worked. That is the right default and the wrong shape for a rule; a sidecar opt-out would state it once, per note, and let `--all` mean "every note that has not opted out" instead of "every note, except the kind we decided about in code".
-- **Directory import.** Publishing a directory of plain Markdown was directory mode's job, and removing it (ADR 0059) removed that path with no command in its place: turning a directory into a vault today means writing `note/<id>.md` files and sidecars by hand, which is how `docs/help` was migrated. A `track import-dir` would assign ids, take each file's first H1 as the title, and pin `slug:` so an already-published directory keeps its URLs — the three things that migration actually did.
