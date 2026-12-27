@@ -1,7 +1,7 @@
 {
   "version": 2,
   "mark": "candlestick",
-  "title": "Candlestick with MA and volume",
+  "title": "Candles and volume",
   "data": {
     "kind": "price",
     "records": [

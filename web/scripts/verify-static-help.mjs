@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
 
 const [siteDir, base, canonical] = process.argv.slice(2);
@@ -41,19 +42,76 @@ function parse(html, options) {
   return dom.window;
 }
 
+// The placeholder also renders when a browser-incompatible dependency breaks
+// startup. Send the published example through the actual bundled worker.
+async function verifyLikeC4(diagrams) {
+  const example = diagrams.querySelector(".likec4-diagram + .code-block code")?.textContent;
+  const model = example?.match(/^```likec4\n([\s\S]*?)\n```$/m)?.[1];
+  assert(model, "expected a copyable LikeC4 model");
+  const assets = join(root, "assets");
+  const worker = readdirSync(assets).find((file) => /^likec4\.worker-.*\.js$/.test(file));
+  assert(worker, "missing LikeC4 worker bundle");
+  const previous = globalThis.self;
+  let result;
+  try {
+    globalThis.self = { postMessage(message) { result = message; } };
+    await import(pathToFileURL(join(assets, worker)));
+    await self.onmessage({ data: model });
+  } finally {
+    if (previous === undefined) delete globalThis.self;
+    else globalThis.self = previous;
+  }
+  assert.equal(result?.status, "ready", result?.message);
+  assert.deepEqual(result.views.map((view) => view.id), ["overview", "components"]);
+  for (const view of result.views) assert.match(view.svg, /<svg\b/);
+}
+
 try {
   const home = parse(readFileSync(join(root, "index.html"), "utf8")).document;
   assert(home.querySelector(".note-preview")?.textContent.trim(), "home must have a prerendered body");
   assert.equal(home.querySelector('meta[property="og:url"]')?.content, `${canonical.replace(/\/$/, "")}/`);
 
-  let notePath;
+  const pages = new Map();
   for (const slug of readdirSync(join(root, "notes"))) {
     const html = readFileSync(join(root, "notes", slug, "index.html"), "utf8");
-    if (html.includes('<meta property="og:title" content="Static apps">')) {
-      notePath = `${base}notes/${slug}/`;
-      break;
-    }
+    const { document } = parse(html, { url: `${origin}${base}notes/${slug}/` });
+    pages.set(document.querySelector('meta[property="og:title"]')?.content, document);
   }
+  // Code samples alone cannot exercise the reader. Inspect the actual components in the
+  // prerendered note, including the placeholders that hydrate as the reader scrolls.
+  function preview(title) {
+    const body = pages.get(title)?.querySelector(".note-preview");
+    assert(body, `Missing help page: ${title}`);
+    return body;
+  }
+  const diagrams = preview("Diagrams");
+  assert(diagrams.querySelectorAll(".markdown-view > .mermaid-diagram").length >= 5,
+    "expected two Mermaid diagrams, Graphviz and two D2 layouts");
+  for (const selector of [".pele-diagram", ".graphviz-diagram", ".likec4-diagram", ".drawio-diagram"]) {
+    assert(diagrams.querySelector(selector), `Missing diagram example: ${selector}`);
+  }
+  await verifyLikeC4(diagrams);
+  assert(preview("Mindmaps").querySelectorAll(".mindmap-diagram svg").length >= 2);
+  assert(preview("Maps").querySelector(".map-fence"));
+  const charts = preview("Charts");
+  assert(charts.querySelector(".viewspec-chart[aria-label='Notes per week']"));
+  assert.equal(charts.querySelectorAll(".metrics-dashboard-panel .viewspec-chart").length, 3);
+
+  const embeds = preview("Embeds");
+  for (const selector of [".image-caption", ".text-asset", ".embed-video iframe", ".embed-map iframe", ".embed-tweet", ".ogp-card"]) {
+    assert(embeds.querySelector(selector), `Missing embed example: ${selector}`);
+  }
+  for (const [selector, file] of [
+    ["img.embed-image", "logo.png"], [".pdf-deck-open", "slides.pdf"], [".embed-html iframe[sandbox]", "demo.html"],
+  ]) {
+    const element = embeds.querySelector(selector);
+    const href = element?.getAttribute("src") ?? element?.getAttribute("href");
+    assert(href?.startsWith(`${base}assets/`), `Missing or misbased embed: ${file}`);
+    assert.deepEqual(readFileSync(join(root, href.slice(base.length))),
+      readFileSync(new URL(`../../docs/help/assets/${file}`, import.meta.url)), file);
+  }
+
+  const notePath = pages.get("Static apps")?.location.pathname;
   assert(notePath, "Static apps note must exist directly under output/notes");
   const noteResponse = await fetch(origin + notePath);
   assert.equal(noteResponse.status, 200);

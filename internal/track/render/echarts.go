@@ -111,16 +111,16 @@ func echartsOption(res viewspec.Resolved) (map[string]any, error) {
 	return opt, nil
 }
 
-// applyGrid stretches the plot across the container so it lines up with the left-aligned title,
-// with containLabel keeping the axis labels inside the edges instead of ECharts' default 10%
-// side margins. The heatmap keeps right-hand room for its vertical visualMap ramp.
+// Keep the axes inside the space below the legend, even in narrow dashboard
+// panels. ECharts 6 includes axis names and end ticks in these bounds, while
+// the older containLabel layout can draw them over the legend or off canvas.
 func applyGrid(opt map[string]any, t viewspec.ChartType) {
 	if t == viewspec.ChartTreemap {
 		return // not a cartesian form: the treemap series carries its own placement
 	}
 	g := gridOf(opt)
 	g["left"] = echartsInset
-	g["containLabel"] = true
+	g["outerBoundsMode"] = "same"
 	if t == viewspec.ChartHeatmap {
 		g["right"] = 90
 		return
@@ -238,9 +238,17 @@ func buildSeriesChart(opt map[string]any, res viewspec.Resolved) {
 	}
 	// Line/scatter-only category plots meet the edge of the category range. Bars and areas need the
 	// half-category padding so their first and last marks are not clipped.
-	opt["xAxis"] = map[string]any{
-		"type": "category", "data": res.Labels, "boundaryGap": axisHasBaselineForm[0] || axisHasBaselineForm[1] || axisHasBaselineForm[2],
+	boundaryGap := axisHasBaselineForm[0] || axisHasBaselineForm[1] || axisHasBaselineForm[2]
+	x := map[string]any{"type": "category", "data": res.Labels, "boundaryGap": boundaryGap}
+	if !boundaryGap && len(res.Labels) > 1 {
+		// Keep the first and last labels inside the plot when ECharts changes
+		// its tick interval in response to the available width.
+		x["axisLabel"] = map[string]any{
+			"alignMinLabel": "left", "alignMaxLabel": "right",
+			"showMinLabel": true, "showMaxLabel": true,
+		}
 	}
+	opt["xAxis"] = x
 
 	nAxes := 1
 	for _, s := range res.Series {

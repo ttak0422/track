@@ -113,6 +113,8 @@ export function applyChartTheme(
   }
   for (const axis of [...asArray(opt.xAxis), ...asArray(opt.yAxis)]) {
     axis.axisLabel = { ...axis.axisLabel, color: t.muted };
+    // Otherwise ECharts inherits the faint axis line color for the unit.
+    if (axis.name) axis.nameTextStyle = { color: t.muted, ...axis.nameTextStyle };
     axis.axisLine = { ...axis.axisLine, lineStyle: { ...axis.axisLine?.lineStyle, color: t.line } };
     axis.splitLine = {
       ...axis.splitLine,

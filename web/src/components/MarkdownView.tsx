@@ -455,6 +455,13 @@ function NoteTitle({ title, copy, id, node }: ElementProps & { title: string; co
   );
 }
 
+function MapBlock({ text, lang, node }: ElementProps & { text: string; lang: string }) {
+  // Focusing a marker link opens a preview and rerenders the note before the click.
+  // A new markers array would tear down Leaflet and remove the focused link.
+  const map = useMemo(() => parseMapFence(text), [text]);
+  return map ? <MapFence {...map} /> : <CodeBlock lang={lang} text={text} copyLineProperties={copyLineProperties(node)} />;
+}
+
 const markdownComponents = {
   tracktitle: NoteTitle,
   a: ({ node, href, children }: ElementProps & { href?: string; children?: ReactNode }) => {
@@ -503,9 +510,7 @@ const markdownComponents = {
       const normalized = normalizeCodeLanguage(lang);
       if (normalized === "map") {
         const meta = typeof code.data?.meta === "string" ? code.data.meta : "";
-        const parsed = meta.trim() ? null : parseMapFence(text);
-        if (!parsed) return <CodeBlock lang={lang} text={text} copyLineProperties={copyLineProperties(node)} />;
-        return <MapFence {...parsed} />;
+        if (!meta.trim()) return <MapBlock text={text} lang={lang} node={node} />;
       }
       if (normalized === "mermaid") {
         return <MermaidDiagram text={text} />;

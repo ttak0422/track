@@ -493,6 +493,11 @@ func TestEChartsCategoryAxesFollowSeriesForms(t *testing.T) {
 		if x["boundaryGap"] != false || y["scale"] != true {
 			t.Fatalf("line should use an edge-to-edge category axis and scaled value axis: x=%v y=%v", x, y)
 		}
+		labels := x["axisLabel"].(map[string]any)
+		if labels["alignMinLabel"] != "left" || labels["alignMaxLabel"] != "right" ||
+			labels["showMinLabel"] != true || labels["showMaxLabel"] != true {
+			t.Fatalf("expected both end labels to face into the plot: %v", labels)
+		}
 		gap := y["boundaryGap"].([]any)
 		if gap[0] != "6%" || gap[1] != "12%" {
 			t.Fatalf("scaled line axis should have breathing room on both ends: %v", gap)
@@ -575,12 +580,16 @@ func TestEChartsLegendAndSingleSeriesLabel(t *testing.T) {
 
 	t.Run("multiple series use a compact scrolling legend", func(t *testing.T) {
 		res := resolvedChart(viewspec.ChartLine, "a", []float64{1, 2})
+		res.Spec.Encoding.Y = []viewspec.Channel{{Field: "value", AxisName: "percentage_point"}}
 		res.Series = append(res.Series, viewspec.Series{Label: "b", Values: []float64{2, 3}})
 		opt := echartsOptionForTest(t, res)
 		legend := opt["legend"].(map[string]any)
 		grid := opt["grid"].(map[string]any)
 		if legend["type"] != "scroll" || legend["top"] != float64(34) || grid["top"] != float64(62) {
 			t.Fatalf("title legend should scroll in the compact header: legend=%v grid=%v", legend, grid)
+		}
+		if grid["outerBoundsMode"] != "same" || grid["containLabel"] == true {
+			t.Fatalf("axis names and tick labels must fit below the legend: %v", grid)
 		}
 	})
 }
