@@ -735,8 +735,9 @@ track render --spec <spec.json> --out <file> [--renderer echarts]
 track render --spec <article.md> --out <file.html> [--data-dir DIR] [--layout beside]
 ```
 
-- Loads and validates the spec, resolves its data source relative to the spec file, reads the JSONL,
-  renders, and **writes the result to `--out`** (both `--spec` and `--out` are required).
+- Writing a document requires `--spec` and `--out`. Rendering resolves JSON
+  chart sources relative to the spec file. Markdown uses the explicit data
+  directory described above.
 - `.md` and `.markdown` files and JSON with a top-level `blocks` array
   produce an **article**. Other JSON describes a single chart. The output
   must be a different file from the input.
