@@ -22,8 +22,22 @@ func (s *Server) documentLinks(uri string) ([]documentLink, error) {
 	if err != nil {
 		return nil, err
 	}
-	var links []documentLink
-	for _, ref := range link.Refs(text) {
+	// Resolving a note's editor URI can read metadata, verify its alias and
+	// inspect every open document. Do it once per local note in this response.
+	// The next request must see changes to titles and open buffer ownership.
+	targets := make(map[int64]protocol.URI)
+	localTarget := func(kind string, id int64) protocol.URI {
+		if target, ok := targets[id]; ok {
+			return target
+		}
+		target := protocol.URI(s.uriForPath(s.notePath(kind, id)))
+		targets[id] = target
+		return target
+	}
+
+	refs := link.Refs(text)
+	links := make([]documentLink, 0, len(refs))
+	for _, ref := range refs {
 		// The qualifier gate runs before the local dictionary, mirroring the indexer.
 		if res, _, _, state := s.resolveQualified(ref.Text); state != notQualified {
 			if state == crossResolved {
@@ -44,7 +58,7 @@ func (s *Server) documentLinks(uri string) ([]documentLink, error) {
 		if hasCurrentID && kw.NoteID == currentID && ref.Heading == "" {
 			continue
 		}
-		target := protocol.URI(s.uriForPath(s.notePath(kw.FileKind, kw.NoteID)))
+		target := localTarget(kw.FileKind, kw.NoteID)
 		links = append(links, documentLink{
 			Range:   newRange(ref.Line, ref.StartByte, ref.Line, ref.EndByte),
 			Target:  &target,
@@ -56,11 +70,8 @@ func (s *Server) documentLinks(uri string) ([]documentLink, error) {
 		if !ok || hasCurrentID && n.NoteID == currentID && ref.Fragment == "" {
 			continue
 		}
-		target := protocol.URI(s.uriForPath(s.notePath(n.FileKind, n.NoteID)))
+		target := localTarget(n.FileKind, n.NoteID)
 		links = append(links, documentLink{Range: newRange(ref.Line, ref.Start, ref.Line, ref.End), Target: &target, Tooltip: n.Title})
-	}
-	if links == nil {
-		links = []documentLink{}
 	}
 	return links, nil
 }

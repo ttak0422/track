@@ -58,7 +58,7 @@ local function cached_title(note_buf)
    local metadata = require("track.title").metadata(note_buf)
    return metadata and metadata.title
 end
-assert(cached_title(target_buf) == "設計")
+assert(vim.wait(3000, function() return cached_title(target_buf) == "設計" end), "target title did not load")
 
 local function resolved(title)
    return cli("resolve", "--term", title).note_id

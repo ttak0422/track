@@ -28,7 +28,10 @@ assert_true(vim.fn.isdirectory(vault .. "/note") == 0, "initial vault should not
 assert_true(vim.fn.isdirectory(vault .. "/journal") == 0, "initial vault should not have journal dir")
 
 vim.cmd.enew()
-local seed = vault .. "/note/100.md"
+-- The seed and even its kind directory do not exist yet.
+local shortcut = vim.fn.tempname()
+assert(vim.uv.fs_symlink(vault, shortcut))
+local seed = shortcut .. "/note/100.md"
 vim.api.nvim_buf_set_name(0, seed)
 vim.api.nvim_buf_set_lines(0, 0, -1, false, { "# Seed", "", "[x](<" })
 vim.bo.filetype = "markdown"
@@ -122,5 +125,6 @@ assert_true(
 local journal_resolved = run_json({ "resolve", "--term", today })
 assert_true(journal_resolved.found == true, "journal action should write sidecar title: " .. vim.inspect(journal_resolved))
 
+assert(vim.uv.fs_unlink(shortcut))
 print("track-e2e: PASS nvim action links")
 vim.cmd("qa!")
