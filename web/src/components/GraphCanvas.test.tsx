@@ -266,3 +266,88 @@ describe("GraphCanvas hover release", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 });
+
+describe("GraphCanvas link picking", () => {
+  const edge = { ...graph.edges[0], source_lines: [4] };
+  const midpoint = { pointerId: 1, button: 0, clientX: 400, clientY: 300 };
+
+  function mountEdge(props = {}) {
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private notify: (entries: unknown[]) => void) {}
+      observe() { this.notify([{ contentRect: { width: 800, height: 600 } }]); }
+      disconnect() {}
+    });
+    const onSelect = vi.fn();
+    const onEdge = vi.fn();
+    const { container } = render(
+      <GraphCanvas graph={{ ...graph, edges: [edge] }} resetToken={0} onSelect={onSelect} onEdge={onEdge} {...props} />,
+    );
+    const canvas = container.querySelector("canvas")!;
+    canvas.setPointerCapture = vi.fn();
+    canvas.releasePointerCapture = vi.fn();
+    return { canvas, onSelect, onEdge };
+  }
+
+  it("picks a line at a constant screen distance after zooming and gives the endpoint to the node", () => {
+    const { canvas, onSelect, onEdge } = mountEdge();
+    fireEvent.wheel(canvas, { ...midpoint, ctrlKey: true, deltaY: -650 });
+    fireEvent.pointerMove(canvas, { ...midpoint, clientY: 305 });
+    expect(canvas.style.cursor).toBe("pointer");
+    fireEvent.pointerMove(canvas, { ...midpoint, clientY: 307 });
+    expect(canvas.style.cursor).toBe("");
+    fireEvent.pointerDown(canvas, midpoint);
+    fireEvent.pointerUp(canvas, midpoint);
+    // Opening on pointerup would let the tap's trailing click hit the new dialog.
+    expect(onEdge).not.toHaveBeenCalled();
+    fireEvent.click(canvas, midpoint);
+    expect(onEdge).toHaveBeenCalledWith(edge);
+    expect(onSelect).not.toHaveBeenCalled();
+    const [x, y] = context.moveTo.mock.calls.at(-1)!;
+    const [tx, ty] = context.translate.mock.calls.at(-1)!;
+    const [scale] = context.scale.mock.calls.at(-1)!;
+    const node = { ...midpoint, clientX: tx + scale * x, clientY: ty + scale * y };
+    fireEvent.pointerDown(canvas, node);
+    fireEvent.pointerUp(canvas, node);
+    fireEvent.click(canvas, node);
+    expect(onSelect).toHaveBeenCalledWith("center", expect.any(Object));
+    expect(onEdge).toHaveBeenCalledOnce();
+  });
+
+  it("does not follow a line on pan, cancellation, pinch or secondary click", () => {
+    const { canvas, onEdge } = mountEdge();
+    const start = { ...midpoint, button: 2 };
+    fireEvent.pointerDown(canvas, start);
+    fireEvent.pointerUp(canvas, start);
+    fireEvent.click(canvas, start);
+    fireEvent.pointerDown(canvas, midpoint);
+    fireEvent.pointerCancel(canvas, midpoint);
+    fireEvent.pointerUp(canvas, midpoint);
+    fireEvent.click(canvas, midpoint);
+    const second = { ...midpoint, pointerId: 2, clientX: 440 };
+    fireEvent.pointerDown(canvas, midpoint);
+    fireEvent.pointerDown(canvas, second);
+    fireEvent.pointerUp(canvas, second);
+    fireEvent.pointerUp(canvas, midpoint);
+    fireEvent.click(canvas, midpoint);
+    const end = { ...midpoint, clientY: 350 };
+    fireEvent.pointerDown(canvas, midpoint);
+    fireEvent.pointerMove(canvas, end);
+    fireEvent.pointerUp(canvas, end);
+    fireEvent.click(canvas, end);
+    expect(onEdge).not.toHaveBeenCalled();
+    fireEvent.pointerDown(canvas, end);
+    fireEvent.pointerUp(canvas, end);
+    fireEvent.click(canvas, end);
+    expect(onEdge).toHaveBeenCalledWith(edge);
+  });
+
+  it.each([{ decorative: true }, { graph }])("leaves decorative and unlocated lines inert", (props) => {
+    const { canvas, onEdge } = mountEdge(props);
+    fireEvent.pointerMove(canvas, midpoint);
+    expect(canvas.style.cursor).toBe("");
+    fireEvent.pointerDown(canvas, midpoint);
+    fireEvent.pointerUp(canvas, midpoint);
+    fireEvent.click(canvas, midpoint);
+    expect(onEdge).not.toHaveBeenCalled();
+  });
+});

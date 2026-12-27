@@ -131,8 +131,9 @@ type jsonGraphNode struct {
 }
 
 type jsonGraphEdge struct {
-	SourceID string `json:"source_id"`
-	TargetID string `json:"target_id"`
+	SourceID    string `json:"source_id"`
+	TargetID    string `json:"target_id"`
+	SourceLines []int  `json:"source_lines,omitempty"`
 }
 
 type jsonGraph struct {
@@ -423,10 +424,7 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 			Size: store.GraphSizeLevel(publicCounts[i]), AreaScore: areaScores[i],
 		})
 	}
-	gEdges := make([]jsonGraphEdge, 0, len(edges))
-	for _, e := range edges {
-		gEdges = append(gEdges, jsonGraphEdge{SourceID: slugOf(docPtr(byID, e.src)), TargetID: slugOf(docPtr(byID, e.dst))})
-	}
+	gEdges := graphEdges(edges, byID, keyDocs, searchBodies)
 	// CenterID is empty for the whole-set graph: there is no centered node, and no slug ever equals "".
 	if err := bundle.writeJSON("graph.json",
 		map[string]any{"graph": jsonGraph{CenterID: "", Nodes: nodes, Edges: gEdges}}); err != nil {
