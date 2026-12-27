@@ -267,6 +267,25 @@ Read a full portable Markdown rendering:
 track export --id 1781314534000
 ```
 
+Write linked copies into a fresh directory outside the selected vault. Exactly one
+selection is required. Tag matching is exact, and a search uses every match in the
+active vault with `--scope all|title|body|path`. The first three selections exclude
+journals unless `--include-journals` is present. Multiple explicit IDs select exactly
+those documents. One ID still uses file output.
+
+```sh
+track export --all --include-journals --out ./all-documents
+track export --tag guides --out ./guides
+track export --query searchable --scope body --out ./matches
+track export --id 101,102 --frontmatter --out ./pair
+```
+
+Read `files[].id` and `files[].path` relative to the returned `path`. `linked` counts
+document links kept and `flattened` counts those reduced to text. No attachments
+are copied. Treat a partial index, missing ID, empty result or output conflict as
+a failure. The [batch export contract](export.md#batch-export) covers retry and
+platform limits.
+
 Typical creation loop:
 
 1. `track open --title X` for an idempotent target.

@@ -255,6 +255,9 @@ Usage:
                                         write canonical vault files with checksums, outside the vault (JSON)
   track export (--id N | --title S | --path P) [--out F] [--frontmatter]
                                         write a note out as Markdown (stdout, or JSON path with --out)
+  track export (--all | --tag TAG | --query TEXT [--scope S] | --id N --id M ...)
+                                        [--include-journals] [--frontmatter] --out NEW_DIR
+                                        write a linked Markdown selection from this vault (JSON)
   track web [--addr 127.0.0.1:8765] [--root N] [--frontend DIR]
                                         browse this vault locally, read only (Ctrl-C to stop)
   track export-site (--all | --id N ...) [--root N] [--calendar] [--share]
