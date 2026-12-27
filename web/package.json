@@ -22,6 +22,7 @@
     "d3-force": "3.0.1",
     "dompurify": "3.5.2",
     "echarts": "^6.1.0",
+    "eventemitter3": "5.0.4",
     "katex": "^0.18.10",
     "langium": "4.4.0",
     "leaflet": "^1.9.4",

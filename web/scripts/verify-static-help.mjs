@@ -7,6 +7,7 @@ import { once } from "node:events";
 import { readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
 
 const [siteDir, base, canonical] = process.argv.slice(2);
@@ -41,6 +42,30 @@ function parse(html, options) {
   return dom.window;
 }
 
+// The placeholder also renders when a browser-incompatible dependency breaks
+// startup. Send the published example through the actual bundled worker.
+async function verifyLikeC4(diagrams) {
+  const example = diagrams.querySelector(".likec4-diagram + .code-block code")?.textContent;
+  const model = example?.match(/^```likec4\n([\s\S]*?)\n```$/m)?.[1];
+  assert(model, "expected a copyable LikeC4 model");
+  const assets = join(root, "assets");
+  const worker = readdirSync(assets).find((file) => /^likec4\.worker-.*\.js$/.test(file));
+  assert(worker, "missing LikeC4 worker bundle");
+  const previous = globalThis.self;
+  let result;
+  try {
+    globalThis.self = { postMessage(message) { result = message; } };
+    await import(pathToFileURL(join(assets, worker)));
+    await self.onmessage({ data: model });
+  } finally {
+    if (previous === undefined) delete globalThis.self;
+    else globalThis.self = previous;
+  }
+  assert.equal(result?.status, "ready", result?.message);
+  assert.deepEqual(result.views.map((view) => view.id), ["overview", "components"]);
+  for (const view of result.views) assert.match(view.svg, /<svg\b/);
+}
+
 try {
   const home = parse(readFileSync(join(root, "index.html"), "utf8")).document;
   assert(home.querySelector(".note-preview")?.textContent.trim(), "home must have a prerendered body");
@@ -65,6 +90,7 @@ try {
   for (const selector of [".pele-diagram", ".graphviz-diagram", ".likec4-diagram", ".drawio-diagram"]) {
     assert(diagrams.querySelector(selector), `Missing diagram example: ${selector}`);
   }
+  await verifyLikeC4(diagrams);
   assert(preview("Mindmaps").querySelectorAll(".mindmap-diagram svg").length >= 2);
   assert(preview("Maps").querySelector(".map-fence"));
   const charts = preview("Charts");

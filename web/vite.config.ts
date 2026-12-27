@@ -207,6 +207,9 @@ function exportedPageValue(name: string): string {
 export default defineConfig({
   // LikeC4's browser parser/layout worker loads its bundled Graphviz WASM lazily.
   worker: { format: "es" },
+  // LikeC4 bundles Graphology, which extends EventEmitter. Vite replaces Node
+  // builtins with an empty object in browsers, so give the worker a browser emitter.
+  resolve: { alias: { "node:events": "eventemitter3" } },
   // Normalize to a trailing slash: GitHub's configure-pages emits base_path as "/repo" (no slash), and
   // BASE_URL consumers concatenate paths onto it ("/repo" + "data/…" would yield "/repodata/…").
   base: siteBase,
