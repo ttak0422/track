@@ -98,7 +98,10 @@
             dependencies = [ goda-vim ];
             src = fileset.toSource {
               root = ./.;
-              fileset = ./lua;
+              fileset = fileset.unions [
+                ./lua
+                ./doc
+              ];
             };
             postPatch = ''
               substituteInPlace lua/track/client.lua \

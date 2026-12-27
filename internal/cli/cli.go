@@ -27,6 +27,10 @@ func Run(args []string) int {
 	if !ok {
 		return 1
 	}
+	// Reject unsupported paths before the editor resolver can open or echo them.
+	if len(args) > 0 && args[0] == "dump" {
+		return cmdDump(args[1:])
+	}
 	var editorErr error
 	args, editorErr = canonicalEditorArgs(args)
 	if editorErr != nil {
@@ -42,9 +46,6 @@ func Run(args []string) int {
 	switch cmd {
 	case "version", "--version", "-v":
 		fmt.Printf("track %s\n", Version)
-		return 0
-	case "dump":
-		fmt.Printf("{\n  \"version\": %q,\n  \"entries\": []\n}\n", Version)
 		return 0
 	case "skills":
 		return cmdSkills(rest)
@@ -266,7 +267,7 @@ Usage:
   track metrics scrape|derive|dashboard|alert [...]
                                         Grafana-style monitoring on adopted specs (ADR 0076);
                                         run "track metrics" for subcommand usage
-  track dump                            print placeholder state (JSON)
+  track dump [runtime] [vault] [cache]  select read-only diagnostics without paths or note data (JSON)
   track version                         print the version
 
 Examples:

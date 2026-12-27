@@ -106,7 +106,16 @@ use `ref` for Markdown and `vault_ref` for the cover image.
 
 ## CLI Contract
 
-Normal commands return one compact JSON object on stdout. Check the exit code and the JSON `error` field. Invalid commands can print usage on stderr. `dump` returns placeholder JSON for debugging. `version` and help print text. `export` writes Markdown to stdout or, with `--out`, returns a JSON path. Review [exported code fences](export.md#code-fences) before sharing a document.
+Normal commands return one compact JSON object on stdout. Check the exit code and the JSON `error` field. Invalid commands can print usage on stderr. `version` and help print text. `export` writes Markdown to stdout or, with `--out`, returns a JSON path. Review [exported code fences](export.md#code-fences) before sharing a document.
+
+`track dump [runtime] [vault] [cache]` prints one indented JSON object with `version`
+and `entries`. Each requested section contributes one entry in request order.
+No sections gives an empty array. Unknown and repeated sections fail. A bare
+dump and `runtime` alone do not require a working vault. Explicit `--vault`
+selection always validates the registry. The layout and cache sections inspect
+file types without opening the index or loading note content. Only fixed field
+names, section labels, platform identifiers, versions and file types belong in
+this output. Never serialize configuration, paths or underlying errors here.
 
 `track export-site` writes its static HTML site under `--out` and, when `--base-url` is supplied, also
 writes `<out>/sitemap.xml` and `<out>/robots.txt`. The sitemap contains only the pages emitted by that

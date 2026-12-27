@@ -117,7 +117,7 @@ func (r searchRequest) response(page search.Page, active string, pending bool) m
 
 func (r searchRequest) config(path string) (*config.Config, error) {
 	if r.cached {
-		return config.LoadForCachedSearch(path)
+		return config.LoadForInspection(path)
 	}
 	if path == "" {
 		return config.Load()

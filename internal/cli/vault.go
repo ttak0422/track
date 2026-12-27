@@ -49,11 +49,16 @@ func applyVaultFlag(args []string) ([]string, bool) {
 		return rest, true
 	}
 	vaults, err := config.Vaults()
+	path, ok := vaults[name]
+	if len(rest) > 0 && rest[0] == "dump" && (err != nil || !ok) {
+		// Diagnostic output must not contain a registry name or a config path.
+		fail("dump: cannot select the requested vault")
+		return nil, false
+	}
 	if err != nil {
 		fail("%v", err)
 		return nil, false
 	}
-	path, ok := vaults[name]
 	if !ok {
 		if len(vaults) == 0 {
 			fail("unknown vault %q: no vaults are registered (add a vaults: map to the machine config)", name)
