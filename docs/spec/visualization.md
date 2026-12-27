@@ -154,9 +154,9 @@ fields onto *visual channels* (x, y series, color, size), orthogonally. Unknown 
 | `encoding.y`     | yes*     | One or more y series; each `{ field, type?, title?, axis?, domain? }`. (*optional on `candlestick` — its OHLC fields are implied, and explicit y channels are extra series over the candles; at most one nominal group channel on `treemap`.) |
 | `encoding.color` | rect, treemap | On `rect`/`treemap`: the (quantitative) cell value, with an optional `scale: "diverging"` (see below). On every other mark: a **nominal** category that splits records into one colored series per value (see below). |
 | `encoding.size`  | no*      | Radius channel for a `point` (bubble radius / timeline dot); the rectangle area for a `treemap` (*required there). |
-| `encoding.detail`| no       | Provenance channel: `[{ field, title? }]` — extra fields carried per datum; the web reader lists them in the tooltip. Series forms only (line/area/bar/scatter/hbar). |
-| `encoding.href`  | no       | Provenance channel: `{ field }` — the field holding a datum's source URL; the web reader opens it on click (`http(s)` only) and shows a pointer cursor. Series forms only. |
-| `encoding.note`  | no       | Provenance channel: `{ field }` — the field holding a vault note id the datum references; the web reader navigates to it on click (`href` wins when both are set). Series forms only. |
+| `encoding.detail`| no       | `[{ field, title? }]` supplies extra text rows for the web reader's tooltip on any mark. |
+| `encoding.href`  | no       | `{ field }` supplies the record's HTTP or HTTPS source URL to open on click. |
+| `encoding.note`  | no       | `{ field }` supplies a vault note ID to preview on hover and open on click when there is no usable `href`. |
 | `filter`         | no       | Keep matching records. Shorthand `{field, equals}` or `{all: [{field, op, value}]}` (AND). |
 | `overlays`       | no       | Reference geometry drawn over the chart: markers, lines, bands (see below). |
 
@@ -380,6 +380,33 @@ filtering use `all` with comparison operators:
 compare numerically when both the record value and `value` parse as numbers, otherwise lexically — so
 ISO timestamps and numeric fields both order correctly. Shorthand and `all` combine.
 
+### Evidence on data points
+
+All marks accept `detail`, `href` and `note` on their encoding. The resolver
+keeps provenance on the source record through filtering, color splits,
+sorting, limits and grouping. A later record replacing a category slot
+replaces its evidence too. A rolling mean over multiple records carries no
+single-record link or detail. Its raw companion series can still cite a source.
+
+- Bubble, heatmap and timeline items carry their own record. Skipping an
+  incomplete point does not shift the next point's evidence. A timeline dot
+  without an optional size still represents its record.
+- Treemap leaves carry evidence. Group headings have no source record.
+- The four OHLC values form one candle with one source. Unsmoothed additional
+  measures, such as volume, keep the evidence of the same row.
+- A gauge cites the displayed reading. An explicit null clears both the
+  reading and its evidence. Gauge items use `_trackDetail` for tooltip rows
+  because ECharts uses `detail` for the numeric label on a dial.
+
+In the web reader, `explore` and `inspect` figures display escaped text in
+tooltips. Static figures disable point previews and clicks. Resting a hover-capable
+pointer on a mark with a `note` opens the same transient note window as a
+wiki link, scoped to the chart's vault. Clicking the mark opens its HTTP(S)
+source in a separate tab, or navigates to its note when there is no valid URL.
+The static site rewrites note IDs to public slugs and drops out-of-scope
+references. Explicit detail fields remain public data. Standalone HTML and
+SVG exports do not provide the web reader's note preview or navigation.
+
 ### Grid charts (heatmap, timeline)
 
 Two drawing forms map records onto a 2D grid of `x` columns × `y[0]` rows (both **nominal**,
@@ -427,8 +454,7 @@ change, grouped by sector). It reuses the existing channels; no new encoding voc
   sizes place largest-first.
 - A record without a **positive, finite size** or a **finite color value** is skipped by both
   renderers: a leaf with no area cannot be drawn, and one with no value has no color.
-- The form is axis-less, so `sort`/`limit`, the provenance channels (`detail`/`href`/`note`), and
-  **all overlays** are rejected.
+- The form is axis-less, so `sort`/`limit` and **all overlays** are rejected.
 
 **`scale: "diverging"`** on `encoding.color` selects a zero-centered color ramp for a quantitative
 cell value — most-negative red, neutral at zero, most-positive green (the international market
@@ -460,8 +486,8 @@ a single reading, not a series:
 - **Vband overlays become the dial's colored zones**: each `{yfrom, yto, label}` span maps onto the
   range and is painted green → yellow → orange → red bottom-up (cycling for more than four zones),
   with neutral gaps between unclaimed spans.
-- The gauge takes exactly one quantitative `y` channel on the primary axis, no `x`/`color`/`size`/
-  `detail`/`href`/`note`, no `y2`/`y3` zone axes, and only non-overlapping vband overlays — the strict-schema stance.
+- The gauge takes one quantitative `y` channel on the primary axis and optional provenance.
+  It rejects `x`/`color`/`size`, `y2`/`y3` zone axes and overlapping or non-vband overlays.
 - ECharts draws the zone axis line, pointer, and the value under the dial; the SVG renderer draws
   the zone arcs, the needle, and the value with its active zone's label.
 
@@ -512,8 +538,8 @@ marker rendering.
 A marker record's provenance fields ride along automatically — no extra vocabulary: an event's `url`
 becomes the marker's click-through source (the web reader opens it; the SVG renderer wraps the marker
 in an `<a>`), and its `note` (a vault note id) makes the marker navigate to that note. When a datum or
-marker carries both, the click opens the URL (the external source); the note reference is the hover
-target for a future preview. The static export rewrites `note` ids to published slugs and drops
+marker carries both, a click opens the URL and hovering previews the note.
+The static export rewrites `note` IDs to published slugs and drops
 references to unpublished notes (see ADR 0027).
 
 **Reference line** — a dashed horizontal line at a literal value (a threshold):

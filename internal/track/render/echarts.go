@@ -429,20 +429,7 @@ func seriesData(s viewspec.Series) []any {
 	for i, v := range vals {
 		item := map[string]any{"value": v}
 		if i < len(s.Extras) {
-			ex := s.Extras[i]
-			if ex.Href != "" {
-				item["href"] = ex.Href
-			}
-			if ex.Note != "" {
-				item["note"] = ex.Note
-			}
-			if len(ex.Detail) > 0 {
-				rows := make([]any, 0, len(ex.Detail))
-				for _, kv := range ex.Detail {
-					rows = append(rows, map[string]any{"label": kv.Label, "value": kv.Value})
-				}
-				item["detail"] = rows
-			}
+			addPointExtra(item, &s.Extras[i])
 		}
 		out[i] = item
 	}
@@ -524,7 +511,9 @@ func buildBubble(opt map[string]any, res viewspec.Resolved) {
 				r = 4
 			}
 			// symbolSize is a diameter; the resolved radius matches the SVG renderer's pixels.
-			data = append(data, map[string]any{"value": []any{p.X, p.Y}, "symbolSize": 2 * r})
+			item := map[string]any{"value": []any{p.X, p.Y}, "symbolSize": 2 * r}
+			addPointExtra(item, p.Extra)
+			data = append(data, item)
 		}
 		es := map[string]any{"name": s.Label, "type": "scatter", "data": data}
 		applySeriesStyle(es, res, i, viewspec.ChartScatter, i)
@@ -589,7 +578,11 @@ func buildCandlestick(opt map[string]any, res viewspec.Resolved) {
 				data = append(data, nil)
 				continue
 			}
-			data = append(data, []any{open[i], close[i], low[i], high[i]})
+			var extra *viewspec.PointExtra
+			if i < len(res.Series[0].Extras) {
+				extra = &res.Series[0].Extras[i]
+			}
+			data = append(data, evidenceValue([]any{open[i], close[i], low[i], high[i]}, extra))
 		}
 	}
 	series := []any{map[string]any{
@@ -653,25 +646,28 @@ func candleY2(extras []viewspec.Series) (usesY2 bool, y2max float64) {
 
 // candleExtraData emits an extra series' data, coloring each bar datum by its rise hint (green
 // rising, red falling — the same colors as the candles) and leaving unknown datums to the series
-// color. Line series carry no hints and emit bare values.
+// color. Preserve the same record's evidence when adding the color.
 func candleExtraData(s viewspec.Series) []any {
-	vals := floatsToJSON(s.Values)
+	vals := seriesData(s)
 	if len(s.Rise) == 0 {
 		return vals
 	}
-	out := make([]any, len(vals))
 	for i, v := range vals {
 		if i >= len(s.Rise) || s.Rise[i] == 0 {
-			out[i] = v
 			continue
 		}
 		c := candleUp
 		if s.Rise[i] < 0 {
 			c = candleDown
 		}
-		out[i] = map[string]any{"value": v, "itemStyle": map[string]any{"color": c}}
+		item, ok := v.(map[string]any)
+		if !ok {
+			item = map[string]any{"value": v}
+		}
+		item["itemStyle"] = map[string]any{"color": c}
+		vals[i] = item
 	}
-	return out
+	return vals
 }
 
 // buildTimeline plots one dot per grid cell over a category x (time) and category y (lane) axis, the
@@ -693,6 +689,7 @@ func buildTimeline(opt map[string]any, res viewspec.Resolved) {
 		}
 		r := 4.0
 		item := map[string]any{"value": []any{grid.Cols[c.Col], grid.Rows[c.Row]}}
+		addPointExtra(item, c.Extra)
 		if !math.IsNaN(c.Value) {
 			r = 3 + 7*(c.Value-lo)/(hi-lo)
 			item["value"] = []any{grid.Cols[c.Col], grid.Rows[c.Row], c.Value}
@@ -723,7 +720,7 @@ func buildHeatmap(opt map[string]any, res viewspec.Resolved) {
 		if c.Col >= len(grid.Cols) || c.Row >= len(grid.Rows) || math.IsNaN(c.Value) {
 			continue
 		}
-		data = append(data, []any{grid.Cols[c.Col], grid.Rows[c.Row], c.Value})
+		data = append(data, evidenceValue([]any{grid.Cols[c.Col], grid.Rows[c.Row], c.Value}, c.Extra))
 	}
 	opt["visualMap"] = valueVisualMap(res, 0, lo, hi)
 	opt["series"] = []any{map[string]any{
@@ -780,6 +777,7 @@ func buildTreemap(opt map[string]any, res viewspec.Resolved) {
 		}
 		lo, hi = math.Min(lo, n.Value), math.Max(hi, n.Value)
 		item := map[string]any{"name": n.Label, "value": []any{n.Size, n.Value}}
+		addPointExtra(item, n.Extra)
 		if n.Group == "" {
 			data = append(data, item)
 			continue
@@ -1317,6 +1315,16 @@ func buildGauge(opt map[string]any, res viewspec.Resolved) {
 	if len(segments) == 0 {
 		segments = append(segments, []any{1, "#e0e0e0"})
 	}
+	reading := map[string]any{"value": value}
+	if value != nil && g.Extra != nil {
+		addPointExtra(reading, g.Extra)
+		// ECharts reserves gauge item.detail for the dial's numeric label.
+		if rows, ok := reading["detail"]; ok {
+			reading["_trackDetail"] = rows
+			delete(reading, "detail")
+		}
+		opt["tooltip"] = map[string]any{"trigger": "item"}
+	}
 	series := map[string]any{
 		"type": "gauge",
 		"min":  g.Min,
@@ -1338,7 +1346,7 @@ func buildGauge(opt map[string]any, res viewspec.Resolved) {
 			"offsetCenter": []any{0, "38%"},
 		},
 		"title": map[string]any{"show": false},
-		"data":  []any{map[string]any{"value": value}},
+		"data":  []any{reading},
 	}
 	opt["series"] = []any{series}
 }

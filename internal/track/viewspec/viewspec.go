@@ -548,15 +548,6 @@ func (s Spec) Validate() error {
 			}
 		}
 	}
-	// The provenance channels ride on the record→(label, value) alignment of the series forms; the
-	// grid, bubble, and candlestick resolvers reshape records instead, so extras have no slot there
-	// yet. An explicit error beats silently dropping them (the strict-schema stance).
-	if s.Encoding.Href != nil || s.Encoding.Note != nil || len(s.Encoding.Detail) > 0 {
-		switch s.chart() {
-		case ChartHeatmap, ChartTimeline, ChartBubble, ChartCandlestick, ChartTreemap, ChartGauge:
-			return fmt.Errorf("view spec: encoding.detail/href are not supported on %s charts", s.chart())
-		}
-	}
 	// On every mark but rect and treemap, color is a nominal category. On the series forms it splits
 	// records into one series per value; on a timeline it colors each point by its category (the
 	// lanes keep the nominal y, the dots carry the category).
@@ -711,7 +702,7 @@ func (s Spec) Validate() error {
 		axisNames[a] = y.AxisName
 	}
 	// A gauge is a dial over one measure: exactly one quantitative y channel on the primary axis,
-	// no other channels, and vband overlays only (they become the dial's colored zones).
+	// optional provenance for the displayed reading, and vband overlays only (the dial's zones).
 	if s.Mark == MarkGauge {
 		if s.Encoding.X.Field != "" {
 			return fmt.Errorf("view spec: mark gauge does not take encoding.x")
@@ -728,8 +719,8 @@ func (s Spec) Validate() error {
 		if s.Encoding.Y[0].Opacity != nil || s.Encoding.Y[0].AxisName != "" {
 			return fmt.Errorf("view spec: mark gauge does not take y[0].opacity or y[0].axisName")
 		}
-		if s.Encoding.Color != nil || s.Encoding.Size != nil || s.Encoding.Href != nil || s.Encoding.Note != nil || len(s.Encoding.Detail) > 0 {
-			return fmt.Errorf("view spec: mark gauge does not take encoding.color/size/detail/href/note")
+		if s.Encoding.Color != nil || s.Encoding.Size != nil {
+			return fmt.Errorf("view spec: mark gauge does not take encoding.color/size")
 		}
 		for i, o := range s.Overlays {
 			if o.YFrom == nil {
@@ -1163,7 +1154,7 @@ type Series struct {
 	Rise   []int8       // candlestick bar series only: per-datum up/down hint (1 rising, -1 falling, 0 unknown), aligned with Values, so volume bars adopt the candle colors
 }
 
-// PointExtra carries one datum's provenance and tooltip detail, aligned with Series.Values: Href is
+// PointExtra carries one datum's provenance and tooltip detail, attached to its record: Href is
 // the record's source URL (encoding.href), Note the vault note id it references (encoding.note), and
 // Detail the labelled values to surface per datum (encoding.detail). The zero value means the datum
 // carries nothing extra.
@@ -1183,6 +1174,7 @@ type KV struct {
 // missing, so a renderer can skip an incomplete point rather than plot it at the origin.
 type Point struct {
 	X, Y, R float64
+	Extra   *PointExtra
 }
 
 // Grid is the resolved form of a 2D chart (heatmap/timeline): ordered column and row category labels
@@ -1200,6 +1192,7 @@ type Cell struct {
 	Col, Row int
 	Value    float64
 	Color    string
+	Extra    *PointExtra
 }
 
 // Tree is the resolved form of a treemap: one node per source record, in record order (so group
@@ -1214,6 +1207,7 @@ type Tree struct {
 type TreeNode struct {
 	Label, Group string
 	Size, Value  float64
+	Extra        *PointExtra
 }
 
 // VBand is a resolved y-range highlight (a value span on a value axis, e.g. a target range).
@@ -1229,6 +1223,7 @@ type VBand struct {
 type Gauge struct {
 	Value    float64
 	Min, Max float64
+	Extra    *PointExtra
 }
 
 // Resolved is a Spec applied to data: the resolved drawing form plus the shared x-axis labels and one
@@ -1427,14 +1422,20 @@ func (s Spec) resolveGauge(records []dataset.Record, res *Resolved) {
 	if d := s.Encoding.Y[0].Domain; len(d) == 2 {
 		g.Min, g.Max = d[0], d[1]
 	}
+	var source dataset.Record
 	for _, rec := range s.filtered(records) {
 		if raw, present := rec[s.Encoding.Y[0].Field]; present && raw == nil {
 			g.Value = math.NaN()
+			source = nil
 			continue
 		}
 		if v := floatOrNaN(rec, s.Encoding.Y[0].Field); !math.IsNaN(v) && !math.IsInf(v, 0) {
 			g.Value = v
+			source = rec
 		}
+	}
+	if source != nil {
+		g.Extra = s.recordExtra(source)
 	}
 	res.Gauge = g
 }
@@ -1469,6 +1470,16 @@ func (s Spec) resolveSeries(records []dataset.Record, res *Resolved) {
 // hasExtras reports whether the spec puts provenance/detail on data points.
 func (s Spec) hasExtras() bool {
 	return s.Encoding.Href != nil || s.Encoding.Note != nil || len(s.Encoding.Detail) > 0
+}
+
+// Keep the source on reshaped records. A renderer may skip incomplete points or
+// group leaves, so the final index cannot identify the original row.
+func (s Spec) recordExtra(rec dataset.Record) *PointExtra {
+	if !s.hasExtras() {
+		return nil
+	}
+	ex := s.pointExtra(rec)
+	return &ex
 }
 
 // pointExtra reads one record's provenance channels: the href field and the detail fields, each
@@ -1640,6 +1651,15 @@ func (s Spec) resolveCandles(records []dataset.Record, res *Resolved) {
 		for j, y := range s.Encoding.Y {
 			res.Series[len(CandleSeries)+j].Values = append(res.Series[len(CandleSeries)+j].Values, floatOrNaN(rec, y.Field))
 		}
+		if s.hasExtras() {
+			// One OHLC item per row. The first component carries its provenance
+			// through sort/limit, as does each extra measure.
+			ex := s.pointExtra(rec)
+			res.Series[0].Extras = append(res.Series[0].Extras, ex)
+			for i := len(CandleSeries); i < len(res.Series); i++ {
+				res.Series[i].Extras = append(res.Series[i].Extras, ex)
+			}
+		}
 	}
 	// Bar-form extras adopt the candles' up/down coloring (green rising, red falling — the
 	// international market convention), so volume bars read with their candles; a datum whose open
@@ -1673,6 +1693,9 @@ func (s Spec) applyWindows(res *Resolved, offset int) {
 	for j, y := range s.Encoding.Y {
 		if y.Window > 1 {
 			res.Series[offset+j].Values = rollingMean(res.Series[offset+j].Values, y.Window)
+			// A trailing mean has multiple sources. Never attribute the aggregate
+			// to the last row in the window.
+			res.Series[offset+j].Extras = nil
 		}
 	}
 }
@@ -1739,7 +1762,7 @@ func (s Spec) bubblePoint(rec dataset.Record, y Channel) Point {
 	if s.Encoding.Size != nil {
 		r = floatOrNaN(rec, s.Encoding.Size.Field)
 	}
-	return Point{X: floatOrNaN(rec, s.Encoding.X.Field), Y: floatOrNaN(rec, y.Field), R: r}
+	return Point{X: floatOrNaN(rec, s.Encoding.X.Field), Y: floatOrNaN(rec, y.Field), R: r, Extra: s.recordExtra(rec)}
 }
 
 // resolveGrid maps records onto a 2D grid: x.field is the column category, y[0].field the row category,
@@ -1773,6 +1796,7 @@ func (s Spec) resolveGrid(records []dataset.Record, value, color *Channel) Grid 
 			Col:   intern(&g.Cols, colIdx, col),
 			Row:   intern(&g.Rows, rowIdx, row),
 			Value: val,
+			Extra: s.recordExtra(rec),
 		}
 		if color != nil {
 			cell.Color, _ = rec.String(color.Field)
@@ -1799,6 +1823,7 @@ func (s Spec) resolveTree(records []dataset.Record) Tree {
 			Group: group,
 			Size:  floatOrNaN(rec, s.Encoding.Size.Field),
 			Value: floatOrNaN(rec, s.Encoding.Color.Field),
+			Extra: s.recordExtra(rec),
 		})
 	}
 	return t
