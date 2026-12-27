@@ -23,6 +23,44 @@ live anywhere a spec can reach.
 Blank lines are skipped. A malformed line fails the whole read with its line number; data is never
 silently dropped.
 
+### Preparing observations
+
+Use [Track Lab's converters](https://github.com/ttak0422/track-lab/blob/main/docs/spec/fetch.md)
+to turn external sources into records. Use a producer script or a Lab workflow to
+prepare the series that Track will draw. Each converter writes a snapshot of its
+input. The producer owns history and any reconciliation between snapshots.
+[ADR 0091](../adr/0091-prepare-chart-data-before-rendering.md) defines this boundary.
+
+| Operation | Prepare and save in the producer | Choose in the View Spec |
+| --- | --- | --- |
+| Aggregation | Count distinct items, total by group, choose a denominator and calculate a rate. | Filter rows, order or limit categories, split series and stack bars. |
+| Joins | Match observations and reference data by stable keys. Save the resulting fields or series. | Plot fields side by side or mark events with an overlay. An overlay adds markers without joining rows. |
+| Time periods | Choose period boundaries, convert hourly readings to daily totals or select a closing observation. | Label the supplied dates or show a trailing mean over ordered records. |
+| Units | Convert units, calculate percentages and store reusable derived columns with their definitions. | Set `axisName`, series titles, axis ranges and assignments such as `y2`. Labels leave values unchanged. |
+
+Before writing JSONL, define the following rules for the source.
+
+1. **Identity and revisions.** Choose keys for an observation and its series.
+   Collapse exact duplicates only when the source defines them as the same item.
+   Reject conflicting versions or choose a revision explicitly. Check join
+   cardinality so repeated lookup keys cannot silently multiply totals. For a
+   historical report, use only information available at its cutoff.
+2. **Time and order.** Normalize instants to the reporting zone before grouping.
+   State the week start and interval bounds, for example `[start, end)`. Keep
+   date-only observations on their reporting date. Emit rows in chronological
+   order with a deterministic rule for ties.
+3. **Coverage.** Start from the expected periods. Decide what incomplete data,
+   unmatched rows and zero denominators mean. For an unavailable metric use
+   `value: null` and a nonblank `missing_reason`. A zero count requires evidence
+   that the source was complete. Track does not insert absent periods.
+
+On supported quantitative y channels, `window: N` averages the last N **rows**
+after filtering and before category sorting. It needs N consecutive numeric
+values and cannot be combined with a color split. Two rows may be weeks apart.
+Compute a calendar-based average or a series shared with a table or alert in the
+producer. The [daily bulletin example](../../examples/prepare-chart-data/README.md)
+shows both the saved counts and a display-only rolling mean.
+
 ### Kinds
 
 | Kind         | Required fields            | Optional fields                  | Meaning                                   |
