@@ -9,7 +9,7 @@ import (
 )
 
 func TestBodyScanFixture(t *testing.T) {
-	raw, err := os.ReadFile("testdata/body.json")
+	raw, err := os.ReadFile("../../../web/src/staticSearch.cases.json")
 	if err != nil {
 		t.Fatalf("read the shared search fixture: %v", err)
 	}
