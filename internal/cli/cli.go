@@ -229,7 +229,8 @@ Usage:
   track keywords                        dump the auto-link dictionary (JSON)
   track resolve (--term <s> | <s>)      resolve a keyword to a note (JSON)
   track search --refresh-only           refresh search indexes without running a query
-  track search --query <s> [--scope all|title|body|path] [--limit N] [--cached]
+  track search --query <s> [--scope all|title|body|path] [--kind page|record|journal] [--limit N] [--cached]
+                                        Omit --kind to search all document kinds.
                                         --cached reads the last published index without refreshing it.
                                         Space-separated terms are ANDed and an uppercase
                                         OR splits alternatives; matching is case-insensitive substring.

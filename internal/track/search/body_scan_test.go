@@ -67,7 +67,7 @@ func TestSingleRuneBodyPages(t *testing.T) {
 	for _, query := range []string{"京", "ひ", "𠮷", "😺", "%", "_", "ä", "i", "ａ", "京 OR Ä", "旅 ひ", "鷲"} {
 		t.Run(query, func(t *testing.T) {
 			groups := store.BodyGroups(query)
-			expected, err := s.ScanCachedBodies(100, func(body string) bool { return bodyMatchesAnyGroup(body, groups) })
+			expected, err := s.ScanCachedBodies(store.SearchQuery{Text: query}, 100, func(body string) bool { return bodyMatchesAnyGroup(body, groups) })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -82,7 +82,7 @@ func TestSingleRuneBodyPages(t *testing.T) {
 			}
 			mark(expected, MatchBody)
 			for _, limit := range []int{1, 2, 4} {
-				got, err := Scoped(cfg, s, query, limit, store.SearchBody)
+				got, err := Scoped(cfg, s, store.SearchQuery{Text: query}, limit, store.SearchBody)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -118,7 +118,7 @@ func BenchmarkSingleRuneBody(b *testing.B) {
 		b.Run(tc.query, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				p, err := Scoped(cfg, s, tc.query, 20, store.SearchBody)
+				p, err := Scoped(cfg, s, store.SearchQuery{Text: tc.query}, 20, store.SearchBody)
 				if err != nil || len(p.Results) != tc.want {
 					b.Fatalf("got %d hits: %v", len(p.Results), err)
 				}

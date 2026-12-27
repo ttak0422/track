@@ -48,7 +48,7 @@ func TestPartialBodySearchKeepsHealthyHits(t *testing.T) {
 		t.Skip("permission fixture not enforced")
 	}
 	// The title fills the page. The extra FTS hit proves truncation without a snippet read.
-	page, err := Scoped(cfg, s, "probe", 1, store.SearchAll)
+	page, err := Scoped(cfg, s, store.SearchQuery{Text: "probe"}, 1, store.SearchAll)
 	if err != nil || !page.Truncated || len(page.Results) != 1 || page.Results[0].NoteID != 1 {
 		t.Fatalf("expected one visible title and one hidden body: %+v %v", page, err)
 	}
@@ -57,7 +57,7 @@ func TestPartialBodySearchKeepsHealthyHits(t *testing.T) {
 	}
 	// Two characters now use the same FTS contract as longer terms. The
 	// unavailable hit is retained, but no unverified snippet is claimed.
-	page, err = Scoped(cfg, s, "xy", 10, store.SearchBody)
+	page, err = Scoped(cfg, s, store.SearchQuery{Text: "xy"}, 10, store.SearchBody)
 	results := page.Results
 	if err != nil || len(results) != 3 {
 		t.Fatalf("cached bigram hits lost: %+v %v", results, err)
@@ -80,7 +80,7 @@ func TestPartialBodySearchKeepsHealthyHits(t *testing.T) {
 			t.Fatalf("unchanged query failure bypassed retry backoff: %v %v", changed, err)
 		}
 	}
-	page, err = Scoped(cfg, s, "needle", 10, store.SearchBody)
+	page, err = Scoped(cfg, s, store.SearchQuery{Text: "needle"}, 10, store.SearchBody)
 	results = page.Results
 	if err != nil || len(results) != 3 {
 		t.Fatalf("cached FTS not usable: %+v %v", results, err)

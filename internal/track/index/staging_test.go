@@ -116,7 +116,7 @@ func TestCommitIsolatesAFileChangedAfterStaging(t *testing.T) {
 	if err := ix.Publish(snap); err != nil {
 		t.Fatal(err)
 	}
-	refs, err := s.SearchByID(2)
+	refs, err := s.SearchByID(2, store.SearchQuery{})
 	if err != nil || len(refs) != 1 || len(refs[0].Tags) != 1 {
 		t.Fatalf("B cache lost: %+v %v", refs, err)
 	}

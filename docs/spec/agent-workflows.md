@@ -214,6 +214,11 @@ note id, with or without a directory and a `.md` suffix, so `1785024006000`, `17
 text search. `--scope path` asks for that lookup alone. It exists because an agent that has been
 reading the vault refers to notes the way the filesystem does.
 
+The CLI searches all document kinds unless you pass `--kind page`, `--kind record`
+or `--kind journal`. Each vault filters the indexed body directory before ranking
+and limiting matches, including cached queries and file lookups. Legacy `note/`
+belongs to `page`. Pages and records still share the JSON `file_kind` value `note`.
+
 The default `--limit 50` applies after merging vaults and removing duplicate hits.
 A response includes `"truncated": true` only when another distinct match exists
 beyond that limit. Title hits can fill the entire page. To find more body hits,

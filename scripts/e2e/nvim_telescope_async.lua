@@ -43,7 +43,7 @@ vim.fn.setfperm(executable, "rwx------")
 require("track.client").bin = function() return executable end
 package.loaded["track.vault"] = { current_name = function() error("synchronous vault lookup") end }
 local created, opened, copied = {}, {}, {}
-package.loaded["track.create"] = { create = function(title) created[#created + 1] = title end }
+package.loaded["track.create"] = { open_page = function(title) created[#created + 1] = title end }
 require("track.editor_view").open = function(path) opened[#opened + 1] = path; return true end
 require("track.editor_view").copy_link = function(path) copied[#copied + 1] = path end
 
@@ -88,7 +88,7 @@ check(vim.wait(5000, function()
 end, 10), "refresh failed to replace the latest prompt")
 check(not picker.finder:owns(entry), "cached entry retained after refresh")
 export("<M-q>") -- a selection from the old generation must not leak through
-check(picker.prompt_title == "Track title search [lab]", "active vault missing after refresh")
+check(picker.prompt_title == "Track page title search [lab]", "page search or active vault missing after refresh")
 check(#vim.fn.readfile(refreshes) == 1, "input changes triggered extra refreshes")
 -- Wait beyond the old process's delay: late completion must not clear the newer result.
 vim.wait(1200, function() return false end, 10)

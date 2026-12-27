@@ -68,14 +68,14 @@ func (s *Store) CachedBody(id int64) (string, error) {
 // CROSS JOIN keeps notes on the outside of the loop so both scans can use
 // idx_notes_recency and stop at the page boundary without sorting all bodies.
 const cachedBodies = ` FROM notes n CROSS JOIN notes_fts f ON f.rowid=n.id
-        WHERE n.kind IN ('note','journal')`
+        WHERE `
 const cachedBodyOrder = ` ORDER BY n.mtime DESC, n.id DESC`
 
 // ScanCachedLiteral finds case-sensitive substrings in the same snapshot
 // and order as ScanCachedBodies. instr treats '%' and '_' as ordinary text.
-func (s *Store) ScanCachedLiteral(term string, limit int) ([]SearchResult, error) {
-	rows, err := s.runner().Query(`SELECT `+searchColumns+`, 0`+cachedBodies+
-		` AND instr(f.body, ?) > 0`+cachedBodyOrder+` LIMIT ?`, term, limit)
+func (s *Store) ScanCachedLiteral(query SearchQuery, limit int) ([]SearchResult, error) {
+	rows, err := s.runner().Query(`SELECT `+searchColumns+`, 0`+cachedBodies+query.where()+
+		` AND instr(f.body, ?) > 0`+cachedBodyOrder+` LIMIT ?`, query.Text, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -85,8 +85,8 @@ func (s *Store) ScanCachedLiteral(term string, limit int) ([]SearchResult, error
 
 // ScanCachedBodies streams the saved Markdown for terms too short for either index.
 // The Go predicate preserves Unicode case folding across AND/OR groups.
-func (s *Store) ScanCachedBodies(limit int, match func(string) bool) ([]SearchResult, error) {
-	rows, err := s.runner().Query(`SELECT ` + searchColumns + `, f.body` + cachedBodies + cachedBodyOrder)
+func (s *Store) ScanCachedBodies(query SearchQuery, limit int, match func(string) bool) ([]SearchResult, error) {
+	rows, err := s.runner().Query(`SELECT ` + searchColumns + `, f.body` + cachedBodies + query.where() + cachedBodyOrder)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (s *Store) ScanCachedBodies(limit int, match func(string) bool) ([]SearchRe
 	for rows.Next() {
 		var r SearchResult
 		var tags, flags, body string
-		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &flags, &tags, &body); err != nil {
+		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.BodyDir, &r.Title, &r.Mtime, &r.Icon, &flags, &tags, &body); err != nil {
 			return nil, err
 		}
 		if !match(body) {

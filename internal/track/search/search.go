@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,11 +50,22 @@ type vaultKey struct {
 	id    int64
 }
 
+// Keep the path on the same snapshot as the match. Looking for a record
+// on disk here could turn a cached page hit into a newly moved record.
+func resultPath(cfg *config.Config, hit store.SearchResult) string {
+	switch hit.BodyDir {
+	case config.KindNote, config.PageDirName, config.RecordDirName:
+		return filepath.Join(cfg.VaultDir, hit.BodyDir, strconv.FormatInt(hit.NoteID, 10)+cfg.PrimaryExt())
+	default:
+		return cfg.PathForKind(hit.FileKind, hit.NoteID)
+	}
+}
+
 // AddPaths fills each result's file path, which the store leaves empty (a path is a serving-layer
 // concern, derived from the vault config).
 func AddPaths(cfg *config.Config, results []store.SearchResult) {
 	for i := range results {
-		results[i].Path = cfg.PathForKind(results[i].FileKind, results[i].NoteID)
+		results[i].Path = resultPath(cfg, results[i])
 	}
 }
 
@@ -86,14 +98,14 @@ func page(results []store.SearchResult, limit int) Page {
 }
 
 // Scoped counts one extra match after deduplicating across scopes.
-func Scoped(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) (Page, error) {
+func Scoped(cfg *config.Config, s *store.Store, query store.SearchQuery, limit int, scope store.SearchScope) (Page, error) {
 	visible, fetch := pageLimits(limit)
 	rows, err := scopedCandidates(cfg, s, query, fetch, scope)
 	return page(rows, visible), err
 }
 
 // Candidate limits include one extra slot to detect truncation.
-func scopedCandidates(cfg *config.Config, s *store.Store, query string, limit int, scope store.SearchScope) ([]store.SearchResult, error) {
+func scopedCandidates(cfg *config.Config, s *store.Store, query store.SearchQuery, limit int, scope store.SearchScope) ([]store.SearchResult, error) {
 	switch scope {
 	case store.SearchTitle:
 		results, err := s.SearchScoped(query, limit, scope)
@@ -177,15 +189,15 @@ func NoteIDFromFileName(query string) (int64, bool) {
 
 // pathSearchResults returns the note whose file the query names, or nothing. skip drops a note the
 // title or body groups already listed, so one note never appears twice in a composed list.
-func pathSearchResults(cfg *config.Config, s *store.Store, query string, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
+func pathSearchResults(cfg *config.Config, s *store.Store, query store.SearchQuery, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	id, ok := NoteIDFromFileName(query)
+	id, ok := NoteIDFromFileName(query.Text)
 	if !ok || skip[id] {
 		return nil, nil
 	}
-	results, err := s.SearchByID(id)
+	results, err := s.SearchByID(id, query)
 	if err != nil {
 		return nil, err
 	}
@@ -215,11 +227,11 @@ func literalBodyRune(groups [][]string) string {
 	return term
 }
 
-func bodySearchResults(cfg *config.Config, s *store.Store, query string, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
+func bodySearchResults(cfg *config.Config, s *store.Store, query store.SearchQuery, limit int, skip map[int64]bool) ([]store.SearchResult, error) {
 	if limit <= 0 {
 		return []store.SearchResult{}, nil
 	}
-	groups := store.BodyGroups(query)
+	groups := store.BodyGroups(query.Text)
 	if len(groups) == 0 {
 		return []store.SearchResult{}, nil
 	}
@@ -227,13 +239,13 @@ func bodySearchResults(cfg *config.Config, s *store.Store, query string, limit i
 	fetch := limit + len(skip)
 	var hits []store.SearchResult
 	var err error
-	indexed := store.BodyQueryUsesFTS(query)
+	indexed := store.BodyQueryUsesFTS(query.Text)
 	if indexed {
 		hits, err = s.SearchBodyFTS(query, fetch)
 	} else if literal := literalBodyRune(groups); literal != "" {
-		hits, err = s.ScanCachedLiteral(literal, fetch)
+		hits, err = s.ScanCachedLiteral(store.SearchQuery{Text: literal, Kind: query.Kind}, fetch)
 	} else {
-		hits, err = s.ScanCachedBodies(fetch, func(body string) bool { return bodyMatchesAnyGroup(body, groups) })
+		hits, err = s.ScanCachedBodies(query, fetch, func(body string) bool { return bodyMatchesAnyGroup(body, groups) })
 	}
 	if err != nil {
 		return nil, err
@@ -249,7 +261,7 @@ func bodySearchResults(cfg *config.Config, s *store.Store, query string, limit i
 			out = append(out, hit)
 			break
 		}
-		hit.Path = cfg.PathForKind(hit.FileKind, hit.NoteID)
+		hit.Path = resultPath(cfg, hit)
 		if s.IsSearchSnapshot() || !indexed {
 			body, err := s.CachedBody(hit.NoteID)
 			if err != nil {
@@ -377,13 +389,13 @@ func truncateSearchSnippet(s string, max int) string {
 //
 // A vault whose own query fails comes back in the second value rather than sinking the search; the
 // error return is reserved for a caller mistake — an unknown scope — that no vault can degrade.
-func Federated(vaults []Vault, query string, limit int, scope store.SearchScope) (Page, []Failed, error) {
+func Federated(vaults []Vault, query store.SearchQuery, limit int, scope store.SearchScope) (Page, []Failed, error) {
 	visible, fetch := pageLimits(limit)
 	rows, failed, err := federatedCandidates(vaults, query, fetch, scope)
 	return page(rows, visible), failed, err
 }
 
-func federatedCandidates(vaults []Vault, query string, limit int, scope store.SearchScope) ([]store.SearchResult, []Failed, error) {
+func federatedCandidates(vaults []Vault, query store.SearchQuery, limit int, scope store.SearchScope) ([]store.SearchResult, []Failed, error) {
 	switch scope {
 	case store.SearchTitle:
 		results, failed := federatedTitle(vaults, query, limit)
@@ -431,7 +443,7 @@ func without(vaults []Vault, failed []Failed) []Vault {
 
 // federatedTitleResults runs the single-vault title query in every vault, labels and resolves each
 // hit against the vault it came from, and merges the pages into the global top-k.
-func federatedTitle(vaults []Vault, query string, limit int) ([]store.SearchResult, []Failed) {
+func federatedTitle(vaults []Vault, query store.SearchQuery, limit int) ([]store.SearchResult, []Failed) {
 	pages := make([][]store.SearchResult, 0, len(vaults))
 	var failed []Failed
 	for _, v := range vaults {
@@ -442,7 +454,7 @@ func federatedTitle(vaults []Vault, query string, limit int) ([]store.SearchResu
 		}
 		for i := range page {
 			page[i].Vault = v.Name
-			page[i].Path = v.Cfg.PathForKind(page[i].FileKind, page[i].NoteID)
+			page[i].Path = resultPath(v.Cfg, page[i])
 		}
 		mark(page, MatchTitle)
 		pages = append(pages, page)
@@ -453,11 +465,11 @@ func federatedTitle(vaults []Vault, query string, limit int) ([]store.SearchResu
 // federatedBodyResults is the cross-vault counterpart of bodySearchResults, and runs exactly that per
 // vault — so the FTS path, the short-term scan fallback, and the line/snippet lookup all stay in one
 // place. Already-returned title hits are skipped per vault, since ids only mean anything inside one.
-func federatedPath(vaults []Vault, query string, limit int, seen map[vaultKey]bool) ([]store.SearchResult, []Failed) {
+func federatedPath(vaults []Vault, query store.SearchQuery, limit int, seen map[vaultKey]bool) ([]store.SearchResult, []Failed) {
 	if limit <= 0 {
 		return []store.SearchResult{}, nil
 	}
-	if _, ok := NoteIDFromFileName(query); !ok {
+	if _, ok := NoteIDFromFileName(query.Text); !ok {
 		return []store.SearchResult{}, nil
 	}
 	pages := make([][]store.SearchResult, 0, len(vaults))
@@ -482,11 +494,11 @@ func federatedPath(vaults []Vault, query string, limit int, seen map[vaultKey]bo
 	return store.MergeSearchResults(pages, limit), failed
 }
 
-func federatedBody(vaults []Vault, query string, limit int, seen map[vaultKey]bool) ([]store.SearchResult, []Failed) {
+func federatedBody(vaults []Vault, query store.SearchQuery, limit int, seen map[vaultKey]bool) ([]store.SearchResult, []Failed) {
 	if limit <= 0 {
 		return []store.SearchResult{}, nil
 	}
-	if len(store.BodyGroups(query)) == 0 {
+	if len(store.BodyGroups(query.Text)) == 0 {
 		return []store.SearchResult{}, nil
 	}
 	pages := make([][]store.SearchResult, 0, len(vaults))

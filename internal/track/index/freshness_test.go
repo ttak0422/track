@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ttak0422/track/internal/track/note"
+	"github.com/ttak0422/track/internal/track/store"
 )
 
 func setFileAt(t *testing.T, path, body string, ts time.Time) {
@@ -51,7 +52,7 @@ func TestRefreshPreciseVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireRefresh(t, ix, true)
-	hits, err := s.SearchBodyFTS("bravo", 10)
+	hits, err := s.SearchBodyFTS(store.SearchQuery{Text: "bravo"}, 10)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("replacement not indexed: %v %v", hits, err)
 	}

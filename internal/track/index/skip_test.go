@@ -12,6 +12,7 @@ import (
 
 	"github.com/ttak0422/track/internal/track/config"
 	"github.com/ttak0422/track/internal/track/note"
+	"github.com/ttak0422/track/internal/track/store"
 	tmpl "github.com/ttak0422/track/internal/track/template"
 )
 
@@ -120,7 +121,7 @@ func TestFullSkipsInvalidFiles(t *testing.T) {
 	if !reflect.DeepEqual(ids, []int64{100, 300, 600, 20261021}) {
 		t.Fatalf("unexpected imported ids: %v", ids)
 	}
-	if hits, err := s.SearchBodyFTS("conflict body", 10); err != nil || len(hits) != 0 {
+	if hits, err := s.SearchBodyFTS(store.SearchQuery{Text: "conflict body"}, 10); err != nil || len(hits) != 0 {
 		t.Fatalf("conflict content leaked into the index: %+v, %v", hits, err)
 	}
 	if n, err := note.ParseFile(strays[0], cfg); err == nil || n != nil {
