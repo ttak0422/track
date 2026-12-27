@@ -38,6 +38,41 @@ describe("parseMapFence", () => {
     }
   });
 
+  it("resolves a named center and forward references alongside direct coordinates", () => {
+    expect(parseMapFence([
+      "center: @駅 前", "marker: train, @駅 前, [[Station|駅]], East, exit 2",
+      "marker: flag, -1.2, 40, [[Stop]], ", "place: 駅 前, 0, -180",
+    ].join("\r\n"))).toEqual({
+      lat: 0, long: -180, zoom: 10, type: "roadmap",
+      markers: [
+        { type: "train", lat: 0, long: -180, target: "Station", display: "駅", description: "East, exit 2" },
+        { type: "flag", lat: -1.2, long: 40, target: "Stop", display: "Stop", description: "" },
+      ],
+    });
+  });
+
+  it("infers the first point and fits multiple markers unless a center or zoom is set", () => {
+    const first = "marker: park, 51.2, -1, [[First]], Trees";
+    const both = first + "\nmarker: cafe, 50, -2, [[Second]], Coffee";
+    expect(parseMapFence(first)).toMatchObject({ lat: 51.2, long: -1, zoom: 10 });
+    expect(parseMapFence(first)?.fitMarkers).toBeUndefined();
+    expect(parseMapFence(both)?.fitMarkers).toBe(true);
+    expect(parseMapFence(both + "\nzoom: 0")?.fitMarkers).toBeUndefined();
+    expect(parseMapFence(both + "\nlat: 0\nlong: 0")?.fitMarkers).toBeUndefined();
+    expect(parseMapFence(both + "\nplace: town, 0, 0\ncenter: @town")?.fitMarkers).toBeUndefined();
+  });
+
+  it("rejects malformed or ambiguous locations instead of guessing", () => {
+    const base = "place: Stop, 10, 20\nmarker: train, @Stop, [[Station]], Main";
+    for (const extra of [
+      "center: @stop", "center: Stop", "center: @Stop\nlat: 0\nlong: 0", "lat: 0", "long: 0",
+      "place: Stop, 10, 20", "place: @Stop, 10, 20", "place: , 1, 2", "place: X, 1, 2, 3",
+      "place: X, , 2", "place: X, 1, NaN", "place: X, -91, 0", "place: X, 0, -181",
+      "marker: default, @Unknown, [[Y]], test", "marker: park, @Stop, 20, [[Y]], test",
+    ]) expect(parseMapFence(base + "\n" + extra), extra).toBeNull();
+    expect(parseMapFence("place: Stop, 10, 20")).toBeNull();
+  });
+
   it("rejects old syntax, missing fields, duplicates and invalid coordinates", () => {
     for (const body of ["", ":lat 1 :lon 2", "lat: 1", "lat: \nlong: 2", "lat: 91\nlong: 0", "lat: 1\nlong: 181", "lat: 1\nlong: 2\nlat: 3", "lat: 1\nlong: 2\nzoom: -1", "lat: 1\nlong: 2\ntype: streets", "lat: 1\nlong: 2\nmarker: default,NaN,0,[[X]], bad", "lat: 1\nlong: 2\nmarker: default,0,0,<script>, bad"]) {
       expect(parseMapFence(body), body).toBeNull();
@@ -66,7 +101,7 @@ it("keeps the marker links mounted when a preview rerenders the note", async () 
     return layer as unknown as L.TileLayer;
   });
   vi.mocked(L.marker).mockImplementation(() => {
-    const marker = { addTo: () => marker, bindPopup: (element: HTMLElement) => { container.append(element); return marker; } };
+    const marker = { addTo: () => marker, getElement: () => undefined, bindPopup: (element: HTMLElement) => { container.append(element); return marker; } };
     return marker as unknown as L.Marker;
   });
   const markdown = [

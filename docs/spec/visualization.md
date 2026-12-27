@@ -724,7 +724,7 @@ track render --spec article.json --out article.html
 
 ## Map fences
 
-A `map` fence uses body lines, not info-string arguments. `lat` and `long` are required center coordinates; `zoom` defaults to 10 (0–19), and `type` defaults to `roadmap`. Repeated `marker` lines carry type, latitude, longitude, a wiki link, and description (which may contain commas).
+A `map` fence takes body lines and an empty info-string tail. Specify the center with both `lat` and `long` or with `center: @name`. Coordinates are finite numbers in the inclusive ranges −90 to 90 and −180 to 180. `zoom` defaults to 10 (integers 0–19) and `type` defaults to `roadmap`. Repeated `marker` lines carry an icon name, a coordinate pair or `@name`, a wiki link and a plain-text description that may contain commas.
 
 ```map
 lat: 29.245
@@ -734,6 +734,17 @@ type: satellite
 marker: default, 29.245, 50.31, [[カーグ島]], 石油積出港
 ```
 
-Leaflet loads on demand. `roadmap` uses OpenStreetMap, `satellite` Esri World Imagery, `hybrid` imagery plus reference labels, and `terrain` Esri World Topo Map. Attribution remains visible. Markers use the shared wiki-link component in their popups, including display aliases; marker types currently share one accessible marker shape. Descriptions render as text, never HTML. Invalid input remains a code block; map initialization or tile failure offers an OpenStreetMap link.
+A `place` names a pair of coordinates. The name is trimmed, case-sensitive, nonempty, comma-free and cannot begin with `@`. References work before or after the declaration, within the same rendered note. Only actual map fences contribute places. Examples in other code blocks, included notes and previews have separate scopes. A local definition takes priority. Repeating a name in one map is invalid. Across maps, equal definitions agree and differing definitions make the name unavailable to maps with no local definition.
 
-Geocoding, query-driven markers, and custom marker icons are not implemented. Old `:lat`/`:lon` arguments are not accepted.
+```map
+place: City Hall, 35.6896, 139.6917
+place: Meeting point, 35.6903, 139.6941
+marker: building, @City Hall, [[Embeds##Google Maps|City Hall]], Main building
+marker: flag, @Meeting point, [[Maps]], Example meeting point
+```
+
+Without an explicit center, at least one marker is required. A single marker or an explicit zoom selects the first marker as the center. Otherwise Leaflet fits all markers with padding and a maximum zoom of 16. The first marker supplies the fallback OpenStreetMap link in this case.
+
+Marker icons come from a fixed set of bundled Tabler glyphs. `building`, `cafe`, `camera`, `flag`, `park` and `train` have distinct shapes. `default` and unknown types use the generic pin. Each marker has a keyboard-accessible name including its display label and icon type. Popups use the shared wiki-link component, including display aliases. Descriptions render as text. Marker input never supplies an icon URL, CSS class or HTML.
+
+Leaflet loads on demand. `roadmap` uses OpenStreetMap, `satellite` Esri World Imagery, `hybrid` imagery plus reference labels, and `terrain` Esri World Topo Map. Attribution remains visible. Place resolution stays local. Tile requests disclose the visible area to the tile provider. Invalid input and unresolved references remain code. Initialization or tile failure offers an OpenStreetMap link. External geocoding, query-driven markers, arbitrary icon assets and old `:lat`/`:lon` arguments are unsupported.

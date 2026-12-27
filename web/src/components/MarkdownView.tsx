@@ -33,7 +33,8 @@ import { GraphvizDiagram } from "./markdown/GraphvizDiagram";
 import { LikeC4Diagram } from "./markdown/LikeC4Diagram";
 import { loadMathPlugins, looksLikeMath, type MathPlugins, mathPluginsIfLoaded } from "./markdown/math";
 import { MermaidDiagram } from "./markdown/MermaidDiagram";
-import { MapFence, parseMapFence } from "./markdown/MapFence";
+import { MapFence } from "./markdown/MapFence";
+import { parseMapFence, rehypeMapPlaces } from "./markdown/mapSpec";
 import { MindmapDiagram } from "./markdown/MindmapDiagram";
 import {
   remarkAlert,
@@ -252,6 +253,7 @@ function VaultMarkdownView({
   // workspace keeps it eager.
   const rehypePlugins = [
     ...(math ? [math.rehype] : []),
+    ...(source.includes("place:") ? [rehypeMapPlaces] : []),
     // Published pages omit the source path. Search still needs their Markdown line spans.
     ...(copyPath || (noteId && !parentIdentity) ? [rehypeCopyLine] : []),
     ...(__TRACK_STATIC__ ? [] : [rehypeBudoux]),
@@ -455,10 +457,10 @@ function NoteTitle({ title, copy, id, node }: ElementProps & { title: string; co
   );
 }
 
-function MapBlock({ text, lang, node }: ElementProps & { text: string; lang: string }) {
+function MapBlock({ text, lang, node, places }: ElementProps & { text: string; lang: string; places?: string }) {
   // Focusing a marker link opens a preview and rerenders the note before the click.
   // A new markers array would tear down Leaflet and remove the focused link.
-  const map = useMemo(() => parseMapFence(text), [text]);
+  const map = useMemo(() => parseMapFence(text, places), [text, places]);
   return map ? <MapFence {...map} /> : <CodeBlock lang={lang} text={text} copyLineProperties={copyLineProperties(node)} />;
 }
 
@@ -510,7 +512,7 @@ const markdownComponents = {
       const normalized = normalizeCodeLanguage(lang);
       if (normalized === "map") {
         const meta = typeof code.data?.meta === "string" ? code.data.meta : "";
-        if (!meta.trim()) return <MapBlock text={text} lang={lang} node={node} />;
+        if (!meta.trim()) return <MapBlock text={text} lang={lang} node={node} places={code.data?.mapPlaces} />;
       }
       if (normalized === "mermaid") {
         return <MermaidDiagram text={text} />;
