@@ -23,16 +23,11 @@ var (
 	propKeyCtxRe = regexp.MustCompile(`(?:^\s*(?:[-*+]\s+|\d+[.)]\s+)?|\[)([A-Za-z][A-Za-z0-9_-]*)$`)
 )
 
-func (s *Server) propertyCompletion(text string, pos position) ([]completionItem, bool) {
+func (s *Server) propertyCompletion(before, line string, pos position) ([]completionItem, bool) {
 	if len(s.cfg.Properties) == 0 {
 		return nil, false
 	}
-	lines := strings.Split(text, "\n")
 	lineNo := int(pos.Line)
-	if lineNo >= len(lines) || inFencedBlock(lines, lineNo) {
-		return nil, false
-	}
-	line := lines[lineNo]
 	col := min(int(pos.Character), len(line))
 	prefix := line[:col]
 
@@ -46,7 +41,7 @@ func (s *Server) propertyCompletion(text string, pos position) ([]completionItem
 		if len(candidates) == 0 && spec.Type == note.TypeBoolean {
 			candidates = []string{"true", "false"}
 		}
-		if len(candidates) == 0 {
+		if len(candidates) == 0 || inFencedBlock(before) {
 			return nil, false
 		}
 		// Replace everything after "::" so the edit normalizes to exactly one separating space.
@@ -76,7 +71,7 @@ func (s *Server) propertyCompletion(text string, pos position) ([]completionItem
 				keys = append(keys, key)
 			}
 		}
-		if len(keys) == 0 {
+		if len(keys) == 0 || inFencedBlock(before) {
 			return nil, false
 		}
 		sort.Strings(keys)
@@ -102,12 +97,12 @@ func (s *Server) propertyCompletion(text string, pos position) ([]completionItem
 	return nil, false
 }
 
-// inFencedBlock reports whether lineNo sits inside an open ``` / ~~~ code fence, so property
+// inFencedBlock reports whether the preceding text leaves a ``` / ~~~ code fence open, so property
 // completion never fires on source code that happens to look like a field.
-func inFencedBlock(lines []string, lineNo int) bool {
+func inFencedBlock(before string) bool {
 	open := false
-	for i := 0; i < lineNo && i < len(lines); i++ {
-		trimmed := strings.TrimLeft(lines[i], " \t")
+	for line := range strings.SplitSeq(before, "\n") {
+		trimmed := strings.TrimLeft(line, " \t")
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			open = !open
 		}

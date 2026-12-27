@@ -22,17 +22,21 @@ func (s *Server) completion(uri string, pos position) ([]completionItem, error) 
 	if err != nil {
 		return nil, err
 	}
-	if items, ok := s.actionCompletion(text, pos); ok {
+	before, line, ok := completionLine(text, pos)
+	if !ok {
+		return []completionItem{}, nil
+	}
+	if items, ok := s.actionCompletion(line, pos); ok {
 		return items, nil
 	}
-	ctx, ok := openLinkCompletionContext(text, pos)
+	ctx, ok := openLinkCompletionContext(line, pos)
 	if !ok {
 		// Property fields sit outside [[links]]; inside an open [[ the link dictionary wins, so a
 		// link-typed property value still completes note titles.
-		if items, ok := s.propertyCompletion(text, pos); ok {
+		if items, ok := s.propertyCompletion(before, line, pos); ok {
 			return items, nil
 		}
-		return s.tagCompletion(uri, text, pos)
+		return s.tagCompletion(uri, before, line, pos)
 	}
 	if strings.Contains(ctx.Target, "#") {
 		return s.headingCompletion(ctx)
@@ -221,17 +225,23 @@ type openLinkContext struct {
 	Target       string
 }
 
-func openLinkCompletionContext(text string, pos position) (openLinkContext, bool) {
-	lines := strings.Split(text, "\n")
+// completionLine finds the cursor line once per request. Keep earlier lines as
+// a slice of the original text for the contexts that need to check code fences.
+func completionLine(text string, pos position) (before, line string, ok bool) {
+	rest := text
+	for range pos.Line {
+		_, rest, ok = strings.Cut(rest, "\n")
+		if !ok {
+			return "", "", false
+		}
+	}
+	line, _, _ = strings.Cut(rest, "\n")
+	return text[:len(text)-len(rest)], line, true
+}
+
+func openLinkCompletionContext(line string, pos position) (openLinkContext, bool) {
 	lineNo := int(pos.Line)
-	if lineNo >= len(lines) {
-		return openLinkContext{}, false
-	}
-	line := lines[lineNo]
-	col := int(pos.Character)
-	if col > len(line) {
-		col = len(line)
-	}
+	col := min(int(pos.Character), len(line))
 	prefix := line[:col]
 	open := strings.LastIndex(prefix, "[[")
 	if open < 0 || strings.Contains(prefix[open+2:], "]]") {
