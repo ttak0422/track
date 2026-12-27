@@ -80,6 +80,21 @@ def check_cli(binary, tmp, names, expected):
                  "--start", "0", "--end", "6", "--etag", cite["content_hash"][:32], "--body", "Review")
     assert result["threads"][0]["passage"]["quote"] == "検証"
 
+    # A source can refer to a page before it exists. Resolution of the new
+    # title alone says nothing about the coverage of incoming links.
+    run("new", "--id", "521", "--title", "Plan", "--body", "[[Later]]")
+    run("new", "--id", "522", "--title", "Later", "--body", "## Result\n\nReady ^ready")
+    assert run("resolve", "--term", "Later")["note_id"] == 522
+    assert run("cite", "--id", "521")["body"] == "[[Later]]\n"
+    report = run("reindex", "--full")
+    assert not report.get("skipped") and not report.get("read_state", {}).get("partial")
+    before = files(vault)
+    assert [hit["note_id"] for hit in run("backlinks", "--id", "522")["backlinks"]] == [521]
+    assert run("cite", "--id", "522", "--block", "ready")["start_line"] == 3
+    assert run("comment", "list", "--id", "511")["revision"] == 1
+    assert run("cite", "--id", "511", "--version", version["version"])["pinned"]
+    assert files(vault) == before
+
 
 def write_svg(tmp):
     chart = tmp / "chart.svg"
