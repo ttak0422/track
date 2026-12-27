@@ -77,13 +77,13 @@ func TestCrossVaultDefinitionAndDiagnostics(t *testing.T) {
 	if _, ok := byLine[0]; ok {
 		t.Fatalf("resolved cross-vault ref must not be diagnosed, got %+v", diags)
 	}
-	if d := byLine[1]; d.Code != diagnosticCodeUnresolvedLink || !strings.Contains(d.Message, `in vault "work"`) {
+	if d := byLine[1]; diagnosticString(d.Code.String) != diagnosticCodeUnresolvedLink || !strings.Contains(diagnosticString(d.Message.String), `in vault "work"`) {
 		t.Fatalf("missing title in a reachable vault should warn with the vault named, got %+v", d)
 	}
-	if d := byLine[2]; d.Code != diagnosticCodeVaultUnavailable {
+	if d := byLine[2]; diagnosticString(d.Code.String) != diagnosticCodeVaultUnavailable {
 		t.Fatalf("unavailable vault must be reported explicitly, got %+v", d)
 	}
-	if d := byLine[3]; d.Code != diagnosticCodeUnresolvedLink || strings.Contains(d.Message, "in vault") {
+	if d := byLine[3]; diagnosticString(d.Code.String) != diagnosticCodeUnresolvedLink || strings.Contains(diagnosticString(d.Message.String), "in vault") {
 		t.Fatalf("unregistered prefix stays a plain unresolved local title, got %+v", d)
 	}
 }

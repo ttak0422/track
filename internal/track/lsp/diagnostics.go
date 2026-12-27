@@ -25,6 +25,16 @@ func (s *Server) diagnostics(uri string) ([]diagnostic, error) {
 	return s.unresolvedLinkDiagnostics(text)
 }
 
+func linkDiagnostic(ref link.Ref, severity protocol.DiagnosticSeverity, code, message string) diagnostic {
+	return diagnostic{
+		Range:    newRange(ref.Line, ref.OpenByte, ref.Line, ref.CloseByte),
+		Severity: severity,
+		Source:   diagnosticSource,
+		Code:     protocol.DiagnosticCodeFromString(code),
+		Message:  protocol.DiagnosticMessageFromString(message),
+	}
+}
+
 // unresolvedLinkDiagnostics warns on each [[...]] whose key matches no note title. It reuses the same
 // keyword dictionary as link resolution, so the warning lines up with what documentLinks skips.
 // Cross-vault references are checked in their target vault; an unavailable vault is reported
@@ -39,34 +49,19 @@ func (s *Server) unresolvedLinkDiagnostics(text string) ([]diagnostic, error) {
 		if _, vault, detail, state := s.resolveQualified(ref.Text); state != notQualified {
 			switch state {
 			case crossMissing:
-				diags = append(diags, diagnostic{
-					Range:    newRange(ref.Line, ref.OpenByte, ref.Line, ref.CloseByte),
-					Severity: protocol.SeverityWarning,
-					Source:   diagnosticSource,
-					Code:     diagnosticCodeUnresolvedLink,
-					Message:  fmt.Sprintf("Unresolved link: no note titled %q in vault %q", ref.Text, vault),
-				})
+				diags = append(diags, linkDiagnostic(ref, protocol.SeverityWarning, diagnosticCodeUnresolvedLink,
+					fmt.Sprintf("Unresolved link: no note titled %q in vault %q", ref.Text, vault)))
 			case crossUnavailable:
-				diags = append(diags, diagnostic{
-					Range:    newRange(ref.Line, ref.OpenByte, ref.Line, ref.CloseByte),
-					Severity: protocol.SeverityInformation,
-					Source:   diagnosticSource,
-					Code:     diagnosticCodeVaultUnavailable,
-					Message:  fmt.Sprintf("Cannot check link: vault %q is unavailable (%s)", vault, detail),
-				})
+				diags = append(diags, linkDiagnostic(ref, protocol.SeverityInformation, diagnosticCodeVaultUnavailable,
+					fmt.Sprintf("Cannot check link: vault %q is unavailable (%s)", vault, detail)))
 			}
 			continue
 		}
 		if _, ok := dict[ref.Text]; ok {
 			continue
 		}
-		diags = append(diags, diagnostic{
-			Range:    newRange(ref.Line, ref.OpenByte, ref.Line, ref.CloseByte),
-			Severity: protocol.SeverityWarning,
-			Source:   diagnosticSource,
-			Code:     diagnosticCodeUnresolvedLink,
-			Message:  fmt.Sprintf("Unresolved link: no note titled %q", ref.Text),
-		})
+		diags = append(diags, linkDiagnostic(ref, protocol.SeverityWarning, diagnosticCodeUnresolvedLink,
+			fmt.Sprintf("Unresolved link: no note titled %q", ref.Text)))
 	}
 	return diags, nil
 }

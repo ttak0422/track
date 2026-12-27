@@ -109,10 +109,11 @@ function sourceLineTarget(line: number) {
 // SPA navigation and direct loads both need to wait for the rendered body. A completed
 // navigation can point to the same line again, including in another already cached note.
 export function useScrollToHash(ready: boolean) {
-  const { hash, loadedAt } = useRouterState({
-    select: (state) => ({ hash: state.location.hash, loadedAt: state.loadedAt }),
+  const location = useRouterState({
+    select: (state) => state.resolvedLocation ?? state.location,
   });
   useEffect(() => {
+    const { hash } = location;
     if (!ready || !hash) return;
     const rawID = hash.replace(/^#/, "");
     const line = /^L([1-9]\d*)$/.exec(rawID);
@@ -126,7 +127,7 @@ export function useScrollToHash(ready: boolean) {
     el.scrollIntoView({ block: el.id.startsWith("h-") ? "start" : "center" });
     el.classList.add("block-target");
     return () => el.classList.remove("block-target");
-  }, [ready, hash, loadedAt]);
+  }, [ready, location]);
 }
 
 // useAsideSpace spends the room the docked rail has left over. Every capped list shows the same 320px

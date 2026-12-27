@@ -57,7 +57,7 @@
               root = ./web;
               fileset = webFiles;
             };
-            npmDepsHash = "sha256-JEcNu8uGRdzgEnQGzgai0DXe5MzRmBd9b6aO4mpr5vI=";
+            npmDepsHash = "sha256-donvapIggUbccr3FCtSHknFUpeHPus8w4PGjz13gZak=";
             installPhase = ''
               runHook preInstall
               cp -r dist $out
@@ -72,7 +72,7 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = "sha256-5wTLdifD1bpMUwAkS68QsLWx7wSm5jVLbti0x9Dd/Lg=";
+            vendorHash = "sha256-aBP+a7i+XdvvQiPVJk5+DbURttuh/kxgsexbMiznzvo=";
             ldflags = [ "-X github.com/ttak0422/track/internal/cli.readerFrontend=${web-dist}" ];
             subPackages = [
               "cmd/track"
@@ -83,12 +83,12 @@
 
           goda-vim = pkgs.vimUtils.buildVimPlugin {
             pname = "goda.vim";
-            version = "0.12.0";
+            version = "0.23.0";
             src = pkgs.fetchFromGitHub {
               owner = "Shougo";
               repo = "goda.vim";
-              rev = "dbaf180e128608146ab0e4176860b5f7ed15a90e";
-              hash = "sha256-O/DGGOWdCVQSFoZ2KH0WYALdYpQ3AUvuwv+UoRkx4Zw=";
+              rev = "2622e97b0f88dc4cf559baafbcea9e6efb4994cc";
+              hash = "sha256-lmJP6NPICFh6kHuFswzcfk4SNt0ZAUWlPsmuv9M7TS8=";
             };
           };
           track = pkgs.vimUtils.buildVimPlugin {

@@ -25,10 +25,14 @@ func TestNavigationCapabilities(t *testing.T) {
 	srv, _ := setupServer(t)
 	resp := navRequest(t, srv, "initialize", map[string]any{})
 	caps := resp.Result.(protocol.InitializeResult).Capabilities
-	if caps.DocumentHighlightProvider == nil || caps.DocumentHighlightProvider.Value != true ||
-		caps.FoldingRangeProvider == nil || caps.FoldingRangeProvider.Value != true ||
-		!caps.CodeActionProvider.(protocol.CodeActionOptions).ResolveProvider {
+	if caps.DocumentHighlightProvider == nil || caps.FoldingRangeProvider == nil ||
+		caps.CodeActionProvider == nil || !caps.CodeActionProvider.ResolveProvider ||
+		caps.DefinitionProvider == nil || caps.ReferencesProvider == nil || caps.RenameProvider == nil {
 		t.Fatalf("incomplete capabilities: %+v", caps)
+	}
+	if sync := caps.TextDocumentSync; sync == nil || !sync.OpenClose || sync.Change != protocol.Full ||
+		sync.Save == nil || sync.Save.IncludeText {
+		t.Fatalf("missing full document sync or save notifications: %+v", sync)
 	}
 	ops := caps.Workspace.FileOperations
 	for _, op := range []*protocol.FileOperationRegistrationOptions{ops.WillRename, ops.DidRename} {
@@ -71,8 +75,8 @@ func TestTagCompletionUsesIndexAndOpenDocuments(t *testing.T) {
 		for _, item := range items {
 			labels = append(labels, item.Label)
 			wantRange := newRange(0, strings.Index(tc.line, "#"), 0, len(tc.line))
-			edit := item.TextEdit.Value.(textEdit)
-			if edit.Range != wantRange || edit.NewText != item.Label || item.Command != nil {
+			edit := completionEdit(&item)
+			if edit == nil || edit.Range != wantRange || edit.NewText != item.Label || item.Command != nil {
 				t.Fatalf("bad edit for %q: %+v", tc.line, item)
 			}
 		}

@@ -252,17 +252,12 @@ func openLinkCompletionContext(text string, pos position) (openLinkContext, bool
 	}, true
 }
 
-func completionTextEdit(ctx openLinkContext, text string) *protocol.Or_CompletionItem_textEdit {
+func completionTextEdit(ctx openLinkContext, text string) *protocol.CompletionItemTextEdit {
 	newText := text
 	if ctx.NeedsClose {
 		newText += "]]"
 	}
-	return &protocol.Or_CompletionItem_textEdit{
-		Value: textEdit{
-			Range:   newRange(ctx.Line, ctx.ReplaceStart, ctx.Line, ctx.ReplaceEnd),
-			NewText: newText,
-		},
-	}
+	return plainCompletionTextEdit(ctx.Line, ctx.ReplaceStart, ctx.ReplaceEnd, newText)
 }
 
 func createNoteCompletionItem(uri string, ctx openLinkContext) completionItem {
@@ -278,21 +273,21 @@ func createNoteCompletionItem(uri string, ctx openLinkContext) completionItem {
 	}
 }
 
-func plainCompletionTextEdit(line, start, end int, text string) *protocol.Or_CompletionItem_textEdit {
-	return &protocol.Or_CompletionItem_textEdit{
-		Value: textEdit{
+func plainCompletionTextEdit(line, start, end int, text string) *protocol.CompletionItemTextEdit {
+	return &protocol.CompletionItemTextEdit{
+		TextEdit: &textEdit{
 			Range:   newRange(line, start, line, end),
 			NewText: text,
 		},
 	}
 }
 
-func markdownDocumentation(text string) *protocol.Or_CompletionItem_documentation {
+func markdownDocumentation(text string) *protocol.CompletionItemDocumentation {
 	if text == "" {
 		return nil
 	}
-	return &protocol.Or_CompletionItem_documentation{
-		Value: protocol.MarkupContent{
+	return &protocol.CompletionItemDocumentation{
+		MarkupContent: &protocol.MarkupContent{
 			Kind:  protocol.Markdown,
 			Value: text,
 		},
