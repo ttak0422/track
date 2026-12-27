@@ -43,6 +43,12 @@ type DashboardPanel struct {
 // RenderDashboard reuses the importer's validation and chart semantics, but binds records afresh on
 // every request. since is an observation-time cutoff, never an instruction to interpolate or fetch.
 func RenderDashboard(raw []byte, dataDir string, since time.Time) (DashboardView, error) {
+	return RenderDashboardFromSnapshot(raw, dataDir, since, new(dataset.Snapshot))
+}
+
+// RenderDashboardFromSnapshot shares the same observations and file timestamps
+// with other dashboards and charts in the caller's render operation.
+func RenderDashboardFromSnapshot(raw []byte, dataDir string, since time.Time, files *dataset.Snapshot) (DashboardView, error) {
 	var d grafanaDashboard
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return DashboardView{}, fmt.Errorf("parse dashboard JSON: %w", err)
@@ -77,7 +83,7 @@ func RenderDashboard(raw []byte, dataDir string, since time.Time) (DashboardView
 		if len(p.Targets) == 0 {
 			return DashboardView{}, fmt.Errorf("panel %d: no targets", i)
 		}
-		specJSON, err := resolvePanelSpec(p, dataDir, true)
+		specJSON, err := resolvePanelSpec(p, dataDir, true, files)
 		if err != nil {
 			return DashboardView{}, fmt.Errorf("panel %d: %w", i, err)
 		}
@@ -86,7 +92,7 @@ func RenderDashboard(raw []byte, dataDir string, since time.Time) (DashboardView
 			return DashboardView{}, err
 		}
 		file := spec.Data.Source
-		rows, info, err := readMetricRecords(dataDir, file)
+		rows, info, err := readMetricRecords(dataDir, file, files)
 		if err != nil {
 			return DashboardView{}, err
 		}

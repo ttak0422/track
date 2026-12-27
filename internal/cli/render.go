@@ -57,7 +57,7 @@ func cmdRender(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	resolved, err := resolveChart(*spec, vs)
+	resolved, err := resolveChart(*spec, vs, new(dataset.Snapshot))
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -99,11 +99,11 @@ func isArticle(specJSON []byte) bool {
 // resolveChart resolves the View Spec against its data: inline records when the spec carries them,
 // otherwise a JSONL file read relative to the spec/article file. Overlay sources are read relative to
 // the same file. It is shared by the single-chart and article render paths.
-func resolveChart(specPath string, vs viewspec.Spec) (viewspec.Resolved, error) {
+func resolveChart(specPath string, vs viewspec.Spec, files *dataset.Snapshot) (viewspec.Resolved, error) {
 	records := vs.Data.Records
 	if records == nil {
 		var err error
-		records, err = readJSONLRelative(specPath, vs.Data.Source)
+		records, err = readJSONLRelative(specPath, vs.Data.Source, files)
 		if err != nil {
 			return viewspec.Resolved{}, err
 		}
@@ -116,7 +116,7 @@ func resolveChart(specPath string, vs viewspec.Spec) (viewspec.Resolved, error) 
 		if ov.Source == "" {
 			continue // line/band literals and inline marker records; Resolve already placed them
 		}
-		ovRecords, err := readJSONLRelative(specPath, ov.Source)
+		ovRecords, err := readJSONLRelative(specPath, ov.Source, files)
 		if err != nil {
 			return viewspec.Resolved{}, fmt.Errorf("overlay[%d]: %w", i, err)
 		}
@@ -135,29 +135,9 @@ func cmdRenderArticle(specPath string, specJSON []byte, out string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	doc := render.Document{Title: a.Title}
-	for i, b := range a.Blocks {
-		if b.Chart != nil {
-			res, err := resolveChart(specPath, *b.Chart)
-			if err != nil {
-				return fail("blocks[%d]: %v", i, err)
-			}
-			doc.Items = append(doc.Items, render.Item{Chart: &res})
-			continue
-		}
-		if b.Table != nil {
-			records, err := readJSONLRelative(specPath, b.Table.Data.Source)
-			if err != nil {
-				return fail("blocks[%d]: %v", i, err)
-			}
-			if err := dataset.ValidateRecords(b.Table.Data.Kind, records); err != nil {
-				return fail("blocks[%d]: data: %v", i, err)
-			}
-			res := b.Table.Resolve(records)
-			doc.Items = append(doc.Items, render.Item{Table: &res})
-			continue
-		}
-		doc.Items = append(doc.Items, render.Item{Markdown: b.Markdown})
+	doc, err := resolveArticle(specPath, a, new(dataset.Snapshot))
+	if err != nil {
+		return fail("%v", err)
 	}
 	page, err := render.RenderDocument(doc)
 	if err != nil {
@@ -167,6 +147,34 @@ func cmdRenderArticle(specPath string, specJSON []byte, out string) int {
 		return fail("write %s: %v", out, err)
 	}
 	return emit(map[string]any{"path": out, "renderer": "echarts", "blocks": len(a.Blocks)})
+}
+
+func resolveArticle(specPath string, a article.Article, files *dataset.Snapshot) (render.Document, error) {
+	doc := render.Document{Title: a.Title}
+	for i, b := range a.Blocks {
+		if b.Chart != nil {
+			res, err := resolveChart(specPath, *b.Chart, files)
+			if err != nil {
+				return render.Document{}, fmt.Errorf("blocks[%d]: %w", i, err)
+			}
+			doc.Items = append(doc.Items, render.Item{Chart: &res})
+			continue
+		}
+		if b.Table != nil {
+			records, err := readJSONLRelative(specPath, b.Table.Data.Source, files)
+			if err != nil {
+				return render.Document{}, fmt.Errorf("blocks[%d]: %w", i, err)
+			}
+			if err := dataset.ValidateRecords(b.Table.Data.Kind, records); err != nil {
+				return render.Document{}, fmt.Errorf("blocks[%d]: data: %w", i, err)
+			}
+			res := b.Table.Resolve(records)
+			doc.Items = append(doc.Items, render.Item{Table: &res})
+			continue
+		}
+		doc.Items = append(doc.Items, render.Item{Markdown: b.Markdown})
+	}
+	return doc, nil
 }
 
 // wantsHelp reports whether the args request help, so the command can print usage instead of failing
@@ -336,19 +344,10 @@ tables as server-side HTML). Each block sets exactly one of markdown/chart/table
 
 // readJSONLRelative reads a JSONL data source named in a spec. A relative source is resolved against
 // the spec file's directory so specs travel with their data; an absolute source is used as-is.
-func readJSONLRelative(specPath, source string) ([]dataset.Record, error) {
+func readJSONLRelative(specPath, source string, files *dataset.Snapshot) ([]dataset.Record, error) {
 	p := source
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(filepath.Dir(specPath), p)
 	}
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, fmt.Errorf("open data %s: %w", p, err)
-	}
-	defer f.Close()
-	records, err := dataset.ReadJSONL(f)
-	if err != nil {
-		return nil, fmt.Errorf("read data %s: %w", p, err)
-	}
-	return records, nil
+	return files.ReadFile(p)
 }
