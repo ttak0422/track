@@ -229,6 +229,31 @@ Use repeated `--id` for a selection. The root is always included and `--all` exc
 The `--base-url` flag adds social metadata, sitemap and robots files. Vault apps are opt-in with
 `--app NAME`. `--frontend DIR` writes the data bundle and client shell. Only that mode supports `--calendar` and `--share`.
 
+### Publication scope and flag checks
+
+Publish from a vault containing material approved for one audience
+([ADR 0090](../adr/0090-publish-from-a-reviewed-vault.md)). Without `--all` or
+`--id`, the resolved root is the entire selection. An explicit ID or root may
+name a journal. `CONFIDENTIAL` does not change the selection. By default a
+marked note is published, including its body in interactive search data.
+
+`--reject-confidential` checks the loaded flags of every selected note, including
+the explicit `--root` or configured `web.home`. Invalid flags or a normalized
+`CONFIDENTIAL` value stop the build before creating the site directory. The CLI
+returns a nonzero status and a JSON error identifying the note by ID. Other
+notes in the same vault do not participate in the flag check. Normal indexing
+and validation still run.
+
+This option requires a previously absent `--out`. Reusing an older export can
+leave earlier pages, assets and data in place. With `SITE_REJECT_CONFIDENTIAL=true`,
+`make site` passes the option and leaves any existing `_site` in place. Set
+`SITE_OUT` to a new path for each build. A later rendering or copy failure can
+leave partial output. Deploy only a successful build as a complete replacement.
+
+The check applies to site export only. It does not inspect prose, link labels,
+images, attachment bytes, chart inputs, the frontend or app files for sensitive
+information. It does not control access to the host or remove previous releases.
+
 ## Future
 
 - **Additional renderers** (e.g. HTML). Formats that need paragraph or list structure would require extending the Scan stage, not just the renderer (see [ADR 0011](../adr/0011-markdown-export-pipeline.md)).

@@ -233,3 +233,103 @@ func writeVaultConfig(t *testing.T, vault, body string) {
 		t.Fatal(err)
 	}
 }
+
+func TestExportSiteRejectConfidential(t *testing.T) {
+	vault := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		if res, code := runIn(t, vault, args...); code != 0 {
+			t.Fatalf("%v: %v", args, res)
+		}
+	}
+	run("init")
+	run("new", "--id", "100", "--title", "Home", "--body", "Read [[Plans|Budget label]] and [a file](../assets/shared.txt).\n")
+	run("new", "--kind", "record", "--id", "200", "--title", "Plans", "--body", "Restricted details\n")
+	run("meta", "--id", "200", "--flag", "DEPRECATED", "--flag", "CONFIDENTIAL")
+	run("meta", "--id", "100", "--flag", "DEPRECATED")
+	writeVaultConfig(t, vault, "web:\n  home: Plans\n")
+	if err := os.MkdirAll(filepath.Join(vault, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vault, "assets", "shared.txt"), []byte("shared bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	frontend := fakeFrontend(t)
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"configured root", []string{"--id", "100"}},
+		{"explicit root", []string{"--root", "200"}},
+		{"selected record", []string{"--root", "100", "--id", "100,200"}},
+		{"all with frontend", []string{"--root", "100", "--all", "--frontend", frontend}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "site")
+			args := append([]string{"export-site", "--reject-confidential", "--out", out}, tc.args...)
+			res, code := runIn(t, vault, args...)
+			if code != 1 || !strings.Contains(res["error"].(string), "note 200 is marked CONFIDENTIAL") {
+				t.Fatalf("expected rejection, got code=%d, %v", code, res)
+			}
+			if _, err := os.Lstat(out); !os.IsNotExist(err) {
+				t.Fatalf("rejected selection touched output: %v", err)
+			}
+		})
+	}
+
+	// The default still publishes the marked note and its searchable text.
+	out := filepath.Join(t.TempDir(), "site")
+	run("export-site", "--root", "100", "--all", "--frontend", frontend, "--out", out)
+	search := string(readBundle(t, out, "", site.PublishID(100), "search"))
+	if !strings.Contains(search, "Restricted details") {
+		t.Fatalf("missing marked note in ordinary export: %s", search)
+	}
+	// A narrower guarded build cannot inherit files from an older, broader one.
+	res, code := runIn(t, vault, "export-site", "--root", "100", "--reject-confidential", "--out", out)
+	if code != 1 || !strings.Contains(res["error"].(string), "new output directory") {
+		t.Fatalf("expected existing directory rejection, got code=%d, %v", code, res)
+	}
+	if got := string(readBundle(t, out, "", site.PublishID(100), "search")); search != got {
+		t.Fatal("existing output was modified")
+	}
+
+	// Scope is the selected set. Link labels and referenced files remain public.
+	fresh := filepath.Join(t.TempDir(), "new", "site")
+	run("export-site", "--root", "100", "--reject-confidential", "--frontend", frontend, "--out", fresh)
+	corpus := string(readBundle(t, fresh, "", site.PublishID(100), "search"))
+	if strings.Contains(corpus, "Restricted details") || !strings.Contains(corpus, "Budget label") {
+		t.Fatalf("unexpected text in selected export: %s", corpus)
+	}
+	if _, err := os.Stat(filepath.Join(fresh, "notes", site.PublishID(200))); !os.IsNotExist(err) {
+		t.Fatalf("unexpected page for omitted record: %v", err)
+	}
+	files, err := os.ReadDir(filepath.Join(fresh, "assets"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("expected one published attachment: %v, %v", files, err)
+	}
+}
+
+func TestExportSiteRejectConfidentialChecksHandEditedFlags(t *testing.T) {
+	vault := t.TempDir()
+	if res, code := runIn(t, vault, "new", "--id", "100", "--title", "Home", "--body", "Hello"); code != 0 {
+		t.Fatal(res)
+	}
+	for flags, message := range map[string]string{
+		"  confidential ": "marked CONFIDENTIAL",
+		"UNKNOWN":         "invalid flags",
+	} {
+		sidecar := "version: 10\ntitle: Home\nflags: [\"" + flags + "\"]\n"
+		if err := os.WriteFile(filepath.Join(vault, ".track", "notes", "100.yaml"), []byte(sidecar), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(t.TempDir(), "site")
+		res, code := runIn(t, vault, "export-site", "--root", "100", "--reject-confidential", "--out", out)
+		if code != 1 || !strings.Contains(res["error"].(string), message) {
+			t.Fatalf("flag %q: code=%d, %v", flags, code, res)
+		}
+		if _, err := os.Lstat(out); !os.IsNotExist(err) {
+			t.Fatalf("created output for %q: %v", flags, err)
+		}
+	}
+}

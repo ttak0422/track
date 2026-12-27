@@ -120,7 +120,10 @@ this output. Never serialize configuration, paths or underlying errors here.
 `track export-site` writes its static HTML site under `--out` and, when `--base-url` is supplied, also
 writes `<out>/sitemap.xml` and `<out>/robots.txt`. The sitemap contains only the pages emitted by that
 export; the robots file points to the absolute sitemap URL. Without a base URL neither crawler file is
-written.
+written. For a [reviewed publication](export.md#publication-scope-and-flag-checks), pass
+`--reject-confidential` and a new `--out` path. A selected `CONFIDENTIAL` note,
+including the resolved landing note, fails the whole build. Check the exit status
+before deploying. The check reads flags only.
 
 Configuration is split by ownership (ADR 0050). The machine config — the platform user config file, typically `~/.config/track/config.yml` on XDG-style systems and `~/Library/Application Support/track/config.yml` on macOS — owns machine and user values: which vault is active (`default_vault` with a registry, else `vault_dir`; `$HOME/track` when unset, ADR 0015), `cache_dir`, and the `vaults:` registry. The vault config `<vault>/.track/config.yml` owns the note semantics that travel with the vault: `properties`, `icons`, date formats, default templates, `capture_inbox`, `archive_note`, `web.home`, and `extensions`. Both files are decoded strictly — a key in the wrong file is a hard error. Any key can be overridden from the environment by one rule: `TRACK_` plus the key in upper snake case (`TRACK_CACHE_DIR`, `TRACK_CAPTURE_INBOX`, `TRACK_VAULTS_<NAME>`); each variable sets exactly the thing it names. `TRACK_CONFIG` and `TRACK_VAULT` sit outside the rule because neither names a key — the first is the config file, the second selects the active vault **by path**, which is how an unregistered vault is addressed. The SQLite index is a rebuildable cache; authoritative per-note metadata lives under `.track/notes/` and must be backed up with note bodies.
 
