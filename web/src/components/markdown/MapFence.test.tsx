@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as L from "leaflet";
+import { MarkdownView } from "../MarkdownView";
 import { MapFence, parseMapFence } from "./MapFence";
 
 vi.mock("leaflet", () => ({
@@ -51,30 +52,42 @@ describe("MapFence", () => {
   });
 });
 
-it("renders every marker with a safe popup and the shared note link", async () => {
+it("keeps the marker links mounted when a preview rerenders the note", async () => {
   const remove = vi.fn();
   const invalidateSize = vi.fn();
   let container: HTMLElement;
   vi.mocked(L.map).mockImplementationOnce((element) => {
-   container = element as HTMLElement;
-   const map = { setView: () => map, remove, invalidateSize };
-   return map as unknown as L.Map;
+    container = element as HTMLElement;
+    const map = { setView: () => map, remove, invalidateSize };
+    return map as unknown as L.Map;
   });
- vi.mocked(L.tileLayer).mockImplementation(() => {
-  const layer = { on: () => layer, addTo: () => layer };
-  return layer as unknown as L.TileLayer;
- });
- vi.mocked(L.marker).mockImplementation(() => {
-  const marker = { addTo: () => marker, bindPopup: (element: HTMLElement) => { container.append(element); return marker; } };
-  return marker as unknown as L.Marker;
- });
- const props = parseMapFence("lat: 0\nlong: 0\nmarker: default,0,0,[[Place|島]], <img src=x onerror=alert(1)>\nmarker: default,1,2,[[Other]], second")!;
- const view = render(<MapFence {...props} />);
- await waitFor(() => expect(screen.getByRole("link", { name: "島" })).toHaveAttribute("href", "Place"));
- expect(screen.getByRole("link", { name: "Other" })).toBeInTheDocument();
- expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+  vi.mocked(L.tileLayer).mockImplementation(() => {
+    const layer = { on: () => layer, addTo: () => layer };
+    return layer as unknown as L.TileLayer;
+  });
+  vi.mocked(L.marker).mockImplementation(() => {
+    const marker = { addTo: () => marker, bindPopup: (element: HTMLElement) => { container.append(element); return marker; } };
+    return marker as unknown as L.Marker;
+  });
+  const markdown = [
+    "```map", "lat: 0", "long: 0",
+    "marker: default,0,0,[[Place|島]], <img src=x onerror=alert(1)>",
+    "marker: default,1,2,[[Other]], second", "```",
+  ].join("\n");
+  const view = render(<MarkdownView markdown={markdown} />);
+  const link = await screen.findByRole("link", { name: "島" });
+  expect(link).toHaveAttribute("href", "Place");
+  expect(screen.getByRole("link", { name: "Other" })).toBeInTheDocument();
+  expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
   expect(view.container.querySelector("img")).toBeNull();
   await waitFor(() => expect(invalidateSize).toHaveBeenCalled());
+  link.focus();
+  view.rerender(<MarkdownView markdown={markdown} />);
+  expect(remove).not.toHaveBeenCalled();
+  expect(link).toHaveFocus();
+  view.rerender(<MarkdownView markdown={markdown.replace("lat: 0", "lat: 91")} />);
+  expect(view.container.querySelector(".map-fence")).toBeNull();
+  expect(view.container.querySelector(".code-block")).toHaveTextContent("lat: 91");
   view.unmount();
   expect(remove).toHaveBeenCalledOnce();
 });
