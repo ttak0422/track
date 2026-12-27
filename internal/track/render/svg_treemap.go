@@ -17,9 +17,9 @@ import (
 // order that keeps rectangles near-square. A node without a positive size or a finite value is
 // skipped (no area cannot be drawn; no value has no color).
 func renderTreemap(res viewspec.Resolved) string {
-	g := svgGeom{w: 800, h: 480, left: 16, right: 16, top: 40, bottom: 16}
+	g := svgGeom{w: 800, h: 480, left: 16, right: 16, top: 40, bottom: 16}.sized(res.Spec.Figure)
 	var b strings.Builder
-	writeSVGHeader(&b, g, res.Spec.Title)
+	writeSVGHeader(&b, g, res.Spec)
 
 	var nodes []viewspec.TreeNode
 	lo, hi := math.Inf(1), math.Inf(-1)

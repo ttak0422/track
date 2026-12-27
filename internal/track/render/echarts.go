@@ -48,7 +48,7 @@ func (ECharts) Render(res viewspec.Resolved) (string, error) {
 	if title == "" {
 		title = "track chart"
 	}
-	return echartsPage(html.EscapeString(title), string(optJSON)), nil
+	return echartsPage(html.EscapeString(title), string(optJSON), res.Spec), nil
 }
 
 // EChartsOptionJSON builds the ECharts option object for a resolved spec, marshaled to JSON. It is
@@ -81,7 +81,16 @@ func echartsOption(res viewspec.Resolved) (map[string]any, error) {
 		"color":   seriesPalette,
 		"tooltip": map[string]any{"trigger": tooltipTrigger(res.Chart)},
 	}
-	if res.Spec.Title != "" {
+	if res.Spec.Figure != nil {
+		if err := res.Spec.Figure.Validate(res.Spec.Title); err != nil {
+			return nil, err
+		}
+		// Figure titles are text above the plot, outside the canvas.
+		opt["_trackFigure"] = struct {
+			Title string `json:"title"`
+			*viewspec.Figure
+		}{res.Spec.Title, res.Spec.Figure}
+	} else if res.Spec.Title != "" {
 		opt["title"] = map[string]any{"text": res.Spec.Title, "left": echartsInset}
 	}
 
@@ -108,6 +117,7 @@ func echartsOption(res viewspec.Resolved) (map[string]any, error) {
 	applyGrid(opt, res.Chart)
 	applyDataZoom(opt, res)
 	applyOverlays(opt, res)
+	applyInteraction(opt, res.Spec.Figure)
 	return opt, nil
 }
 
@@ -184,6 +194,9 @@ func applyDataZoom(opt map[string]any, res viewspec.Resolved) {
 	// ECharts' default leaves a disproportionately deep empty band under short category charts.
 	// Dense charts overwrite this below when the visible slider needs its own strip.
 	gridOf(opt)["bottom"] = 24
+	if f := res.Spec.Figure; f != nil && (f.Interaction == "inspect" || f.Interaction == "static") {
+		return
+	}
 	if len(res.Labels) > dataZoomSliderThreshold {
 		// The slider owns the bottom edge (the legend sits up top); the grid shrinks so the x labels
 		// keep their room.
@@ -793,7 +806,7 @@ func buildTreemap(opt map[string]any, res viewspec.Resolved) {
 	}
 	opt["visualMap"] = valueVisualMap(res, 1, lo, hi)
 	top := 10
-	if res.Spec.Title != "" {
+	if res.Spec.Title != "" && res.Spec.Figure == nil {
 		top = 44 // clear the title row, like the cartesian forms' grid top
 	}
 	series := map[string]any{
@@ -1133,7 +1146,7 @@ func floatsToJSON(vs []float64) []any {
 // echartsPage wraps a marshaled ECharts option in a minimal, self-contained HTML document.
 // escapedTitle must already be HTML-escaped; optionJSON must be valid JSON safe to inline in a
 // <script>. The chart fills the viewport and follows window resizes.
-func echartsPage(escapedTitle, optionJSON string) string {
+func echartsPage(escapedTitle, optionJSON string, spec viewspec.Spec) string {
 	var b strings.Builder
 	b.WriteString("<!DOCTYPE html>\n")
 	b.WriteString(`<html lang="en">` + "\n")
@@ -1141,13 +1154,20 @@ func echartsPage(escapedTitle, optionJSON string) string {
 	b.WriteString(`<meta charset="utf-8">` + "\n")
 	b.WriteString(`<meta name="viewport" content="width=device-width, initial-scale=1">` + "\n")
 	b.WriteString("<title>" + escapedTitle + "</title>\n")
+	if spec.Figure != nil {
+		b.WriteString(figureCSS)
+	}
 	b.WriteString(`<script src="` + echartsCDN + `"></script>` + "\n")
 	// The chart fills the page; the padding lives on body so convertToPixel coordinates (relative
 	// to the chart element) match the absolutely positioned annotation cards below.
 	b.WriteString("<style>html,body{margin:0;height:100%}body{box-sizing:border-box;padding:16px}#chart{width:100%;height:100%}</style>\n")
 	b.WriteString("</head>\n")
 	b.WriteString("<body>\n")
-	b.WriteString(`<div id="chart"></div>` + "\n")
+	if spec.Figure == nil {
+		b.WriteString(`<div id="chart"></div>` + "\n")
+	} else {
+		writeFigure(&b, "chart", spec)
+	}
 	b.WriteString("<script>\n")
 	b.WriteString("const option = " + optionJSON + ";\n")
 	b.WriteString(`const chart = echarts.init(document.getElementById("chart"));` + "\n")

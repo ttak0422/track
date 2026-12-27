@@ -197,6 +197,27 @@ The SVG renderer accepts the same schema but keeps all value series on one share
 draw separate right-hand axes for `y2`/`y3`. Its candlestick renderer skips `y2`/`y3` extras because
 mixing their magnitude into the price scale would flatten the candles.
 
+### Figure metadata
+
+An optional `figure` object uses the nonblank top-level `title` as its one
+heading. All fields in the object are optional. `subtitle` and `guide` are
+plain text above the plot. `caption`, `author`, an ordered list of `sources`
+and a text `hint` follow it. Each source has a nonblank `label` and an
+optional absolute HTTP(S) `href` with a host and no credentials.
+
+`width` (320–2400 px) caps the HTML figure and sets the SVG canvas width.
+`height` (300–1600 px) sets the plot height. Zero or omission uses the
+renderer default. Explanatory text and the Web reader's extra annotation
+rail take additional space. The option carries the metadata as
+`_trackFigure` for the reader. The ECharts canvas title is then omitted.
+
+`interaction` defaults to `explore`. `inspect` retains tooltips and data
+links but freezes the visible range and series selection. `static` also
+disables plot events and animation and rejects nonempty `hint`. Source
+links outside the plot are independent of this setting. SVG omits `hint`
+and uses a larger viewBox to accommodate wrapped text. Existing specs
+without `figure` keep the renderer's own title and layout.
+
 ### Color (series split by category)
 
 On every mark except `rect`, `encoding.color` names a **nominal** field whose values split the records

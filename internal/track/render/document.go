@@ -49,7 +49,11 @@ func RenderDocument(doc Document) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			fmt.Fprintf(&body, `<div class="chart-wrap" id="chart-%d"></div>`+"\n", len(charts))
+			if it.Chart.Spec.Figure == nil {
+				fmt.Fprintf(&body, `<div class="chart-wrap" id="chart-%d"></div>`+"\n", len(charts))
+			} else {
+				writeFigure(&body, fmt.Sprintf("chart-%d", len(charts)), it.Chart.Spec)
+			}
 			charts = append(charts, optJSON)
 		case it.Table != nil:
 			if it.Table.Filter {
@@ -118,6 +122,7 @@ func renderDocumentPage(escapedTitle, body string, charts []string, mdJSON strin
 	b.WriteString(`<meta charset="utf-8">` + "\n")
 	b.WriteString(`<meta name="viewport" content="width=device-width, initial-scale=1">` + "\n")
 	b.WriteString("<title>" + escapedTitle + "</title>\n")
+	b.WriteString(figureCSS)
 	for _, src := range scripts {
 		b.WriteString(`<script src="` + src + `"></script>` + "\n")
 	}
