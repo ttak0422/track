@@ -46,14 +46,46 @@ try {
   assert(home.querySelector(".note-preview")?.textContent.trim(), "home must have a prerendered body");
   assert.equal(home.querySelector('meta[property="og:url"]')?.content, `${canonical.replace(/\/$/, "")}/`);
 
-  let notePath;
+  const pages = new Map();
   for (const slug of readdirSync(join(root, "notes"))) {
     const html = readFileSync(join(root, "notes", slug, "index.html"), "utf8");
-    if (html.includes('<meta property="og:title" content="Static apps">')) {
-      notePath = `${base}notes/${slug}/`;
-      break;
-    }
+    const { document } = parse(html, { url: `${origin}${base}notes/${slug}/` });
+    pages.set(document.querySelector('meta[property="og:title"]')?.content, document);
   }
+  // Code samples alone cannot exercise the reader. Inspect the actual components in the
+  // prerendered note, including the placeholders that hydrate as the reader scrolls.
+  function preview(title) {
+    const body = pages.get(title)?.querySelector(".note-preview");
+    assert(body, `Missing help page: ${title}`);
+    return body;
+  }
+  const diagrams = preview("Diagrams");
+  assert(diagrams.querySelectorAll(".markdown-view > .mermaid-diagram").length >= 5,
+    "expected two Mermaid diagrams, Graphviz and two D2 layouts");
+  for (const selector of [".pele-diagram", ".graphviz-diagram", ".likec4-diagram", ".drawio-diagram"]) {
+    assert(diagrams.querySelector(selector), `Missing diagram example: ${selector}`);
+  }
+  assert(preview("Mindmaps").querySelectorAll(".mindmap-diagram svg").length >= 2);
+  assert(preview("Maps").querySelector(".map-fence"));
+  const charts = preview("Charts");
+  assert(charts.querySelector(".viewspec-chart[aria-label='Notes per week']"));
+  assert.equal(charts.querySelectorAll(".metrics-dashboard-panel .viewspec-chart").length, 3);
+
+  const embeds = preview("Embeds");
+  for (const selector of [".image-caption", ".text-asset", ".embed-video iframe", ".embed-map iframe", ".embed-tweet", ".ogp-card"]) {
+    assert(embeds.querySelector(selector), `Missing embed example: ${selector}`);
+  }
+  for (const [selector, file] of [
+    ["img.embed-image", "logo.png"], [".pdf-deck-open", "slides.pdf"], [".embed-html iframe[sandbox]", "demo.html"],
+  ]) {
+    const element = embeds.querySelector(selector);
+    const href = element?.getAttribute("src") ?? element?.getAttribute("href");
+    assert(href?.startsWith(`${base}assets/`), `Missing or misbased embed: ${file}`);
+    assert.deepEqual(readFileSync(join(root, href.slice(base.length))),
+      readFileSync(new URL(`../../docs/help/assets/${file}`, import.meta.url)), file);
+  }
+
+  const notePath = pages.get("Static apps")?.location.pathname;
   assert(notePath, "Static apps note must exist directly under output/notes");
   const noteResponse = await fetch(origin + notePath);
   assert.equal(noteResponse.status, 200);
