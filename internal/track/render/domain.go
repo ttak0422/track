@@ -10,6 +10,9 @@ import (
 // validateAxisDomains prevents an explicit domain from silently clipping data or narrative
 // overlays. Authors can widen the range or omit it and use the renderer's automatic scale.
 func validateAxisDomains(res viewspec.Resolved) error {
+	if err := res.ValidateCallouts(); err != nil {
+		return err
+	}
 	for _, axis := range []string{"y", "y2", "y3"} {
 		lo, hi, ok := res.AxisDomain(axis)
 		if !ok {
@@ -51,8 +54,13 @@ func validateAxisDomains(res viewspec.Resolved) error {
 			}
 		}
 		for _, callout := range res.Callouts {
-			if axis == "y" && (callout.Y < lo || callout.Y > hi) {
-				return fmt.Errorf("render: callout %g on axis y falls outside explicit domain [%g,%g]", callout.Y, lo, hi)
+			calloutAxis := "y"
+			if callout.Series != "" && res.Series[callout.SeriesIndex].Axis != "" {
+				calloutAxis = res.Series[callout.SeriesIndex].Axis
+			}
+			// Stacked endpoints may exceed the domain even if each segment fits.
+			if level := calloutLevel(res, callout); calloutAxis == axis && (level < lo || level > hi) {
+				return fmt.Errorf("render: callout %g on axis %s falls outside explicit domain [%g,%g]", level, axis, lo, hi)
 			}
 		}
 		if axis == "y" && res.Gauge != nil && !math.IsNaN(res.Gauge.Value) && !math.IsInf(res.Gauge.Value, 0) &&

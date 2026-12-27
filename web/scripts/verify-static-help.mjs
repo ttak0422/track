@@ -96,6 +96,9 @@ try {
   const charts = preview("Charts");
   assert(charts.querySelector(".viewspec-chart[aria-label='Notes per week']"));
   assert.equal(charts.querySelectorAll(".metrics-dashboard-panel .viewspec-chart").length, 3);
+  const reviews = charts.querySelector(".viewspec-chart[aria-label='Weekly reviews']")?.closest("figure");
+  assert.equal(reviews?.querySelectorAll(".chart-callout-list li").length, 4);
+  assert.equal(reviews.querySelectorAll(".chart-callout-list a").length, 3);
 
   const embeds = preview("Embeds");
   for (const selector of [".image-caption", ".text-asset", ".embed-video iframe", ".embed-map iframe", ".embed-tweet", ".ogp-card"]) {
