@@ -60,27 +60,12 @@ func ResolveSpecFromSnapshot(specJSON []byte, dataDir string, files *dataset.Sna
 			return viewspec.Resolved{}, err
 		}
 	}
-	if err := dataset.ValidateRecords(vs.Data.Kind, records); err != nil {
-		return viewspec.Resolved{}, fmt.Errorf("data: %w", err)
+	if dataDir == "" {
+		return vs.ResolveWithOverlays(records, nil)
 	}
-	res := vs.Resolve(records)
-	// Only source overlays read a file here (line/band literals and inline marker records resolve in
-	// Resolve). They need a data directory; the isolated-asset path keeps ignoring them, matching the
-	// documented asset-embed contract.
-	for i, ov := range vs.Overlays {
-		if ov.Source == "" || dataDir == "" {
-			continue
-		}
-		ovRecords, err := readJSONLIn(files, dataDir, ov.Source)
-		if err != nil {
-			return viewspec.Resolved{}, fmt.Errorf("overlay[%d]: %w", i, err)
-		}
-		if err := dataset.ValidateRecords(ov.Kind, ovRecords); err != nil {
-			return viewspec.Resolved{}, fmt.Errorf("overlay[%d]: %w", i, err)
-		}
-		res.Markers = append(res.Markers, ov.Markers(ovRecords)...)
-	}
-	return res, nil
+	return vs.ResolveWithOverlays(records, func(source string) ([]dataset.Record, error) {
+		return readJSONLIn(files, dataDir, source)
+	})
 }
 
 // readJSONLIn reads a JSONL data source confined to dir, so a spec written in a note cannot escape the

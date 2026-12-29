@@ -19,7 +19,6 @@ import (
 type batchRenderer struct {
 	markdownRenderer
 	cfg    *config.Config
-	source string
 	terms  map[string]int64
 	files  map[int64]string
 	paths  map[string]string
@@ -80,7 +79,7 @@ func (r *batchRenderer) wiki(ref link.Ref, inner string) (string, bool) {
 
 // renderLine operates on original byte offsets only. Rendering an outer link
 // consumes its entire span, including anything that looks like a link in its label.
-func (r *batchRenderer) renderLine(line string) string {
+func (r *batchRenderer) renderLine(line, source string) string {
 	type span struct {
 		start, end       int
 		text             string
@@ -91,7 +90,7 @@ func (r *batchRenderer) renderLine(line string) string {
 		if !slices.Contains(r.cfg.Extensions, filepath.Ext(dest.Target)) && !strings.EqualFold(filepath.Ext(dest.Target), ".md") {
 			continue
 		}
-		path := filepath.Join(filepath.Dir(r.source), dest.Target)
+		path := filepath.Join(filepath.Dir(source), dest.Target)
 		endLabel := strings.LastIndex(line[dest.Open:dest.Start], "](")
 		value := line[dest.Open+1 : dest.Open+endLabel]
 		target := r.paths[path]

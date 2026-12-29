@@ -225,7 +225,6 @@ func Batch(cfg *config.Config, sel Selection, out string, opts Options) (BatchRe
 		if n.Versions != source.versions {
 			return result, fmt.Errorf("document %d changed during export", file.ID)
 		}
-		r.source = source.path
 		rendered, err := Export(n, r, opts)
 		if err != nil {
 			return result, err

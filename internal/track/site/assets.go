@@ -27,7 +27,13 @@ type assetNamer struct {
 	cache      map[string]string
 }
 
-func newAssetNamer() *assetNamer { return &assetNamer{cache: map[string]string{}} }
+func newAssetNamer(standalone bool) *assetNamer {
+	return &assetNamer{standalone: standalone, cache: map[string]string{}}
+}
+
+func (n *assetNamer) rendersSVG(rel string) bool {
+	return n.standalone && isSpecAsset(rel)
+}
 
 func (n *assetNamer) name(srcDir, rel string) string {
 	key := srcDir + "\x00" + rel
@@ -35,7 +41,7 @@ func (n *assetNamer) name(srcDir, rel string) string {
 		return name
 	}
 	name := publishAssetName(rel, readAsset(srcDir, rel))
-	if n.standalone && isSpecAsset(rel) {
+	if n.rendersSVG(rel) {
 		name = strings.TrimSuffix(name, ".echarts.json") + ".svg"
 	}
 	n.cache[key] = name
@@ -120,7 +126,7 @@ func copyAssets(srcDir, outDir string, rels []string, noteSlug func(string) (str
 			continue
 		}
 		dst := filepath.Join(outDir, config.AssetsDirName, names.name(srcDir, rel))
-		if isSpecAsset(rel) && names.standalone {
+		if names.rendersSVG(rel) {
 			data, err := os.ReadFile(src)
 			if err != nil {
 				return copied, missing, err

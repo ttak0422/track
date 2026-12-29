@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ttak0422/track/internal/track/config"
 	"github.com/ttak0422/track/internal/track/note"
 )
 
@@ -127,5 +128,24 @@ func TestExportStableIDsUseDisplayOnlyAndKeepExternalURLs(t *testing.T) {
 	}
 	if got := renderWeb(t, body); got != body {
 		t.Fatalf("web changed stable targets: %q", got)
+	}
+}
+
+func TestBatchRendererResolvesRelativeLinksPerDocument(t *testing.T) {
+	report := BatchResult{Files: []BatchFile{{ID: 1, Path: "one.md"}, {ID: 2, Path: "two.md"}}}
+	inputs := map[int64]sourceFile{1: {path: "a/next.md"}, 2: {path: "b/next.md"}}
+	r := newBatchRenderer(&config.Config{}, nil, inputs, &report)
+	for _, tc := range []struct{ path, want string }{
+		{"a/current.md", "[next](one.md)\n"},
+		{"b/current.md", "[next](two.md)\n"},
+		{"a/current.md", "[next](one.md)\n"},
+	} {
+		got, err := Export(&note.Note{Path: tc.path, Body: "[next](next.md)"}, r, Options{})
+		if err != nil || got.Markdown != tc.want {
+			t.Fatalf("export %s = %q, %v, want %q", tc.path, got.Markdown, err, tc.want)
+		}
+	}
+	if report.Linked != 3 || report.Flattened != 0 {
+		t.Fatalf("unexpected batch totals: %+v", report)
 	}
 }

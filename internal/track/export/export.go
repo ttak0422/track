@@ -59,7 +59,7 @@ func Export(n *note.Note, r Renderer, opts Options) (Result, error) {
 	var block fence.State
 	for _, line := range strings.Split(strings.TrimRight(n.Body, "\n"), "\n") {
 		if !block.Protected(line) {
-			line = transformInline(line, r)
+			line = transformInline(line, n.Path, r)
 		}
 		out = append(out, line)
 	}
@@ -71,11 +71,13 @@ func Export(n *note.Note, r Renderer, opts Options) (Result, error) {
 // transformInline rewrites the track-specific inline spans of a single body line. Action links are
 // handled before wiki links; their single-bracket label cannot match the double-bracket wiki pattern,
 // so the order only matters for clarity.
-func transformInline(line string, r Renderer) string {
+func transformInline(line, source string, r Renderer) string {
 	// A directory renderer also rewrites ordinary Markdown links. It needs
 	// all spans in the original line to avoid transforming generated text.
-	if inline, ok := r.(interface{ renderLine(string) string }); ok {
-		return inline.renderLine(line)
+	if inline, ok := r.(interface {
+		renderLine(line, source string) string
+	}); ok {
+		return inline.renderLine(line, source)
 	}
 	line = actionLink.ReplaceAllStringFunc(line, func(m string) string {
 		return r.ActionLink(actionLink.FindStringSubmatch(m)[1])

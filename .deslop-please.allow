@@ -1,11 +1,5 @@
 # Known deslop-please findings. Remove entries as they are resolved.
-field-leak github.com/ttak0422/track/internal/track/doctor/scanResult::unreadablePath
-field-leak github.com/ttak0422/track/internal/track/export/batchRenderer::source
-field-leak github.com/ttak0422/track/internal/track/render/seriesStyle::color
-field-leak github.com/ttak0422/track/internal/track/render/seriesStyle::opacity
-field-leak github.com/ttak0422/track/internal/track/site/assetNamer::standalone
 field-leak github.com/ttak0422/track/internal/track/viewspec/Resolved::Labels
-field-leak github.com/ttak0422/track/internal/track/viewspec/Resolved::Markers
 field-leak github.com/ttak0422/track/internal/track/viewspec/Resolved::Series
 field-leak github.com/ttak0422/track/internal/track/viewspec/Resolved::Spec
 wide-directory internal/cli/
@@ -16,24 +10,13 @@ wide-directory internal/track/note/
 wide-directory internal/track/render/
 wide-directory internal/track/site/
 wide-directory internal/track/store/
-long-file internal/track/viewspec/viewspec.go
 time-in-test github.com/ttak0422/track/internal/cli/TestBackupCLI
 time-in-test github.com/ttak0422/track/internal/cli/TestBackupWorkerDeadline
 time-in-test github.com/ttak0422/track/internal/cli/TestBackupWorkerDeadlineHelper
-time-in-test github.com/ttak0422/track/internal/cli/TestSearchBodyFTSReindexAndFallback
 time-in-test github.com/ttak0422/track/internal/track/backup/TestRejectsEditAfterEarlierFileWasCopied
 time-in-test github.com/ttak0422/track/internal/track/backup/TestSameRejectsChanges
 time-in-test github.com/ttak0422/track/internal/track/config/TestOwnedConfigurationReaderCannotOpenIndexOrAuthorizeUnknownNamespace
 time-in-test github.com/ttak0422/track/internal/track/config/manifestChild
-time-in-test github.com/ttak0422/track/internal/track/index/TestActivityDaysRecorded
-time-in-test github.com/ttak0422/track/internal/track/index/TestOneEnsuresDayJournal
-time-in-test github.com/ttak0422/track/internal/track/index/TestPartialFirstRunAndPersistentStatus
-time-in-test github.com/ttak0422/track/internal/track/index/TestRefreshIfStale
-time-in-test github.com/ttak0422/track/internal/track/index/TestRefreshIfStaleDetectsSidecarOnlyChange
-time-in-test github.com/ttak0422/track/internal/track/index/TestRefreshSkipsBadMetadataWithoutDeletingCachedNote
-time-in-test github.com/ttak0422/track/internal/track/migration/TestDirectoryRejectsAmbiguousTitlesAndLinks
 time-in-test github.com/ttak0422/track/internal/track/search/TestBodySearchComparison
 time-in-test github.com/ttak0422/track/internal/track/search/searchMedian
-time-in-test github.com/ttak0422/track/internal/track/site/TestBuildListsByRecency
-time-in-test github.com/ttak0422/track/internal/track/site/TestBuildOrdersSearchCorpusLikeTheEngine
 time-in-test github.com/ttak0422/track/internal/track/vaultfile/TestDiagnosticsHaveBoundedMemoryAndBurstOutput

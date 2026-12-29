@@ -671,7 +671,7 @@ func TestBuildListsByRecency(t *testing.T) {
 	writeVaultNote(t, cfg, 100, "Old", "# Old\n\n[[Target]]\n")
 	writeVaultNote(t, cfg, 200, "New", "# New\n\n[[Target]]\n")
 	writeVaultNote(t, cfg, 300, "Target", "# Target\n")
-	base := time.Now().Add(-time.Hour)
+	base := time.Unix(1720000000, 0)
 	for id, offset := range map[int64]time.Duration{100: 0, 200: 2 * time.Minute, 300: time.Minute} {
 		if err := os.Chtimes(cfg.NotePath(id), base.Add(offset), base.Add(offset)); err != nil {
 			t.Fatal(err)
@@ -756,7 +756,7 @@ func TestBuildOrdersSearchCorpusLikeTheEngine(t *testing.T) {
 	writeVaultNote(t, cfg, 200, "Tie A", "# Tie A\n")
 	writeVaultNote(t, cfg, 300, "Tie B", "# Tie B\n")
 	writeVaultNote(t, cfg, 400, "Newer", "# Newer\n")
-	base := time.Now().Add(-time.Hour)
+	base := time.Unix(1720000000, 0)
 	// 200 and 300 share an mtime, so only the id tie-break can order them.
 	for id, offset := range map[int64]time.Duration{100: 0, 200: time.Minute, 300: time.Minute, 400: 2 * time.Minute} {
 		if err := os.Chtimes(cfg.NotePath(id), base.Add(offset), base.Add(offset)); err != nil {
@@ -859,7 +859,7 @@ func TestBuildRewritesSpecAssetNoteRefs(t *testing.T) {
 
 	// The published name addresses the source spec's contents, and the option is locked like the data
 	// bundle, so reading it takes the site's key.
-	specName := newAssetNamer().name(filepath.Join(cfg.VaultDir, "assets"), "c.viewspec.json")
+	specName := newAssetNamer(false).name(filepath.Join(cfg.VaultDir, "assets"), "c.viewspec.json")
 	opt := string(readLocked(t, filepath.Join(out, "assets", specName)))
 	if !strings.Contains(opt, `"note":"`+PublishID(200)+`"`) {
 		t.Fatalf("published note ref should become its slug: %s", opt)
@@ -933,7 +933,7 @@ func TestBuildWritesPerNoteOGP(t *testing.T) {
 	if !strings.Contains(page2, `<meta property="og:url" content="https://example.com/site/notes/`+PublishID(200)+`/">`) {
 		t.Fatalf("with base url, child page should carry an absolute og:url: %s", page2)
 	}
-	coverName := newAssetNamer().name(filepath.Join(cfg.VaultDir, "assets"), "cover.png")
+	coverName := newAssetNamer(false).name(filepath.Join(cfg.VaultDir, "assets"), "cover.png")
 	if !strings.Contains(page2, `<meta property="og:image" content="https://example.com/site/assets/`+coverName+`">`) {
 		t.Fatalf("with base url, child page should carry an absolute og:image: %s", page2)
 	}
