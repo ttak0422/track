@@ -99,6 +99,12 @@ make site                # build the static help site from docs/help
 
 The Nix-built Neovim plugin embeds goda.vim and the store paths of the matching `track`, `track-lsp` and `track-goda` binaries, so Nix users do not need to add them to `$PATH` manually.
 
+Run `./scripts/deslop` for an optional check of Go, the TypeScript/JavaScript
+workspace in `web/` and standalone Python scripts. Nix supplies a pinned
+[deslop-please](https://github.com/deterministic-machines/deslop-please).
+The root and `web/` each have a `.deslop-please.allow` for known findings.
+Run `./scripts/deslop --all` to see them too. Remove entries as you fix them.
+
 Design decisions live in [docs/adr/](docs/adr/), specifications in [docs/spec/](docs/spec/).
 
 ## License

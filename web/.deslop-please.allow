@@ -1,0 +1,9 @@
+# Known deslop-please findings. Remove entries as they are resolved.
+module-cycle @track/web/src/components/markdown,@track/web/src/components/preview
+module-cycle @track/web/src/components/markdown/MermaidDiagram,@track/web/src/components/markdown/PeleDiagram
+wide-directory src/
+wide-directory src/components/
+wide-directory src/components/markdown/
+wide-directory src/components/preview/
+long-file public/drawio-viewer-static.min.js
+time-in-test src/components/markdown/D2Diagram.test.tsx
