@@ -39,6 +39,12 @@ export function chartLink(option: Fields): ChartLink | null {
   if (typeof group !== "string" || !group || group.trim() !== group || /[\r\n]/.test(group)) return null;
   if (role !== "source" && role !== "target") return null;
   if (option.dataset || option.baseOption || option.timeline || option.options) return null;
+  // ECharts reapplies matching media options after setOption and on resize.
+  // A rule can silently undo a filtered axis or change the source's choices.
+  if (Array.isArray(option.media) && option.media.some((rule) => {
+    const override = fields(fields(rule)?.option);
+    return override && ["xAxis", "yAxis", "series", "dataset", "dataZoom"].some((key) => key in override);
+  })) return null;
   const x = categoryAxis(option.xAxis);
   const y = categoryAxis(option.yAxis);
   const axis = x ?? y;

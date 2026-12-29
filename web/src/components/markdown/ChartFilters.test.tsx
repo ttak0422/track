@@ -1,6 +1,8 @@
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MarkdownView } from "../MarkdownView";
+import { ChartFilterScope } from "./ChartFilters";
+import { EChartsBlock } from "./EChartsBlock";
 
 type Handler = (params: unknown) => void;
 const charts = vi.hoisted(() => new WeakMap<HTMLElement, {
@@ -54,6 +56,41 @@ function details(group = "week", title = "Open") {
 const body = overview() + details();
 const selector = { name: "Filter by week" };
 const clear = { name: "Clear week filter" };
+
+it("clears only the affected pane when a source can replace its data at another width", () => {
+  const source = {
+    _trackFigure: { title: "Totals", crossFilter: { group: "week", role: "source" } },
+    xAxis: { type: "category", data: ["A", "B"] }, series: [{ type: "bar", data: [1, 2] }],
+  };
+  const target = {
+    _trackFigure: { title: "Detail", crossFilter: { group: "week", role: "target" } },
+    yAxis: { type: "category", data: ["B", "A", "A"] }, series: [{ type: "bar", data: [0, 2, null] }],
+  };
+  const responsive = {
+    ...source, media: [{ query: { maxWidth: 500 }, option: { series: [{ data: [null, 2] }] } }],
+  };
+  const pane = (option: Record<string, unknown>) => (
+    <ChartFilterScope source="same note">
+      <EChartsBlock option={option} />
+      <EChartsBlock option={target} />
+    </ChartFilterScope>
+  );
+  const view = render(<>{pane(source)}{pane(source)}</>);
+  const [first, second] = view.getAllByRole("combobox", selector);
+  fireEvent.change(first, { target: { value: "A" } });
+  fireEvent.change(second, { target: { value: "B" } });
+  expect(view.getByText("week · A")).toBeInTheDocument();
+
+  view.rerender(<>{pane(responsive)}{pane(source)}</>);
+  expect(view.getAllByRole("img", { name: "Totals" })).toHaveLength(2);
+  expect(view.getByRole("combobox", selector)).toHaveValue("B");
+  expect(view.getByText("week · All categories")).toBeInTheDocument();
+
+  view.rerender(<>{pane(source)}{pane(source)}</>);
+  const menus = view.getAllByRole("combobox", selector);
+  expect(menus[0]).toHaveValue("");
+  expect(menus[1]).toHaveValue("B");
+});
 
 it("selects by click, preserves the full source and follows the filtered target's own evidence", async () => {
   const view = render(<MarkdownView markdown={body + details("week", "Closed")} vault="work" />);
