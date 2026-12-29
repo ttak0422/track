@@ -28,6 +28,35 @@ type Selection struct {
 	Page      int    `json:"page,omitempty"`
 }
 
+// Section contains the inclusive, one-based range accepted by Select. Nested
+// headings belong to the enclosing section as well as their own.
+type Section struct {
+	Heading   string `json:"heading"`
+	Level     int    `json:"level"`
+	StartLine int    `json:"start_line"`
+	EndLine   int    `json:"end_line"`
+}
+
+func Outline(body string) ([]Section, int) {
+	count := 0
+	if body != "" {
+		count = 1 + strings.Count(strings.TrimSuffix(body, "\n"), "\n")
+	}
+	headings := link.Headings(strings.ReplaceAll(body, "\r\n", "\n"))
+	sections := make([]Section, len(headings))
+	for i, h := range headings {
+		end := count
+		for _, next := range headings[i+1:] {
+			if next.Level <= h.Level {
+				end = next.Line
+				break
+			}
+		}
+		sections[i] = Section{Heading: h.Text, Level: h.Level, StartLine: h.Line + 1, EndLine: end}
+	}
+	return sections, count
+}
+
 // Select resolves an exact position without falling back to another location.
 // Pages require explicit form-feed boundaries; printed page labels are not parsed.
 func Select(body string, position Position) (Selection, error) {
@@ -74,28 +103,21 @@ func Select(body string, position Position) (Selection, error) {
 	from, to := 0, len(lines)
 	// The shared Markdown parser matches normalized CRLF text. Offsets and evidence
 	// always come from the original body, so normalization never changes the result.
-	markdown := strings.ReplaceAll(body, "\r\n", "\n")
 	switch {
 	case position.Heading != "":
-		headings := link.Headings(markdown)
-		var matches []link.Heading
+		headings, _ := Outline(body)
+		matches := 0
 		for _, heading := range headings {
-			if heading.Text == position.Heading && (position.Level == 0 || heading.Level == position.Level) {
-				matches = append(matches, heading)
+			if heading.Heading == position.Heading && (position.Level == 0 || heading.Level == position.Level) {
+				matches++
+				from, to = heading.StartLine-1, heading.EndLine
 			}
 		}
-		if len(matches) != 1 {
-			return Selection{}, fmt.Errorf("heading %q must match exactly once (found %d)", position.Heading, len(matches))
-		}
-		heading := matches[0]
-		from = heading.Line
-		for _, next := range headings {
-			if next.Line > from && next.Level <= heading.Level {
-				to = next.Line
-				break
-			}
+		if matches != 1 {
+			return Selection{}, fmt.Errorf("heading %q must match exactly once (found %d)", position.Heading, matches)
 		}
 	case position.Block != "":
+		markdown := strings.ReplaceAll(body, "\r\n", "\n")
 		matches := 0
 		for _, block := range link.Blocks(markdown) {
 			if block.ID == position.Block {

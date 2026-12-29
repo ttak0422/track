@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,10 +62,18 @@ func validVersion(version string) bool {
 }
 
 func recordDir(cfg *config.Config, ref Reference) (string, error) {
+	path, err := recordPath(ref)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cfg.VaultDir, path), nil
+}
+
+func recordPath(ref Reference) (string, error) {
 	if ref.NoteID <= 0 || !validVersion(ref.Version) {
 		return "", fmt.Errorf("a positive note id and a lowercase SHA-256 version are required")
 	}
-	return filepath.Join(cfg.TrackDir(), "sources", strconv.FormatInt(ref.NoteID, 10), ref.Version), nil
+	return filepath.Join(".track", "sources", strconv.FormatInt(ref.NoteID, 10), ref.Version), nil
 }
 
 // identity excludes observation time/title. Derived records use the declared recipe rather than
@@ -121,7 +130,16 @@ func Read(cfg *config.Config, ref Reference) (Record, error) {
 	if _, err := Current(cfg, ref.NoteID); err != nil {
 		return Record{}, err
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "record.json"))
+	return readRecord(dir, ref, os.Open)
+}
+
+func readRecord(dir string, ref Reference, open func(string) (*os.File, error)) (Record, error) {
+	f, err := open(filepath.Join(dir, "record.json"))
+	if err != nil {
+		return Record{}, fmt.Errorf("read source version: %w", err)
+	}
+	raw, err := io.ReadAll(f)
+	f.Close()
 	if err != nil {
 		return Record{}, fmt.Errorf("read source version: %w", err)
 	}
@@ -136,11 +154,16 @@ func Read(cfg *config.Config, ref Reference) (Record, error) {
 		return Record{}, fmt.Errorf("invalid recorded_at: %w", err)
 	}
 	if r.OriginalHash != "" {
-		raw, err := os.ReadFile(filepath.Join(dir, "original"))
+		original, err := open(filepath.Join(dir, "original"))
 		if err != nil {
 			return Record{}, fmt.Errorf("read original: %w", err)
 		}
-		if digest(raw) != r.OriginalHash {
+		defer original.Close()
+		hash := sha256.New()
+		if _, err := io.Copy(hash, original); err != nil {
+			return Record{}, fmt.Errorf("read original: %w", err)
+		}
+		if hex.EncodeToString(hash.Sum(nil)) != r.OriginalHash {
 			return Record{}, fmt.Errorf("original content hash mismatch")
 		}
 	}
@@ -279,15 +302,13 @@ func List(cfg *config.Config, id int64) ([]Record, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
+	refs, err := versionRefs(id, entries)
+	if err != nil {
+		return nil, err
+	}
 	records := []Record{}
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".pending-") {
-			continue
-		}
-		if !entry.IsDir() || !validVersion(entry.Name()) {
-			return nil, fmt.Errorf("invalid source version entry %q", entry.Name())
-		}
-		r, err := Read(cfg, Reference{NoteID: id, Version: entry.Name()})
+	for _, ref := range refs {
+		r, err := Read(cfg, ref)
 		if err != nil {
 			return nil, err
 		}
@@ -302,4 +323,18 @@ func List(cfg *config.Config, id int64) ([]Record, error) {
 		return strings.Compare(a.Version, b.Version)
 	})
 	return records, nil
+}
+
+func versionRefs(id int64, entries []os.DirEntry) ([]Reference, error) {
+	refs := make([]Reference, 0, len(entries))
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".pending-") {
+			continue
+		}
+		if !entry.IsDir() || !validVersion(entry.Name()) {
+			return nil, fmt.Errorf("invalid source version entry %q", entry.Name())
+		}
+		refs = append(refs, Reference{NoteID: id, Version: entry.Name()})
+	}
+	return refs, nil
 }

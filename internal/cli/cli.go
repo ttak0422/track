@@ -20,8 +20,13 @@ func Run(args []string) int {
 	if len(args) > 0 && args[0] == "__backup" {
 		return cmdBackupWorker(args[1:])
 	}
-	if rest, ok := backupArgs(args); ok {
+	// Backup loads its configuration in a worker. MCP reserves stdout for
+	// the protocol, including when vault selection fails at startup.
+	switch cmd, rest := commandWithVaultFlag(args); cmd {
+	case "backup":
 		return cmdBackup(rest)
+	case "mcp":
+		return cmdMCP(rest)
 	}
 	args, ok := applyVaultFlag(args)
 	if !ok {
@@ -158,6 +163,7 @@ Usage:
   track vault current                   print the active vault's name (empty when unregistered) and path (JSON)
   track vault which <name>              resolve a registered vault name to its path (JSON)
   track skills [--out NEW_DIRECTORY]   list bundled agent skills or export them without opening a vault (JSON)
+  track mcp [--vault NAME]             serve five read-only MCP tools for one vault over stdio
   track migrate-v1 [--records ID,ID] [--out NEW_DIRECTORY]   verify a copy or preview migration without writing
   track migrate-links [--apply TOKEN]   preview title links as id-v1 links or apply a reviewed preview
   track new --title <t> [--kind page|record] [--id <id>] [--template <s>] [--body <s>] [--tag <s>] [--parent-path P]

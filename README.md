@@ -41,6 +41,11 @@ flake.nix                # Go CLI + Vim plugin packaging
 
 ## Agent skills
 
+For a local MCP client, configure `track mcp --vault work` to search one registered
+vault, inspect outlines and quote working or saved text. The client can read the
+entire selected vault. See the [MCP server guide](docs/help/note/1798548300000.md)
+for setup, index preparation and citation examples.
+
 The [Track plugin](plugins/track/skills/) ships with the CLI. It covers choosing a page, record
 or journal, creating and finding notes, comments, versioned sources, vault maintenance and
 v0 migration. [Track Lab](https://github.com/ttak0422/track-lab) adds optional Markdown

@@ -18,25 +18,6 @@ import (
 	"github.com/ttak0422/track/internal/track/config"
 )
 
-// Intercept before normal config loading so all source I/O stays in a disposable
-// worker. Preserve global --vault before the command as well as after it.
-func backupArgs(args []string) ([]string, bool) {
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--vault" {
-			i++
-			continue
-		}
-		if strings.HasPrefix(args[i], "--vault=") {
-			continue
-		}
-		if args[i] != "backup" {
-			return nil, false
-		}
-		return append(append([]string{}, args[:i]...), args[i+1:]...), true
-	}
-	return nil, false
-}
-
 type backupOptions struct {
 	out, vault     string
 	destinationID  string

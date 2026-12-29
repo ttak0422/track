@@ -348,11 +348,17 @@ func (s *Store) ResolveTerm(term string) (NoteRef, bool, error) {
 // Backlinks returns notes that link to the given note id, most recently updated first — the one
 // ordering every note-list surface shares (see sortRefs in webui and the static bundle).
 func (s *Store) Backlinks(id int64) ([]NoteRef, error) {
+	return s.BacklinksPage(id, -1, 0)
+}
+
+// BacklinksPage limits incoming links in the same stable order as Backlinks.
+// SQLite treats a negative limit as unbounded.
+func (s *Store) BacklinksPage(id int64, limit, offset int) ([]NoteRef, error) {
 	rows, err := s.runner().Query(
 		`SELECT n.id, n.kind, n.title, n.flags
 		 FROM links l JOIN notes n ON n.id = l.src_id
-		 WHERE l.dst_id = ? ORDER BY n.mtime DESC, n.id`,
-		id,
+		 WHERE l.dst_id = ? ORDER BY n.mtime DESC, n.id LIMIT ? OFFSET ?`,
+		id, limit, offset,
 	)
 	if err != nil {
 		return nil, err
