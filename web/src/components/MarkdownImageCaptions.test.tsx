@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { MarkdownView } from "./MarkdownView";
 import fixture from "./markdown/fixtures/image-captions.md?raw";
-import { FloatingLayer } from "./preview/FloatingLayer";
+import { FloatingLayer } from "./windows/FloatingLayer";
 import { FloatingProvider } from "./preview/floatingStore";
 
 vi.mock("@tanstack/react-router", () => ({

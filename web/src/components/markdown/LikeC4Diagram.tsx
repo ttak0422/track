@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useVisible } from "../../hooks/useVisible";
-import { DiagramFrame } from "./MermaidDiagram";
+import { DiagramFrame } from "./DiagramFrame";
 import type { LikeC4Result } from "./likec4Types";
 
 export function LikeC4Diagram({ text }: { text: string }) {

@@ -1,6 +1,6 @@
 import mermaid, { type Mermaid } from "mermaid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mermaidConfig } from "./MermaidDiagram";
+import { mermaidConfig } from "./diagramTheme";
 import { registerMermaidIcons } from "./mermaidIcons";
 
 beforeEach(() => {

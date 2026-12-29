@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync("src/styles.css", "utf8");
 const previewStack = readFileSync("src/components/preview/stack.ts", "utf8");
 const railAnchor = readFileSync("src/components/railAnchor.ts", "utf8");
-const mermaid = readFileSync("src/components/markdown/MermaidDiagram.tsx", "utf8");
+const diagramFrame = readFileSync("src/components/markdown/DiagramFrame.tsx", "utf8");
 const themeMenu = readFileSync("src/components/ThemeMenu.tsx", "utf8");
 
 // Every file that renders a .rail-button, which is the rail's own controls and nothing else.
@@ -255,13 +255,13 @@ describe("diagram controls", () => {
 
     expect(controlsRule).toMatch(/display:\s*flex/);
     expect(controlsRule).toMatch(/flex-direction:\s*row/);
-    expect(mermaid).toMatch(/<div className="mermaid-controls">[\s\S]*className="mermaid-control mermaid-open"/);
+    expect(diagramFrame).toMatch(/<div className="mermaid-controls">[\s\S]*className="mermaid-control mermaid-open"/);
   });
 
   it("keeps every control off the drawing, in one strip above it", () => {
     // Both the fold chip and the control row are children of the strip, and the strip precedes the
     // viewport — nothing is left floating in a corner of the drawing.
-    expect(mermaid).toMatch(
+    expect(diagramFrame).toMatch(
       /<div className="mermaid-bar">[\s\S]*className="mermaid-control mermaid-fold"[\s\S]*<div className="mermaid-controls">[\s\S]*<\/div>\s*<div\s+className="mermaid-viewport"/,
     );
 

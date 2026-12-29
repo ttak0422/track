@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode, Ref } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GraphFullView } from "./GraphFullView";
-import { FloatingLayer } from "./preview/FloatingLayer";
+import { FloatingLayer } from "./windows/FloatingLayer";
 import { FloatingProvider } from "./preview/floatingStore";
-import { WikiLink } from "./preview/WikiLink";
+import { WikiLink } from "./markdown/WikiLink";
 import { previewCloseDelay, previewOpenDelay } from "./preview/stack";
 
 const router = vi.hoisted(() => ({ pathname: "/graph", navigate: vi.fn() }));

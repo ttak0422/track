@@ -55,7 +55,7 @@ import { ChartFilterScope } from "./markdown/ChartFilters";
 import { MetricsDashboard, MetricsSnapshot } from "./markdown/MetricsDashboard";
 import { GrafanaFrame } from "./markdown/GrafanaFrame";
 import { ViewSpecChart } from "./markdown/ViewSpecChart";
-import { WikiLink } from "./preview/WikiLink";
+import { WikiLink } from "./markdown/WikiLink";
 import { TitleCopyButton } from "./TitleCopyButton";
 import { copyRich, copyText } from "./markdown/clipboard";
 import { confluencePlainText, portableToHtml, stripTableDelimiterRows, toPortableMarkdown } from "./markdown/portable";

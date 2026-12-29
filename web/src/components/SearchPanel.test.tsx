@@ -20,7 +20,7 @@ vi.mock("../searchState", () => ({ useSearchState: () => ({ query: "178502400600
 // wiki-link preview windows (and through them d3-force and pdf.js) into this test; neither is under
 // test here.
 vi.mock("./GraphCanvasLazy", () => ({ GraphCanvas: () => null }));
-vi.mock("./preview/WikiLink", () => ({ WikiLink: () => null }));
+vi.mock("./markdown/WikiLink", () => ({ WikiLink: () => null }));
 
 // A mutable holder so a test can swap in a flagged result and restore the default afterwards. The
 // defaults live here (not in a module const) because vi.mock's factory is hoisted above it.

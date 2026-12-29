@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderPele } from "./peleEngine";
 import { popupPeleSvg, sanitizePeleSvg } from "./peleSvg";
-import { computeFit } from "./MermaidDiagram";
+import { computeFit } from "./DiagramFrame";
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => { throw new Error("No external requests permitted"); }));

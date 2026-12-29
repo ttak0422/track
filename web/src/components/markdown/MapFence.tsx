@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { WikiLink } from "../preview/WikiLink";
+import { WikiLink } from "./WikiLink";
 import { IconBuilding, IconCamera, IconCoffee, IconFlag, IconMapPin, IconTrain, IconTrees, RailIcon } from "../icons";
 import type { MapFenceProps, MapType } from "./mapSpec";
 import "leaflet/dist/leaflet.css";

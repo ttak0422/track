@@ -28,7 +28,7 @@ vi.mock("../queries", () => ({
   useLocalGraphQuery: (noteID: unknown) => localGraph(noteID),
 }));
 
-vi.mock("./preview/WikiLink", () => ({ WikiLink: () => null }));
+vi.mock("./markdown/WikiLink", () => ({ WikiLink: () => null }));
 
 // Stub the canvas (a lazy, client-only component) so the test can observe resetToken and drive
 // onSelect directly.

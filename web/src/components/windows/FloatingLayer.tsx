@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { useFloating } from "./floatingStore";
+import { useFloating } from "../preview/floatingStore";
 import { MediaWindow } from "./MediaWindow";
 import { NoteWindow } from "./NoteWindow";
-import { getPreviewStackOrder, usePreviewStackVersion } from "./stack";
+import { getPreviewStackOrder, usePreviewStackVersion } from "../preview/stack";
 
 // FloatingLayer renders every floating window there is — the hover previews as well as the kept and
 // pinned ones. It lives in Shell, above the router Outlet, so the layer is one stacking context: a

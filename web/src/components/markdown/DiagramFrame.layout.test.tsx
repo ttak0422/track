@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DiagramFrame } from "./MermaidDiagram";
+import { DiagramFrame } from "./DiagramFrame";
 
 // jsdom has no layout engine: supply prose-frame boxes independently from the wider reader and
 // aside. Fitting must use the local frame, never the extra space around the article.

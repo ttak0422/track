@@ -1,9 +1,9 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import type { ReactElement, ReactNode, Ref } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FloatingLayer } from "./FloatingLayer";
-import { FloatingProvider } from "./floatingStore";
-import { previewCloseDelay, previewOpenDelay } from "./stack";
+import { FloatingLayer } from "../windows/FloatingLayer";
+import { FloatingProvider } from "../preview/floatingStore";
+import { previewCloseDelay, previewOpenDelay } from "../preview/stack";
 import { WikiLink } from "./WikiLink";
 
 // The page and the floating layer are siblings, as they are in Shell: a preview never renders inside
@@ -52,7 +52,7 @@ vi.mock("../../queries", () => ({
 }));
 
 const copyText = vi.hoisted(() => vi.fn());
-vi.mock("../markdown/clipboard", () => ({ copyText }));
+vi.mock("./clipboard", () => ({ copyText }));
 
 function preview(container: HTMLElement) {
   return container.querySelector(".wiki-preview");

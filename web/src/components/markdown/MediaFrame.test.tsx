@@ -1,6 +1,6 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FloatingLayer } from "../preview/FloatingLayer";
+import { FloatingLayer } from "../windows/FloatingLayer";
 import { FloatingProvider } from "../preview/floatingStore";
 import { MediaFrame } from "./MediaFrame";
 

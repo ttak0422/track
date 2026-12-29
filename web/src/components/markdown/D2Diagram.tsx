@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useThemeVersion } from "../../hooks/useThemeVersion";
 import { useVisible } from "../../hooks/useVisible";
-import { DiagramFrame, type DiagramState, isDarkColor } from "./MermaidDiagram";
+import { DiagramFrame, type DiagramState } from "./DiagramFrame";
+import { isDarkColor } from "./diagramTheme";
 
 interface D2DiagramProps {
   text: string;
