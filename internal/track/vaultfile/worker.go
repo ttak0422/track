@@ -212,7 +212,8 @@ func perform(r request) (v response) {
 			}
 		}
 	case "note":
-		v.Note, err = parseNote(r)
+		files := noteFiles{os.Stat, os.Lstat, os.OpenFile}
+		v.Note, err = files.parseNote(r, false)
 	default:
 		err = errors.New("invalid read worker operation")
 	}
@@ -236,12 +237,18 @@ func perform(r request) (v response) {
 	}
 	return
 }
-func stableRead(path string) ([]byte, fileInfo, error) {
-	before, err := os.Stat(path)
+
+type noteFiles struct {
+	stat, lstat func(string) (os.FileInfo, error)
+	openFile    func(string, int, os.FileMode) (*os.File, error)
+}
+
+func (files noteFiles) stableRead(path string) ([]byte, fileInfo, error) {
+	before, err := files.stat(path)
 	if err != nil {
 		return nil, fileInfo{}, ReadError(path, err)
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := files.openFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, fileInfo{}, ReadError(path, err)
 	}
@@ -267,7 +274,7 @@ func stableRead(path string) ([]byte, fileInfo, error) {
 	if err != nil {
 		return nil, fileInfo{}, ReadError(path, err)
 	}
-	after, err := os.Stat(path)
+	after, err := files.stat(path)
 	if err != nil {
 		return nil, fileInfo{}, ReadError(path, err)
 	}
@@ -277,16 +284,26 @@ func stableRead(path string) ([]byte, fileInfo, error) {
 	return raw, infoOf(after), nil
 }
 
-func parseNote(r request) (*NoteRead, error) {
-	raw, bodyInfo, err := stableRead(r.Path)
+// ReadEvidence keeps the exact working bytes (including final newlines) and
+// confines both reads to the same open vault, even when a symlink changes.
+func ReadEvidence(root *os.Root, path, meta string) (*NoteRead, error) {
+	files := noteFiles{root.Stat, root.Lstat, root.OpenFile}
+	return files.parseNote(request{Path: path, Meta: meta}, true)
+}
+
+func (files noteFiles) parseNote(r request, exact bool) (*NoteRead, error) {
+	raw, bodyInfo, err := files.stableRead(r.Path)
 	if err != nil {
 		return nil, err
 	}
 	body, legacy, hasLegacy := notedata.SplitLegacyFootmatter(string(raw))
-	data, metaInfo, err := stableRead(r.Meta)
+	if exact {
+		body = string(raw)
+	}
+	data, metaInfo, err := files.stableRead(r.Meta)
 	found := err == nil
 	if errors.Is(err, os.ErrNotExist) {
-		if _, linkErr := os.Lstat(r.Meta); !os.IsNotExist(linkErr) {
+		if _, linkErr := files.lstat(r.Meta); !os.IsNotExist(linkErr) {
 			if linkErr == nil {
 				linkErr = err
 			}

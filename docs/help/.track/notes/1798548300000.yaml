@@ -1,0 +1,9 @@
+version: 6
+title: MCP server
+tags:
+  - help/reference
+created: '2026-12-29'
+props:
+  section: reference
+  up: '[[track]]'
+icon: 🔌

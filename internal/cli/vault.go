@@ -18,6 +18,25 @@ import (
 // default.
 var selectedVault string
 
+// Commands that handle configuration themselves still accept --vault on
+// either side of the command name. Leave every other argument untouched.
+func commandWithVaultFlag(args []string) (string, []string) {
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--vault" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(args[i], "--vault=") {
+			continue
+		}
+		if args[i] == "backup" || args[i] == "mcp" {
+			return args[i], append(args[:i:i], args[i+1:]...)
+		}
+		break
+	}
+	return "", nil
+}
+
 // applyVaultFlag pre-parses the global --vault NAME flag from anywhere in argv, resolves the name
 // through the machine config's vaults: registry, and exports the path as TRACK_VAULT — so
 // config.Load stays flag-agnostic and every command inherits the selection. An unknown name is a

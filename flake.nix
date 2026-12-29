@@ -81,7 +81,7 @@
               root = ./.;
               fileset = goFiles;
             };
-            vendorHash = "sha256-aBP+a7i+XdvvQiPVJk5+DbURttuh/kxgsexbMiznzvo=";
+            vendorHash = "sha256-np4CpJF7ZHMFDYzm53URmzpTbrMZlbDEUy/rFQjFnA0=";
             ldflags = [ "-X github.com/ttak0422/track/internal/cli.readerFrontend=${web-dist}" ];
             subPackages = [
               "cmd/track"
