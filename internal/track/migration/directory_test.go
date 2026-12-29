@@ -72,6 +72,7 @@ func TestDirectoryRewritesOnlyDocumentLinks(t *testing.T) {
 }
 
 func TestDirectoryRejectsAmbiguousTitlesAndLinks(t *testing.T) {
+	when := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		files map[string]string
 		want  string
@@ -84,12 +85,12 @@ func TestDirectoryRejectsAmbiguousTitlesAndLinks(t *testing.T) {
 		{map[string]string{"a.md": "# One", "a.MD": "# Two"}, "duplicate top-level filename stem"},
 	} {
 		var r DirectoryReport
-		if _, err := r.prepare(tc.files, time.Now()); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := r.prepare(tc.files, when); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("got %v, want %q", err, tc.want)
 		}
 	}
 	var r DirectoryReport
-	files, err := r.prepare(map[string]string{"a.md": "# My file\n[[./a.md]]", "b.md": "# a"}, time.Now())
+	files, err := r.prepare(map[string]string{"a.md": "# My file\n[[./a.md]]", "b.md": "# a"}, when)
 	if err != nil {
 		t.Fatal(err)
 	}

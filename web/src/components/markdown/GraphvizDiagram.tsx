@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useVisible } from "../../hooks/useVisible";
-import { DiagramFrame, type DiagramState } from "./MermaidDiagram";
+import { DiagramFrame, type DiagramState } from "./DiagramFrame";
 
 interface GraphvizDiagramProps {
   text: string;

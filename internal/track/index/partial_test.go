@@ -5,7 +5,6 @@ import (
 	"github.com/ttak0422/track/internal/track/store"
 	"os"
 	"testing"
-	"time"
 )
 
 func TestPartialReadPreservesMetadataAndLinksAndContinues(t *testing.T) {
@@ -91,7 +90,7 @@ func TestPartialFirstRunAndPersistentStatus(t *testing.T) {
 	}
 	defer other.Close()
 	state, err := other.ReadState()
-	if err != nil || !state.Partial || state.CheckedAt < time.Now().Add(-time.Minute).UnixMilli() {
+	if err != nil || !state.Partial || state.CheckedAt == 0 || state.CheckedAt != rep.ReadState.CheckedAt {
 		t.Fatalf("status lost across connections: %+v %v", state, err)
 	}
 }

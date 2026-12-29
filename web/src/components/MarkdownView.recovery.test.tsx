@@ -5,7 +5,7 @@ const loader=vi.hoisted(()=>vi.fn());
 vi.mock("./markdown/math",()=>({looksLikeMath:()=>true,mathPluginsIfLoaded:()=>null,loadMathPlugins:loader}));
 vi.mock("./markdown/Embed",()=>({Embed:()=>null}));
 vi.mock("./markdown/ExternalMarkdownView",()=>({ExternalMarkdownView:()=>null}));
-vi.mock("./preview/WikiLink",()=>({WikiLink:()=>null}));
+vi.mock("./markdown/WikiLink",()=>({WikiLink:()=>null}));
 vi.mock("@tanstack/react-router",()=>({useRouterState:()=>"/",useNavigate:()=>vi.fn()}));
 afterEach(()=>vi.restoreAllMocks());
 it("keeps prose after math loader rejection, avoids a retry loop, and recovers on request",async()=>{

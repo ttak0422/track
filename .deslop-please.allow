@@ -1,0 +1,22 @@
+# Known deslop-please findings. Remove entries as they are resolved.
+field-leak github.com/ttak0422/track/internal/track/viewspec/Resolved::Labels
+field-leak github.com/ttak0422/track/internal/track/viewspec/Resolved::Series
+field-leak github.com/ttak0422/track/internal/track/viewspec/Resolved::Spec
+wide-directory internal/cli/
+wide-directory internal/track/
+wide-directory internal/track/config/
+wide-directory internal/track/lsp/
+wide-directory internal/track/note/
+wide-directory internal/track/render/
+wide-directory internal/track/site/
+wide-directory internal/track/store/
+time-in-test github.com/ttak0422/track/internal/cli/TestBackupCLI
+time-in-test github.com/ttak0422/track/internal/cli/TestBackupWorkerDeadline
+time-in-test github.com/ttak0422/track/internal/cli/TestBackupWorkerDeadlineHelper
+time-in-test github.com/ttak0422/track/internal/track/backup/TestRejectsEditAfterEarlierFileWasCopied
+time-in-test github.com/ttak0422/track/internal/track/backup/TestSameRejectsChanges
+time-in-test github.com/ttak0422/track/internal/track/config/TestOwnedConfigurationReaderCannotOpenIndexOrAuthorizeUnknownNamespace
+time-in-test github.com/ttak0422/track/internal/track/config/manifestChild
+time-in-test github.com/ttak0422/track/internal/track/search/TestBodySearchComparison
+time-in-test github.com/ttak0422/track/internal/track/search/searchMedian
+time-in-test github.com/ttak0422/track/internal/track/vaultfile/TestDiagnosticsHaveBoundedMemoryAndBurstOutput

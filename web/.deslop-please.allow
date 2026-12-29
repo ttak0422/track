@@ -1,0 +1,5 @@
+# Known deslop-please findings. Remove entries as they are resolved.
+wide-directory src/
+wide-directory src/components/
+wide-directory src/components/markdown/
+long-file public/drawio-viewer-static.min.js

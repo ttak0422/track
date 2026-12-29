@@ -48,29 +48,14 @@ describe("D2Diagram", () => {
   });
 
   it("serializes compile-render pairs on the shared D2 worker", async () => {
-    let compileCount = 0;
-    let workerResolve: ((value: unknown) => void) | undefined;
-    const workerResponse = <T,>(value: T, delay: number) =>
-      new Promise<T>((resolve) => {
-        // The D2 worker API has one currentResolve slot, so overlapping requests can deliver one
-        // request's response to another request's promise.
-        workerResolve = resolve as (value: unknown) => void;
-        setTimeout(() => workerResolve?.(value), delay);
-      });
-
-    compile.mockImplementation((input) => {
-      const request = ++compileCount;
-      return workerResponse(
-        {
-          diagram: { name: `diagram-${request}` },
-          renderOptions: { themeID: input.options.themeID, pad: 16 },
-        },
-        request === 1 ? 0 : 10,
-      );
+    let finishFirstRender!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finishFirstRender = resolve;
     });
-    renderSvg.mockImplementation((_diagram, _options) =>
-      workerResponse('<svg viewBox="0 0 128 66"><text>Diagram</text></svg>', 20),
-    );
+    renderSvg.mockImplementationOnce(async (diagram, options) => {
+      await pending;
+      return defaultRender(diagram, options);
+    });
 
     const { container } = render(
       <>
@@ -79,7 +64,14 @@ describe("D2Diagram", () => {
       </>,
     );
 
+    try {
+      await waitFor(() => expect(renderSvg).toHaveBeenCalledTimes(1));
+      expect(compile.mock.calls.map(([input]) => input.fs.index)).toEqual(["first"]);
+    } finally {
+      finishFirstRender();
+    }
     await waitFor(() => expect(container.querySelectorAll(".mermaid-pan svg")).toHaveLength(2));
+    expect(compile.mock.calls.map(([input]) => input.fs.index)).toEqual(["first", "second"]);
     expect(container.querySelectorAll(".mermaid-diagram-loading")).toHaveLength(0);
     expect(container).not.toHaveTextContent("[object Object]");
   });

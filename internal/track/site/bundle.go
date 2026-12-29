@@ -194,8 +194,8 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 	}
 	// Published asset names are addressed by content, so every surface that names one — a rewritten
 	// body, a cover in the listing, the copy itself — resolves it here (ADR 0070).
-	names := newAssetNamer()
-	names.standalone = frontendDir == ""
+	standalone := frontendDir == ""
+	names := newAssetNamer(standalone)
 
 	// notes.json, in the shared note-list order (recently updated first) so the published calendar,
 	// day pages, and search listing read like the live server's.
@@ -348,13 +348,13 @@ func writeBundle(docs []doc, edges []edge, root int64, calendar, share bool, bas
 		// a published home note shows the same landing view the live workspace does.
 		dashData.LinkFormat = d.linkFormat
 		body = dashboard.Resolve(body, dashData)
-		if !names.standalone {
+		if !standalone {
 			body = resolveMetricsDashboardBlocks(body, d.dataDir, noteSlug, &files)
 			body = resolveViewSpecBlocks(body, d.dataDir, noteSlug, &files)
 		}
 		body = publishBodyLinks(body, d.linkFormat, d.vaultName)
 		searchBodies[d.id] = body
-		if names.standalone {
+		if standalone {
 			continue
 		}
 		resp := jsonNoteResponse{

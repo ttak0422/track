@@ -13,7 +13,7 @@ vi.mock("leaflet", () => ({
   divIcon: vi.fn(),
 }));
 
-vi.mock("../preview/WikiLink", () => ({ WikiLink: ({ target, display }: { target: string; display: string }) => <a href={target}>{display}</a> }));
+vi.mock("./WikiLink", () => ({ WikiLink: ({ target, display }: { target: string; display: string }) => <a href={target}>{display}</a> }));
 
 describe("parseMapFence", () => {
   it("parses body fields and repeated markers with wiki links", () => {

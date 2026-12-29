@@ -1,0 +1,58 @@
+#!/usr/bin/env nix
+#! nix shell github:deterministic-machines/deslop-please/a2945f2f1b6414fd4e32accdaa9fa232b7be67a4
+#! nix github:NixOS/nixpkgs/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6#python3 --command python3
+"""Run the optional deslop-please checks on the working tree."""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check(label, directory, *args, allow=None):
+    print(f"[{label}]", flush=True)
+    command = ["deslop-please", *args]
+    if allow and not options.all:
+        command.extend(["--allow", ROOT / allow])
+    code = subprocess.run(command, cwd=directory, check=False).returncode
+    if code not in (0, 1):
+        sys.exit(2)
+    return code
+
+
+parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+parser.add_argument("--all", action="store_true", help="include known findings")
+options = parser.parse_args()
+
+try:
+    status = check("Go", ROOT, "--lang", "go", allow=".deslop-please.allow")
+    status |= check("Web", ROOT / "web", "--lang", "ts", allow="web/.deslop-please.allow")
+
+    # Temporary manifests let deslop find standalone sources without changing the checkout.
+    with tempfile.TemporaryDirectory() as tmp:
+        workspace = Path(tmp) / "track"
+        workspace.mkdir()
+        (workspace / "pyproject.toml").touch()
+        patterns = ["*.py"]
+        files = subprocess.check_output(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", *patterns],
+            cwd=ROOT,
+        )
+        for entry in files.split(b"\0")[:-1]:
+            path = Path(os.fsdecode(entry))
+            source = ROOT / path
+            if not source.is_file() or source.resolve() != source:
+                continue
+            target = workspace / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+
+        status |= check("Python", workspace)
+except (OSError, subprocess.CalledProcessError) as error:
+    parser.error(str(error))
+sys.exit(status)

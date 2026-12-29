@@ -830,8 +830,9 @@ func TestSearchBodyFTSReindexAndFallback(t *testing.T) {
 		return ids
 	}
 
+	written := time.Unix(1720000000, 0)
 	// A term that only appears inside a fenced code block is still indexed and searchable.
-	writeBody("# Deploy\n\n```yaml\nruntime: containerd\n```\n", time.Now())
+	writeBody("# Deploy\n\n```yaml\nruntime: containerd\n```\n", written)
 	if rep, code := runIn(t, vault, "reindex", "--full"); code != 0 {
 		t.Fatalf("reindex failed: %v", rep)
 	}
@@ -841,7 +842,7 @@ func TestSearchBodyFTSReindexAndFallback(t *testing.T) {
 
 	// Edit the file directly and bump its mtime so only the pre-read self-heal reindex (not an explicit
 	// reindex) refreshes the FTS index. The old term must disappear and the new one appear.
-	writeBody("# Deploy\n\nmigrated to servicemesh routing\n", time.Now().Add(10*time.Second))
+	writeBody("# Deploy\n\nmigrated to servicemesh routing\n", written.Add(10*time.Second))
 	if got := bodyHitIDs("containerd"); len(got) != 0 {
 		t.Fatalf("stale term should be gone after self-heal reindex, got %v", got)
 	}

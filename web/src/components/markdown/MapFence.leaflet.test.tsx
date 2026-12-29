@@ -3,7 +3,7 @@ import * as L from "leaflet";
 import { afterEach, expect, it, vi } from "vitest";
 import { MarkdownView } from "../MarkdownView";
 
-vi.mock("../preview/WikiLink", () => ({ WikiLink: ({ target, display }: { target: string; display: string }) => <a href={target}>{display}</a> }));
+vi.mock("./WikiLink", () => ({ WikiLink: ({ target, display }: { target: string; display: string }) => <a href={target}>{display}</a> }));
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -7,7 +7,7 @@ import { applyListCaps } from "./asideSpace";
 import { GraphCanvas } from "./GraphCanvasLazy";
 import { useGraphNavigation } from "./GraphNavigation";
 import { headingElementID, tocEntries } from "./markdown/toc";
-import { WikiLink } from "./preview/WikiLink";
+import { WikiLink } from "./markdown/WikiLink";
 import type { ExternalRef, FileKind, NoteID, NoteProp, NoteRef, UnavailableVault } from "../types";
 import { split, vaultOf } from "../vaultId";
 import { IconEye, IconEyeOff, IconMaximize, IconRotate2, IconX, RailIcon } from "./icons";

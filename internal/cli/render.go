@@ -152,24 +152,9 @@ func resolveChart(specPath string, vs viewspec.Spec, files *dataset.Snapshot) (v
 			return viewspec.Resolved{}, err
 		}
 	}
-	if err := dataset.ValidateRecords(vs.Data.Kind, records); err != nil {
-		return viewspec.Resolved{}, fmt.Errorf("data: %w", err)
-	}
-	res := vs.Resolve(records)
-	for i, ov := range vs.Overlays {
-		if ov.Source == "" {
-			continue // line/band literals and inline marker records; Resolve already placed them
-		}
-		ovRecords, err := readJSONLRelative(specPath, ov.Source, files)
-		if err != nil {
-			return viewspec.Resolved{}, fmt.Errorf("overlay[%d]: %w", i, err)
-		}
-		if err := dataset.ValidateRecords(ov.Kind, ovRecords); err != nil {
-			return viewspec.Resolved{}, fmt.Errorf("overlay[%d]: %w", i, err)
-		}
-		res.Markers = append(res.Markers, ov.Markers(ovRecords)...)
-	}
-	return res, nil
+	return vs.ResolveWithOverlays(records, func(source string) ([]dataset.Record, error) {
+		return readJSONLRelative(specPath, source, files)
+	})
 }
 
 // cmdRenderArticle resolves each chart block in an article and composes prose + charts into one HTML

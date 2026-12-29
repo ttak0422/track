@@ -24,7 +24,7 @@ vi.mock("./GraphCanvasLazy", () => ({
   ),
 }));
 vi.mock("./preview/floatingStore", () => ({ useFloating: () => ({ open: floatingOpen }) }));
-vi.mock("./preview/NoteWindow", () => ({ NoteWindow: () => <div data-testid="note-window" /> }));
+vi.mock("./windows/NoteWindow", () => ({ NoteWindow: () => <div data-testid="note-window" /> }));
 
 // The overview draws only the linked part of a vault, so the sample is a chain: every node carries
 // an edge and survives into the picture the caption counts.

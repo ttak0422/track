@@ -50,7 +50,9 @@ func svgColor(color string) string { return html.EscapeString(color) }
 
 func svgSeriesStyle(res viewspec.Resolved, si int) seriesStyle {
 	st := seriesStyle{color: seriesColor(si)}
-	if c, ok := res.SeriesColor(res.Series[si].Label); ok {
+	if res.Chart == viewspec.ChartCandlestick && si >= len(viewspec.CandleSeries) && res.Series[si].Mark != viewspec.ChartBar {
+		st.color = candleExtraColor(si)
+	} else if c, ok := res.SeriesColor(res.Series[si].Label); ok {
 		st.color = svgColor(c)
 	}
 	st.opacity = res.SeriesOpacity(si)
@@ -345,12 +347,7 @@ func writeSeries(b *strings.Builder, g svgGeom, res viewspec.Resolved, lo, hi fl
 		st := svgSeriesStyle(res, si)
 		switch res.SeriesForm(si) {
 		case viewspec.ChartArea:
-			fill := st
-			if s.Focus != nil && !s.Focus.Whole {
-				alpha := contextFill
-				fill.opacity = &alpha
-			}
-			writeAreaFill(b, g, centers, s.Values, lo, hi, fill)
+			writeAreaFill(b, g, centers, s, lo, hi, st)
 			writePolyline(b, g, centers, s.Values, lo, hi, st)
 		case viewspec.ChartScatter:
 			radius := "3.5"
@@ -419,10 +416,12 @@ func dashAttr(d string) string {
 // writeAreaFill shades the region between a series and the zero baseline (valueRange pins zero into
 // the area's range) as one polygon per NaN-free run, so a missing value reads as a hole exactly like
 // the line it underlays. The stroke itself is drawn by writePolyline on top.
-func writeAreaFill(b *strings.Builder, g svgGeom, centers, vals []float64, lo, hi float64, st seriesStyle) {
+func writeAreaFill(b *strings.Builder, g svgGeom, centers []float64, s viewspec.Series, lo, hi float64, st seriesStyle) {
 	baseY := num(yPixel(g, lo, hi, 0))
 	op := "0.3"
-	if st.opacity != nil {
+	if s.Focus != nil && !s.Focus.Whole {
+		op = num(contextFill)
+	} else if st.opacity != nil {
 		op = num(*st.opacity)
 	}
 	var run []string
@@ -435,7 +434,7 @@ func writeAreaFill(b *strings.Builder, g svgGeom, centers, vals []float64, lo, h
 		}
 		run, xs = run[:0], xs[:0]
 	}
-	for i, v := range vals {
+	for i, v := range s.Values {
 		if math.IsNaN(v) || i >= len(centers) {
 			flush()
 			continue
@@ -500,10 +499,9 @@ func writeCandleExtras(b *strings.Builder, g svgGeom, res viewspec.Resolved, cen
 		}
 		s := res.Series[si]
 		extras := svgSeriesStyle(res, si)
-		extras.color = candleExtraColor(si) // the candle family's own palette slotting
 		switch s.Mark {
 		case viewspec.ChartArea:
-			writeAreaFill(b, g, centers, s.Values, lo, hi, extras)
+			writeAreaFill(b, g, centers, s, lo, hi, extras)
 			writePolyline(b, g, centers, s.Values, lo, hi, extras)
 		case viewspec.ChartLine:
 			writePolyline(b, g, centers, s.Values, lo, hi, extras)

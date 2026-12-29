@@ -1,7 +1,7 @@
 import { fireEvent, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FloatingLayer } from "./FloatingLayer";
-import { FloatingProvider, useFloating } from "./floatingStore";
+import { FloatingProvider, useFloating } from "../preview/floatingStore";
 
 // The page and the floating layer are siblings, as they are in Shell. FloatingLayer reads the current
 // route to know which note is the page (the swap target) and navigates on a swap, so the router is

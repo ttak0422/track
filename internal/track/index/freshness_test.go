@@ -14,6 +14,11 @@ func setFileAt(t *testing.T, path, body string, ts time.Time) {
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
+	setMtime(t, path, ts)
+}
+
+func setMtime(t *testing.T, path string, ts time.Time) {
+	t.Helper()
 	if err := os.Chtimes(path, ts, ts); err != nil {
 		t.Fatal(err)
 	}

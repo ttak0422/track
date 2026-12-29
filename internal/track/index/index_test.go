@@ -206,6 +206,8 @@ func TestOneUpdatesOutgoingLinks(t *testing.T) {
 func TestRefreshIfStale(t *testing.T) {
 	cfg, s := setup(t)
 	writeNote(t, cfg, 1000, "first", note.Metadata{Title: "First"})
+	original := time.Unix(1720000000, 0)
+	setMtime(t, cfg.NotePath(1000), original)
 	ix := New(cfg, s)
 	if _, err := ix.Full(); err != nil {
 		t.Fatalf("full: %v", err)
@@ -227,13 +229,7 @@ func TestRefreshIfStale(t *testing.T) {
 
 	// An external edit (new mtime) triggers a reindex.
 	path := cfg.NotePath(1000)
-	if err := os.WriteFile(path, []byte("edited\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	future := time.Now().Add(2 * time.Second)
-	if err := os.Chtimes(path, future, future); err != nil {
-		t.Fatal(err)
-	}
+	setFileAt(t, path, "edited\n", original.Add(2*time.Second))
 	if changed, err := ix.RefreshIfStale(); err != nil || !changed {
 		t.Fatalf("RefreshIfStale after edit = %v, %v; want true, nil", changed, err)
 	}
@@ -260,16 +256,18 @@ func TestOneEnsuresDayJournal(t *testing.T) {
 	cfg, s := setup(t)
 	ix := New(cfg, s)
 	writeNote(t, cfg, 1, "body", note.Metadata{Title: "Work"})
+	written := time.Date(2026, 6, 18, 12, 0, 0, 0, time.Local)
+	setMtime(t, cfg.NotePath(1), written)
 	if err := ix.One(cfg.NotePath(1)); err != nil {
 		t.Fatalf("one: %v", err)
 	}
 
 	// Indexing a note ensures that day's journal exists and is itself indexed (without recursing).
-	today := time.Now().Format(cfg.JournalDateFormat)
-	if _, err := os.Stat(cfg.JournalPath(today)); err != nil {
-		t.Fatalf("today's journal should be auto-created: %v", err)
+	journalDay := written.Format(cfg.JournalDateFormat)
+	if _, err := os.Stat(cfg.JournalPath(journalDay)); err != nil {
+		t.Fatalf("the note's journal should be auto-created: %v", err)
 	}
-	ref, found, err := s.ResolveTerm(today)
+	ref, found, err := s.ResolveTerm(journalDay)
 	if err != nil || !found {
 		t.Fatalf("auto-created journal should be indexed: found=%v err=%v", found, err)
 	}
@@ -278,7 +276,7 @@ func TestOneEnsuresDayJournal(t *testing.T) {
 	}
 
 	// The journal is excluded from note_days, so it never appears as activity.
-	notes, err := s.NotesOnDay(time.Now().Format(cfg.DateFormat))
+	notes, err := s.NotesOnDay(written.Format(cfg.DateFormat))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,29 +291,26 @@ func TestActivityDaysRecorded(t *testing.T) {
 	cfg, s := setup(t)
 	ix := New(cfg, s)
 
-	// The CLI-mutation path (One) stamps today's activity day into the sidecar.
+	// One records the file's local modification day, even if indexing happens later.
 	writeNote(t, cfg, 1, "body", note.Metadata{Title: "One"})
+	written := time.Date(2026, 6, 18, 12, 0, 0, 0, time.Local)
+	setMtime(t, cfg.NotePath(1), written)
 	if err := ix.One(cfg.NotePath(1)); err != nil {
 		t.Fatalf("one: %v", err)
 	}
-	today := time.Now().Format(cfg.DateFormat)
+	firstDay := written.Format(cfg.DateFormat)
 	meta, _, err := note.ReadMetadata(cfg.MetadataPath(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(meta.Days, today) {
-		t.Fatalf("One should record today %q, got %v", today, meta.Days)
+	if !slices.Contains(meta.Days, firstDay) {
+		t.Fatalf("One should record %q, got %v", firstDay, meta.Days)
 	}
 
 	// The editor/external-edit path (RefreshIfStale) stamps the file's mtime day.
 	path := cfg.NotePath(1)
-	if err := os.WriteFile(path, []byte("edited\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	editDay := time.Date(2026, 6, 19, 12, 0, 0, 0, time.Local)
-	if err := os.Chtimes(path, editDay, editDay); err != nil {
-		t.Fatal(err)
-	}
+	editDay := written.AddDate(0, 0, 1)
+	setFileAt(t, path, "edited\n", editDay)
 	if changed, err := ix.RefreshIfStale(); err != nil || !changed {
 		t.Fatalf("RefreshIfStale after edit = %v, %v; want true, nil", changed, err)
 	}
@@ -341,6 +336,8 @@ func TestActivityDaysRecorded(t *testing.T) {
 func TestRefreshIfStaleDetectsSidecarOnlyChange(t *testing.T) {
 	cfg, s := setup(t)
 	writeNote(t, cfg, 1, "body", note.Metadata{Title: "One"})
+	original := time.Unix(1720000000, 0)
+	setMtime(t, cfg.MetadataPath(1), original)
 	ix := New(cfg, s)
 	if _, err := ix.Full(); err != nil {
 		t.Fatal(err)
@@ -353,10 +350,7 @@ func TestRefreshIfStaleDetectsSidecarOnlyChange(t *testing.T) {
 	if err := note.WriteMetadata(cfg.MetadataPath(1), note.Metadata{Title: "One", Tags: []string{"synced"}}); err != nil {
 		t.Fatal(err)
 	}
-	future := time.Now().Add(2 * time.Second)
-	if err := os.Chtimes(cfg.MetadataPath(1), future, future); err != nil {
-		t.Fatal(err)
-	}
+	setMtime(t, cfg.MetadataPath(1), original.Add(2*time.Second))
 	stale, err := ix.RefreshIfStale()
 	if err != nil || !stale {
 		t.Fatalf("sidecar change should trigger a refresh, stale=%v err=%v", stale, err)

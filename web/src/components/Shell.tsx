@@ -4,7 +4,7 @@ import { GraphPanel } from "./GraphPanel";
 import { HierarchyMenu } from "./HierarchyMenu";
 import { BrandMark } from "./Logo";
 import { MobileDock } from "./MobileDock";
-import { FloatingLayer } from "./preview/FloatingLayer";
+import { FloatingLayer } from "./windows/FloatingLayer";
 import { FloatingProvider } from "./preview/floatingStore";
 import { SidebarSearch } from "./SidebarSearch";
 import { SidebarHistory } from "./SidebarHistory";

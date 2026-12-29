@@ -178,10 +178,7 @@ func TestRefreshSkipsBadMetadataWithoutDeletingCachedNote(t *testing.T) {
 	}
 	// The normal rebuild picks the note up again once its metadata is repaired.
 	writeNote(t, cfg, 100, "repaired body", note.Metadata{Title: "Repaired"})
-	repairedTime := time.Now().Add(time.Hour)
-	if err := os.Chtimes(cfg.NotePath(100), repairedTime, repairedTime); err != nil {
-		t.Fatal(err)
-	}
+	setMtime(t, cfg.NotePath(100), time.Unix(1720000000, 0))
 	if _, err := ix.RefreshIfStale(); err != nil {
 		t.Fatal(err)
 	}

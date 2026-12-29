@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { useContext, useEffect, useRef } from "react";
 import { useResolveQuery } from "../../queries";
-import { NoteVaultContext } from "../markdown/context";
-import { blockElementID, splitWikiTarget } from "../markdown/plugins";
-import { headingElementID } from "../markdown/toc";
-import { initialPreviewBounds } from "./bounds";
-import { useFloating } from "./floatingStore";
-import { pointerCanHover, previewOpenDelay } from "./stack";
+import { NoteVaultContext } from "./context";
+import { blockElementID, splitWikiTarget } from "./plugins";
+import { headingElementID } from "./toc";
+import { initialPreviewBounds } from "../preview/bounds";
+import { useFloating } from "../preview/floatingStore";
+import { pointerCanHover, previewOpenDelay } from "../preview/stack";
 
 interface WikiLinkProps {
   target: string;

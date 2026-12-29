@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useState } from "react";
 import { useVisible } from "../../hooks/useVisible";
-import { DiagramFrame, type DiagramState } from "./MermaidDiagram";
+import { DiagramFrame, type DiagramState } from "./DiagramFrame";
 
 // Keep the original engine for features that still require a Pele fidelity adapter.
 export function peleFallbackReason(source: string): string | null {

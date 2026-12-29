@@ -74,7 +74,6 @@ type scanResult struct {
 	titles         map[int64]string // id -> non-empty sidecar title, for readable sidecars
 	missingSidecar []int64          // md present, sidecar absent
 	unreadable     []int64          // md present, sidecar unreadable
-	unreadablePath map[int64]string // id -> sidecar path for unreadable sidecars
 	strays         []string         // file paths that break the id naming rule
 	straySidecars  []string         // sidecar paths that break the <id>.yaml naming rule
 	orphans        []int64          // sidecar ids with no markdown file
@@ -85,9 +84,8 @@ type scanResult struct {
 // scan walks the vault once and gathers every consistency signal Diagnose and Fix need.
 func scan(cfg *config.Config) (scanResult, error) {
 	res := scanResult{
-		mdIDs:          map[int64]bool{},
-		titles:         map[int64]string{},
-		unreadablePath: map[int64]string{},
+		mdIDs:  map[int64]bool{},
+		titles: map[int64]string{},
 	}
 
 	for _, root := range cfg.ContentDirs() {
@@ -122,7 +120,6 @@ func scan(cfg *config.Config) (scanResult, error) {
 			switch {
 			case err != nil:
 				res.unreadable = append(res.unreadable, id)
-				res.unreadablePath[id] = cfg.MetadataPath(id)
 			case !found:
 				res.missingSidecar = append(res.missingSidecar, id)
 			case meta.Title != "":
@@ -210,7 +207,7 @@ func Diagnose(cfg *config.Config) (Report, error) {
 			Detail: "no sidecar at " + cfg.MetadataPath(id)})
 	}
 	for _, id := range res.unreadable {
-		rep.Issues = append(rep.Issues, Issue{Kind: IssueUnreadableSidecar, ID: id, Path: res.unreadablePath[id],
+		rep.Issues = append(rep.Issues, Issue{Kind: IssueUnreadableSidecar, ID: id, Path: cfg.MetadataPath(id),
 			Detail: "sidecar exists but could not be parsed"})
 	}
 	for _, path := range res.strays {
@@ -341,7 +338,7 @@ func Fix(cfg *config.Config, startID int64) (FixReport, error) {
 	}
 
 	for _, id := range sortedInt64(res.unreadable) {
-		rep.Skipped = append(rep.Skipped, Issue{Kind: IssueUnreadableSidecar, ID: id, Path: res.unreadablePath[id],
+		rep.Skipped = append(rep.Skipped, Issue{Kind: IssueUnreadableSidecar, ID: id, Path: cfg.MetadataPath(id),
 			Detail: "cannot auto-repair an unreadable sidecar; fix or remove it by hand"})
 	}
 	// A stray sidecar is metadata, not content: importing it the way a stray markdown file is imported

@@ -1,14 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  computeCollapsedFit,
-  computeFit,
-  DiagramFrame,
-  isDarkColor,
-  markWash,
-  MermaidDiagram,
-  mermaidConfig,
-} from "./MermaidDiagram";
+import { computeCollapsedFit, computeFit, DiagramFrame } from "./DiagramFrame";
+import { isDarkColor, markWash, mermaidConfig } from "./diagramTheme";
+import { MermaidDiagram } from "./MermaidDiagram";
 
 // jsdom does not implement pointer capture; drag relies on it, so stub it to a no-op.
 beforeAll(() => {

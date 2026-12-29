@@ -18,7 +18,7 @@ func TestRewriteAssetRefsLeavesCodeExamples(t *testing.T) {
 		"```",
 	}, "\n")
 
-	got := rewriteAssetRefs(body, t.TempDir(), newAssetNamer())
+	got := rewriteAssetRefs(body, t.TempDir(), newAssetNamer(false))
 
 	// The real embed is rewritten to its published slug name.
 	want := "assets/" + publishAssetName("pic.png", nil)

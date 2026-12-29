@@ -10,9 +10,9 @@ import {
   type PreviewBounds,
   type PreviewResizeHandle,
   resizePreviewBounds,
-} from "./bounds";
-import { InFloatingWindowContext } from "./floatingStore";
-import { previewBaseZIndex } from "./stack";
+} from "../preview/bounds";
+import { InFloatingWindowContext } from "../preview/floatingStore";
+import { previewBaseZIndex } from "../preview/stack";
 import { TitleCopyButton } from "../TitleCopyButton";
 import {
   IconArrowsLeftRight,
