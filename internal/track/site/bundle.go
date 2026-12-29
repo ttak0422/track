@@ -576,10 +576,8 @@ func byTitle(ds []doc) {
 	})
 }
 
-// searchOrder sorts docs the way a body search returns hits (search.Sort): most recently updated
-// first, highest id on a tie. It is deliberately not byRecency — the note *listing* breaks the same
-// tie the other way, and so does the live server's listing (webui sortRefs), so the two orders are
-// genuinely different and the corpus follows the search one.
+// searchOrder matches the engine's recency order for body hits, latest edit
+// first and highest ID on a tie. The site's calendar breaks ties by lowest ID.
 func searchOrder(ds []doc) {
 	sort.Slice(ds, func(i, j int) bool {
 		if ds[i].mtime != ds[j].mtime {

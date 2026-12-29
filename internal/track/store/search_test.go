@@ -75,7 +75,7 @@ func TestSearchRefsCarriesIconOverride(t *testing.T) {
 	}
 }
 
-func TestNewestRefsListsOnlyRegularNotesByCreationID(t *testing.T) {
+func TestListNotesByCreationID(t *testing.T) {
 	s := newTestStore(t)
 	for _, n := range []*note.Note{
 		{ID: 100, Mtime: 900, Meta: note.Metadata{Title: "Old but edited"}},
@@ -88,7 +88,7 @@ func TestNewestRefsListsOnlyRegularNotesByCreationID(t *testing.T) {
 		}
 	}
 
-	refs, err := s.NewestRefs(2)
+	refs, err := s.ListNotes(NoteListOptions{ByCreation: true, Limit: 2})
 	if err != nil {
 		t.Fatalf("newest refs: %v", err)
 	}

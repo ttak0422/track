@@ -215,17 +215,27 @@ func cmdSearch(args []string) int {
 	return emitRead(s, req.response(page, active, false))
 }
 
-// cmdNotes lists indexed notes as JSON, most recently updated first — the CLI counterpart of the web
-// workspace's note listing. --untagged narrows it to notes that carry no tags, so a curation pass (human
-// or agent) can pull exactly the notes that still need tagging and add them with `track append --tag`.
-// Journals are date-titled aggregation hubs with their own surfaces (journal) and are expected to
-// be untagged, so they are omitted from this note-curation listing.
+// cmdNotes lists pages and records, or resolves an ordered set of document IDs.
 func cmdNotes(args []string) int {
 	fs := flag.NewFlagSet("notes", flag.ContinueOnError)
+	order := fs.String("sort", "updated", "updated (latest edit first) or created (highest note ID first)")
+	var ids idsFlag
+	fs.Var(&ids, "id", "look up notes and journals in the given order (repeatable, comma-separated, excludes --sort)")
 	untagged := fs.Bool("untagged", false, "only notes that carry no tags")
 	limit := fs.Int("limit", 0, "max results (0 = no limit)")
 	if code, ok := parseArgs(fs, args); !ok {
 		return code
+	}
+	if *order != "updated" && *order != "created" {
+		return fail("notes: --sort must be updated or created")
+	}
+	if flagWasSet(fs, "id") {
+		if len(ids) == 0 {
+			return fail("notes: --id needs at least one ID")
+		}
+		if flagWasSet(fs, "sort") {
+			return fail("notes: --id preserves input order and cannot be combined with --sort")
+		}
 	}
 
 	cfg, s, err := open()
@@ -240,25 +250,16 @@ func cmdNotes(args []string) int {
 		return fail("refresh index: %v", err)
 	}
 
-	refs, err := s.SearchRefs()
+	notes, err := s.ListNotes(store.NoteListOptions{
+		ByCreation: *order == "created", IDs: ids, Untagged: *untagged, Limit: *limit,
+	})
 	if err != nil {
 		return fail("notes: %v", err)
 	}
-	notes := make([]store.SearchResult, 0, len(refs))
-	for _, r := range refs {
-		if r.FileKind != "note" {
-			continue
-		}
-		if *untagged && len(r.Tags) > 0 {
-			continue
-		}
-		notes = append(notes, r)
+	if notes == nil {
+		notes = []store.SearchResult{}
 	}
 	search.AddPaths(cfg, notes)
-	search.Sort(notes)
-	if *limit > 0 && len(notes) > *limit {
-		notes = notes[:*limit]
-	}
 	return emitRead(s, map[string]any{"notes": notes})
 }
 

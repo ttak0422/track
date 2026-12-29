@@ -748,7 +748,7 @@ func TestBuildPublishesSearchCorpus(t *testing.T) {
 }
 
 // TestBuildOrdersSearchCorpusLikeTheEngine pins the corpus order: a body search returns hits most
-// recently updated first and breaks a tie by *highest* id (search.Sort), which is the opposite of
+// recently updated first and breaks a tie by *highest* id, which is the opposite of
 // the note listing's tie-break. The client keeps the file's order, so the file has to carry it.
 func TestBuildOrdersSearchCorpusLikeTheEngine(t *testing.T) {
 	cfg, s := vaultStore(t)

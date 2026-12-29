@@ -415,6 +415,15 @@ function M.setup()
    end
 end
 
+-- A picker can outlive its results. Never turn a vanished hit into a new
+-- file buffer via :edit, even when readable aliases are disabled.
+function M.available(path)
+   local info = uv.fs_stat(path)
+   if info and info.type == "file" then return true end
+   vim.notify("track: note is unavailable: " .. path, vim.log.levels.WARN)
+   return false
+end
+
 -- Openings from Track all go through here. Reuse identity, not a visible basename or one LSP client.
 -- Arbitrary Markdown attachments still open normally; the alias API is only for Track notes.
 function M.open(path, opts)

@@ -129,14 +129,8 @@ local function open_selection(telescope, prompt_bufnr)
    open_note(selection)
 end
 
--- A cached hit can disappear after the picker opened. In particular,
--- :edit on an absent path would create an empty buffer with that name.
 local function available(entry)
-   local path = entry.value.path
-   local info = vim.uv.fs_stat(path)
-   if info and info.type == "file" then return true end
-   vim.notify("track: note is unavailable: " .. path, vim.log.levels.WARN)
-   return false
+   return editor_view.available(entry.value.path)
 end
 
 -- Let Telescope keep its normal selection, history and QuickfixCmd hooks.
@@ -176,6 +170,22 @@ local function search_quickfix(actions, picker, current)
       end, function() end)
    end
    actions.open_qflist:replace_if(function() return blocked end, function() blocked = false end)
+end
+
+-- Resolve the canonical note once on selection, including when the preview
+-- used an ID path. Only interactive searches can override Enter to create.
+local function note_mappings(telescope, prompt_bufnr, map, source_path, current)
+   local picker = telescope.action_state.get_current_picker(prompt_bufnr)
+   copy_mapping(telescope, map, source_path, current)
+   search_quickfix(telescope.actions, picker, current)
+   for _, window in ipairs({ "horizontal", "vertical", "tab" }) do
+      telescope.actions["select_" .. window]:replace(function()
+         local selection = telescope.action_state.get_selected_entry()
+         if not current(selection) or not available(selection) then return end
+         telescope.actions.close(prompt_bufnr)
+         open_note(selection, window)
+      end)
+   end
 end
 
 -- Only <CR> on a complete, empty page search can create a new page.
@@ -367,18 +377,7 @@ local function pick(scope, opts)
             local function current(selection)
                return finder:can_select(current_prompt(prompt_bufnr)) and finder:owns(selection)
             end
-            copy_mapping(telescope, map, source_path, current)
-            search_quickfix(telescope.actions, picker, current)
-            -- Split and tab actions must also resolve the canonical note
-            -- exactly once, including when its preview used an ID path.
-            for _, window in ipairs({ "horizontal", "vertical", "tab" }) do
-               telescope.actions["select_" .. window]:replace(function()
-                  local selection = telescope.action_state.get_selected_entry()
-                  if not current(selection) or not available(selection) then return end
-                  telescope.actions.close(prompt_bufnr)
-                  open_note(selection, window)
-               end)
-            end
+            note_mappings(telescope, prompt_bufnr, map, source_path, current)
             telescope.actions.select_default:replace(function()
                -- Telescope updates get_current_line only when its debounced finder runs.
                -- Read the buffer itself so a just-typed prompt cannot open an old hit.
@@ -402,6 +401,44 @@ end
 
 function M.search_body(opts)
    pick("body", opts)
+end
+
+local function pick_recent(order, opts)
+   opts = opts or {}
+   local telescope = load_telescope()
+   if not telescope then return end
+   local source_path = editor_view.current_source()
+   require("track.recent").request(order, function(notes, title)
+      local aliases = editor_view.preview_aliases()
+      local entry = make_entry_maker(telescope, "title")
+      telescope.pickers.new(opts, {
+         prompt_title = opts.prompt_title or title,
+         finder = telescope.finders.new_table({
+            results = notes,
+            entry_maker = function(note) return entry(note, aliases[note.path] or note.path) end,
+         }),
+         sorter = telescope.conf.generic_sorter(opts),
+         previewer = telescope.conf.file_previewer(opts),
+         attach_mappings = function(prompt_bufnr, map)
+            note_mappings(telescope, prompt_bufnr, map, source_path, function(selection) return selection ~= nil end)
+            telescope.actions.select_default:replace(function()
+               local selection = telescope.action_state.get_selected_entry()
+               if not selection or not available(selection) then return end
+               telescope.actions.close(prompt_bufnr)
+               open_note(selection)
+            end)
+            return true
+         end,
+      }):find()
+   end)
+end
+
+function M.recent_created(opts)
+   pick_recent("created", opts)
+end
+
+function M.recent_opened(opts)
+   pick_recent("opened", opts)
 end
 
 -- backlinks shows the notes linking to the current note in a Telescope picker, titled by note title

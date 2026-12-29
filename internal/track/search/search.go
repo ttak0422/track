@@ -287,26 +287,6 @@ func bodySearchResults(cfg *config.Config, s *store.Store, query store.SearchQue
 	return out, nil
 }
 
-func Sort(results []store.SearchResult) {
-	slices.SortFunc(results, func(a, b store.SearchResult) int {
-		if a.Mtime != b.Mtime {
-			return cmpDesc(a.Mtime, b.Mtime)
-		}
-		return cmpDesc(a.NoteID, b.NoteID)
-	})
-}
-
-func cmpDesc[T ~int64](a, b T) int {
-	switch {
-	case a > b:
-		return -1
-	case a < b:
-		return 1
-	default:
-		return 0
-	}
-}
-
 // bodyMatchesAnyGroup reports whether body satisfies any one OR group (all of that group's terms
 // present), mirroring the FTS "(a AND b) OR (c)" semantics for the scan fallback.
 func bodyMatchesAnyGroup(body string, groups [][]string) bool {

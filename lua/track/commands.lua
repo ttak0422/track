@@ -218,6 +218,17 @@ function M.setup()
       require("track.telescope").files()
    end, { desc = "Find readable editor-view files with Telescope" })
 
+   for _, order in ipairs({ "created", "opened" }) do
+      local name = "recent_" .. order
+      register(name, function()
+         if pcall(require, "telescope") then
+            require("track.telescope")[name]()
+         else
+            require("track.recent").show(order)
+         end
+      end, { desc = "Pick a recently " .. order .. " note in this vault" })
+   end
+
    register("copy_link", function()
       require("track.editor_view").copy_link()
    end, { desc = "Copy the current note wikilink using the vault link format" })

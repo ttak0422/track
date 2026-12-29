@@ -95,6 +95,20 @@ Links and navigation ~
                     Search page contents with Telescope. The same --kind
                     choices apply as for |track-search_title|. Searching
                     records or journals never creates documents.
+                                                       *track-recent_created*
+:Track recent_created
+                    Pick from the last 100 pages and records created in this
+                    vault, newest first. Edits leave the order unchanged.
+                                                        *track-recent_opened*
+:Track recent_opened
+                    Reopen one of the last 100 distinct notes visited in this
+                    vault, including journals. Previews do not count. Track
+                    stores IDs under stdpath('state')/track/recent. With
+                    -i NONE or an empty 'shada', history lasts one session.
+
+                    Both commands use the current note's vault. Elsewhere
+                    they use |track-vault_dir|. Choose a title with
+                    Telescope or |vim.ui.select()|.
                                                                 *track-files*
 :Track files        Find readable editor filenames with Telescope.
 
