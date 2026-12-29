@@ -293,12 +293,17 @@ and results from other vaults. A newer unsupported schema is an error.
 Reissue the latest query after the refresh completes. Provisional results
 must not authorize writes or establish that a title is free.
 
-List notes without a query — `{"notes":[{"note_id":…,"title":…,"tags":…}, …]}`, newest first, journals
-excluded. `--untagged` is the pull side of a tag-curation pass: it returns exactly the notes that still
-carry no tags, so a sweep can fetch them and add tags with `track append --tag`:
+Without a query, `track notes` returns `{"notes":[{"note_id":…,"title":…,"tags":…}, …]}`.
+It lists pages and records by most recent edit (`--sort updated`) or descending
+ID (`--sort created`). Use `--id` instead of `--sort` to resolve specific IDs,
+including journals, in first-occurrence order. Repeat the flag or separate
+IDs with commas. Missing index entries are skipped. Check `read_state` for
+partial reads. The `--untagged` filter applies before `--limit`.
 
 ```sh
-track notes                                    # every note, newest first
+track notes                                    # pages and records, latest edit first
+track notes --sort created --limit 100         # newest pages and records
+track notes --id 503,501                       # ID 503 followed by 501
 track notes --untagged --limit 20              # the next 20 notes that need tags
 track append --title "Draft" --tag zettel      # merge a tag into an existing note
 ```

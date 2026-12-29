@@ -5,6 +5,7 @@ import (
 	// Aliased: this file builds queries in locals named sql, which would shadow the package.
 	gosql "database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -537,43 +538,50 @@ func (s *Store) SearchRefs() ([]SearchResult, error) {
 	return out, rows.Err()
 }
 
-// NewestRefs returns regular notes in creation order, newest first. Regular note ids are
-// time-derived at creation, so the id is the precise ordering key; the sidecar's Created field is a
-// display date whose format is configurable and may only have day precision. Journals are excluded:
-// opening today's journal is activity, not creating a new note for the workspace's New listing.
-func (s *Store) NewestRefs(limit int) ([]SearchResult, error) {
-	if limit <= 0 {
-		limit = 10
+type NoteListOptions struct {
+	ByCreation bool
+	IDs        []int64
+	Untagged   bool
+	Limit      int
+}
+
+// ListNotes applies the filter and order before the limit. An explicit list of
+// IDs can also name journals and keeps the first occurrence of each ID.
+func (s *Store) ListNotes(opts NoteListOptions) ([]SearchResult, error) {
+	from := `FROM notes n WHERE n.kind = 'note'`
+	order := "n.mtime DESC, n.id DESC"
+	var args []any
+	if opts.IDs != nil {
+		// Resolve a visit history in one snapshot without loading every title.
+		ids, err := json.Marshal(opts.IDs)
+		if err != nil {
+			return nil, err
+		}
+		from = `FROM (SELECT value AS id, min(key) AS position FROM json_each(?) GROUP BY value) requested
+		        JOIN notes n ON n.id = requested.id WHERE n.kind IN ('note', 'journal')`
+		order = "requested.position"
+		args = append(args, string(ids))
+	} else if opts.ByCreation {
+		// IDs encode creation order within each second. Scan the integer
+		// primary key backwards so LIMIT can stop at the newest notes.
+		// The (kind, mtime) index would require sorting every matching ID.
+		from = "FROM notes n NOT INDEXED WHERE n.kind = 'note'"
+		order = "n.id DESC"
 	}
-	rows, err := s.db.Query(
-		`SELECT n.id, n.kind, n.title, n.mtime, n.icon, n.flags,
-		   COALESCE((
-		     SELECT group_concat(tag, char(31))
-		     FROM (SELECT tag FROM tags WHERE note_id = n.id ORDER BY tag)
-		   ), '') AS tags
-		 FROM notes n
-		 WHERE n.kind = 'note'
-		 ORDER BY n.id DESC
-		 LIMIT ?`,
-		limit,
-	)
+	if opts.Untagged {
+		from += " AND NOT EXISTS (SELECT 1 FROM tags WHERE note_id = n.id)"
+	}
+	query := `SELECT ` + searchColumns + `, 0 AS rank_key ` + from + " ORDER BY " + order
+	if opts.Limit > 0 {
+		query += " LIMIT ?"
+		args = append(args, opts.Limit)
+	}
+	rows, err := s.runner().Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	var out []SearchResult
-	for rows.Next() {
-		var r SearchResult
-		var tags, flags string
-		if err := rows.Scan(&r.NoteID, &r.FileKind, &r.Title, &r.Mtime, &r.Icon, &flags, &tags); err != nil {
-			return nil, err
-		}
-		r.Tags = splitTags(tags)
-		r.Flags = splitTags(flags)
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return scanSearchRows(rows)
 }
 
 func splitTags(value string) []string {

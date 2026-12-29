@@ -245,8 +245,9 @@ Usage:
                                         #tag filters tags on the title path only — under --scope body a
                                         #tag term is hunted as literal body text. With a vaults: registry
                                         and no --vault this crosses every registered vault (JSON)
-  track notes [--untagged] [--limit N]  list notes, newest first; --untagged keeps only notes with no
-                                        tags, for a curation pass that adds tags via track append --tag (JSON)
+  track notes [--sort updated|created | --id N,...] [--untagged] [--limit N]
+                                        list pages and records, newest update first by default.
+                                        --id looks up notes and journals in input order (JSON)
   track backlinks (--id N | --path P)   list backlinks (JSON)
   track nav (--id N | --path P)         print hierarchy navigation from the "up" property (up:: [[Parent]]
                                         in the body, or an up sidecar prop holding a [[link]]): the
