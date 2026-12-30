@@ -77,4 +77,17 @@ describe("category matching", () => {
       expect(chartLink({ ...one, series: { ...one.series, data: [item] } })).toBeNull();
     }
   });
+
+  it("keeps layout-only media rules but declines options that can replace a projection on resize", () => {
+    const media = (option: object) => [{ query: { maxWidth: 500 }, option }];
+    for (const chart of [source, target]) {
+      expect(chartLink({ ...chart, media: media({ grid: { left: 12 }, legend: { show: false } }) })).toEqual(chartLink(chart));
+      for (const option of [
+        { xAxis: { data: ["B", "A"] } }, { yAxis: [{ type: "category", data: ["A"] }] },
+        { series: [{ data: [0, 1] }] }, { dataset: { source: [[1]] } }, { dataZoom: [{ start: 35 }] },
+      ]) {
+        expect(chartLink({ ...chart, media: [...media({}), ...media(option)] })).toBeNull();
+      }
+    }
+  });
 });
